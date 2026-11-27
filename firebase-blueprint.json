@@ -1,0 +1,313 @@
+{
+  "entities": {
+    "PlayerProfile": {
+      "title": "PlayerProfile",
+      "description": "Private player profile storing persistent stats, weapon mastery, unlocked/equipped camos, and an optional mid-run solo save snapshot.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the profile owner."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 18,
+          "pattern": "^[a-zA-Z0-9 _\\-]+$",
+          "description": "Player chosen operator callsign shown in-game and on the leaderboard."
+        },
+        "usernameKey": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 20,
+          "pattern": "^[a-z0-9_\\-]+$",
+          "description": "Normalized unique lowercase username key."
+        },
+        "stats": {
+          "type": "object",
+          "description": "Lifetime player stats and per-weapon mastery kills and headshots."
+        },
+        "camos": {
+          "type": "object",
+          "description": "Unlocked weapon camos and equipped camos per weapon."
+        },
+        "savedRun": {
+          "type": "object",
+          "description": "Legacy single saved solo match progress snapshot kept for backwards compatibility."
+        },
+        "savedRuns": {
+          "type": "array",
+          "description": "Up to 10 saved solo or co-op host mission snapshots (wave, mode, weapons, upgrades, armor, perks, credits, score, NPC)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last saved."
+        }
+      },
+      "required": ["uid", "displayName", "usernameKey", "stats", "camos", "createdAt", "updatedAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public leaderboard record for a player, containing only non-sensitive gameplay scores.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the player."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 18,
+          "pattern": "^[a-zA-Z0-9 _\\-]+$",
+          "description": "Public operator name displayed on the leaderboard."
+        },
+        "usernameKey": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 20,
+          "pattern": "^[a-z0-9_\\-]+$",
+          "description": "Normalized username key."
+        },
+        "bestScore": {
+          "type": "number",
+          "description": "Highest match score achieved."
+        },
+        "bestWave": {
+          "type": "number",
+          "description": "Highest wave reached."
+        },
+        "bestKills": {
+          "type": "number",
+          "description": "Most kills in a single match."
+        },
+        "totalKills": {
+          "type": "number",
+          "description": "Lifetime zombie eliminations."
+        },
+        "gamesPlayed": {
+          "type": "number",
+          "description": "Total matches played."
+        },
+        "resetAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional server timestamp set when an admin resets the player's current leaderboard score."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last leaderboard update."
+        }
+      },
+      "required": ["uid", "displayName", "usernameKey", "bestScore", "bestWave", "bestKills", "totalKills", "gamesPlayed", "updatedAt"]
+    },
+    "UsernameReservation": {
+      "title": "UsernameReservation",
+      "description": "Unique reservation mapping a normalized usernameKey to its owner UID to prevent duplicate operator names.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 18,
+          "pattern": "^[a-zA-Z0-9 _\\-]+$",
+          "description": "Formatted display name claimed by this reservation."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the username was claimed."
+        }
+      },
+      "required": ["uid", "displayName", "createdAt"]
+    },
+    "SavedRunSlot": {
+      "title": "SavedRunSlot",
+      "description": "Individual saved game slot stored under a player's private saves subcollection.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "saveId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique identifier for this saved run slot."
+        },
+        "wave": {
+          "type": "number",
+          "description": "Wave number reached in this saved match."
+        },
+        "mapStage": {
+          "type": "number",
+          "description": "Arena stage (1, 2, or 3)."
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["solo", "coop"],
+          "description": "Match mode for this save slot."
+        },
+        "score": {
+          "type": "number",
+          "description": "Score accumulated in this match."
+        },
+        "savedAt": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 40,
+          "description": "ISO-8601 timestamp when the run was saved."
+        },
+        "snapshot": {
+          "type": "object",
+          "description": "Complete sanitized mid-run state snapshot."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this slot was last written."
+        }
+      },
+      "required": ["uid", "saveId", "wave", "mapStage", "mode", "score", "savedAt", "snapshot", "updatedAt"]
+    },
+    "PlayerProgressState": {
+      "title": "PlayerProgressState",
+      "description": "Owner-only persistent stats and camos state document under a player's progress subcollection.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "stats": {
+          "type": "object",
+          "description": "Lifetime player stats and weapon mastery."
+        },
+        "camos": {
+          "type": "object",
+          "description": "Unlocked and equipped weapon camos."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest progress sync."
+        }
+      },
+      "required": ["uid", "stats", "camos", "updatedAt"]
+    },
+    "OnlinePresence": {
+      "title": "OnlinePresence",
+      "description": "Live online operator status and active Co-op room code discovery record for one-click squad joining.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 18,
+          "pattern": "^[a-zA-Z0-9 _\\-]+$",
+          "description": "Player operator callsign displayed in the live online roster."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["menu", "solo", "coop_lobby", "coop_playing"],
+          "description": "Current live operator mode."
+        },
+        "wave": {
+          "type": "number",
+          "description": "Current wave number."
+        },
+        "mapStage": {
+          "type": "number",
+          "description": "Current arena sector (1, 2, or 3)."
+        },
+        "coopRoomCode": {
+          "type": ["string", "null"],
+          "minLength": 4,
+          "maxLength": 8,
+          "pattern": "^[A-Z0-9]+$",
+          "description": "Active Co-op room code for one-click joining (null when not in Co-op)."
+        },
+        "coopPlayers": {
+          "type": "number",
+          "description": "Current squad player count (0 when solo/menu, 1..4 when in Co-op)."
+        },
+        "coopMaxPlayers": {
+          "type": "number",
+          "description": "Maximum squad capacity (4)."
+        },
+        "coopIsHost": {
+          "type": "boolean",
+          "description": "Whether this operator is hosting the Co-op room."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest online heartbeat."
+        }
+      },
+      "required": ["uid", "displayName", "status", "wave", "mapStage", "coopRoomCode", "coopPlayers", "coopMaxPlayers", "coopIsHost", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/profiles/{userId}": {
+      "schema": { "$ref": "#/entities/PlayerProfile" },
+      "description": "Private user progress profiles strictly readable and writable only by the owning authenticated player."
+    },
+    "/profiles/{userId}/saves/{saveId}": {
+      "schema": { "$ref": "#/entities/SavedRunSlot" },
+      "description": "Owner-only per-slot saved match snapshots stored as individual documents."
+    },
+    "/profiles/{userId}/progress/{docId}": {
+      "schema": { "$ref": "#/entities/PlayerProgressState" },
+      "description": "Owner-only synced stats and weapon camos state documents."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public leaderboard entries readable by signed-in players, writable by the owning player, and resettable to 0 by verified admins."
+    },
+    "/usernames/{usernameKey}": {
+      "schema": { "$ref": "#/entities/UsernameReservation" },
+      "description": "Username uniqueness locks preventing players from claiming an already-taken operator name."
+    },
+    "/online/{userId}": {
+      "schema": { "$ref": "#/entities/OnlinePresence" },
+      "description": "Live online operator status and active Co-op room discovery records, readable by signed-in players and strictly writable/deletable only by the owning player."
+    }
+  }
+}
+

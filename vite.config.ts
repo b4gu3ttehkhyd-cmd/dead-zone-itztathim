@@ -1,0 +1,177 @@
+import tailwindcss from '@tailwindcss/vite';
+import react from '@vitejs/plugin-react';
+import fs from 'fs';
+import path from 'path';
+import {build, defineConfig} from 'vite';
+import {viteSingleFile} from 'vite-plugin-singlefile';
+
+function getLatestMtimeMs(targetPath: string): number {
+  if (!fs.existsSync(targetPath)) return 0;
+  const stat = fs.statSync(targetPath);
+  if (!stat.isDirectory()) return stat.mtimeMs;
+  let newest = stat.mtimeMs;
+  for (const entry of fs.readdirSync(targetPath, {withFileTypes: true})) {
+    if (entry.name === 'node_modules' || entry.name === 'dist') continue;
+    const childMtime = getLatestMtimeMs(path.join(targetPath, entry.name));
+    if (childMtime > newest) newest = childMtime;
+  }
+  return newest;
+}
+
+export default defineConfig(({command}) => {
+  const isBuild = command === 'build';
+  let devStandaloneBuildPromise: Promise<void> | null = null;
+
+  return {
+    define: isBuild ? {'process.env.NODE_ENV': JSON.stringify('production')} : undefined,
+    plugins: [
+      react(),
+      tailwindcss(),
+      viteSingleFile(),
+      // Serves the standalone single-file HTML bundle during dev preview so
+      // clicking FULL SCREEN or copying Google Sites HTML always gets the
+      // latest compiled build (never a stale cached file).
+      {
+        name: 'serve-standalone-bundle-in-dev',
+        apply: 'serve',
+        configureServer(server) {
+          server.middlewares.use('/__dz_standalone.html', async (_req, res) => {
+            try {
+              const singleFilePath = path.resolve(__dirname, 'dead-zone-3d-singlefile.html');
+              const distIndexPath = path.resolve(__dirname, 'dist', 'index.html');
+              const srcLatest = Math.max(
+                getLatestMtimeMs(path.resolve(__dirname, 'src')),
+                getLatestMtimeMs(path.resolve(__dirname, 'index.html')),
+                getLatestMtimeMs(path.resolve(__dirname, 'vite.config.ts'))
+              );
+              const existing = [singleFilePath, distIndexPath]
+                .filter((p) => fs.existsSync(p))
+                .map((p) => ({path: p, mtimeMs: fs.statSync(p).mtimeMs}))
+                .sort((a, b) => b.mtimeMs - a.mtimeMs);
+
+              const newestBundleMtime = existing[0]?.mtimeMs ?? 0;
+              if (existing.length === 0 || srcLatest > newestBundleMtime + 250) {
+                if (!devStandaloneBuildPromise) {
+                  devStandaloneBuildPromise = build({
+                    root: __dirname,
+                    configFile: path.resolve(__dirname, 'vite.config.ts'),
+                    logLevel: 'silent',
+                  })
+                    .then(() => undefined)
+                    .finally(() => {
+                      devStandaloneBuildPromise = null;
+                    });
+                }
+                await devStandaloneBuildPromise;
+              }
+
+              const refreshed = [distIndexPath, singleFilePath]
+                .filter((p) => fs.existsSync(p))
+                .map((p) => ({path: p, mtimeMs: fs.statSync(p).mtimeMs}))
+                .sort((a, b) => b.mtimeMs - a.mtimeMs);
+
+              const chosen = refreshed[0]?.path;
+              if (chosen) {
+                if (
+                  chosen === distIndexPath &&
+                  fs.existsSync(distIndexPath) &&
+                  (!fs.existsSync(singleFilePath) ||
+                    fs.statSync(distIndexPath).mtimeMs > fs.statSync(singleFilePath).mtimeMs)
+                ) {
+                  fs.copyFileSync(distIndexPath, singleFilePath);
+                }
+                res.statusCode = 200;
+                res.setHeader('Content-Type', 'text/html; charset=utf-8');
+                res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+                res.setHeader('Access-Control-Allow-Origin', '*');
+                res.end(fs.readFileSync(chosen, 'utf8'));
+              } else {
+                res.statusCode = 404;
+                res.end('Standalone bundle not found');
+              }
+            } catch (err) {
+              res.statusCode = 500;
+              res.end(err instanceof Error ? err.message : 'Failed to build standalone bundle');
+            }
+          });
+        },
+      },
+      // Copies src/assets into dist/ and encodes the built single-file bundle
+      // safely so Google Sites / sandbox loop-protectors cannot corrupt it,
+      // writing it to both dist/index.html and dead-zone-3d-singlefile.html.
+      {
+        name: 'copy-unbundled-src-assets',
+        apply: 'build',
+        closeBundle(error?: Error): void {
+          if (error) {
+            return;
+          }
+          const distDir = path.resolve(__dirname, 'dist');
+          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distAssets = path.resolve(distDir, 'src/assets');
+          if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
+            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          }
+          const builtHtml = path.resolve(distDir, 'index.html');
+          const exportHtml = path.resolve(__dirname, 'dead-zone-3d-singlefile.html');
+          if (fs.existsSync(builtHtml)) {
+            const rawHtml = fs.readFileSync(builtHtml, 'utf8');
+            const scriptMatch = rawHtml.match(/<script\b[^>]*type="module"[^>]*>([\s\S]*?)<\/script>/);
+            if (scriptMatch) {
+              const jsCode = scriptMatch[1];
+              const hasModuleSyntax = /^\s*(import|export)\b/m.test(jsCode);
+              const payload = hasModuleSyntax ? jsCode : `(function(){\n${jsCode}\n})();`;
+              const b64 = Buffer.from(payload, 'utf8').toString('base64');
+              const stripped = rawHtml.replace(scriptMatch[0], '');
+              const bootBlock = [
+                `<div id="dz-bundle" style="display:none" aria-hidden="true">${b64}</div>`,
+                `<script>`,
+                `(function(){`,
+                `var el=document.getElementById("dz-bundle");`,
+                `if(!el)return;`,
+                `var b64=el.textContent.trim();`,
+                `window.__DZ_BUNDLE_B64__=b64;`,
+                `window.__DZ_BUNDLE_MODULE__=${hasModuleSyntax ? 'true' : 'false'};`,
+                `var raw=atob(b64);`,
+                `el.remove();`,
+                `var bytes=Uint8Array.from(raw,function(c){return c.charCodeAt(0);});`,
+                `var s=document.createElement("script");`,
+                hasModuleSyntax ? `s.type="module";` : ``,
+                `s.textContent=new TextDecoder().decode(bytes);`,
+                `document.body.appendChild(s);`,
+                `})();`,
+                `</script>`,
+              ].join('');
+              const finalHtml = stripped
+                .replace(
+                  '<!doctype html>',
+                  '<!doctype html>\n<!-- Dead Zone 3D Standalone HTML Bundle — Paste Directly Into Google Sites -->'
+                )
+                .replace('</body>', `${bootBlock}\n  </body>`);
+              fs.writeFileSync(builtHtml, finalHtml, 'utf8');
+              fs.writeFileSync(exportHtml, finalHtml, 'utf8');
+            } else {
+              fs.copyFileSync(builtHtml, exportHtml);
+            }
+          }
+        },
+      },
+    ],
+    build: {
+      minify: true,
+      cssMinify: true,
+    },
+    resolve: {
+      alias: {
+        '@': path.resolve(__dirname, '.'),
+      },
+    },
+    server: {
+      // HMR is disabled in AI Studio via DISABLE_HMR env var.
+      // Do not modify—file watching is disabled to prevent flickering during agent edits.
+      hmr: process.env.DISABLE_HMR !== 'true',
+      // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
+      watch: process.env.DISABLE_HMR === 'true' ? null : {},
+    },
+  };
+});

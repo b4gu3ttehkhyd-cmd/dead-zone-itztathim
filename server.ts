@@ -1,0 +1,854 @@
+import crypto from 'crypto';
+import express from 'express';
+import fs from 'fs';
+import http from 'http';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { WebSocket, WebSocketServer } from 'ws';
+import {
+  isAdminDeveloper,
+  type CamoId,
+  type OnlinePlayerEntry,
+  type OnlinePlayerStatus,
+} from './src/game/config.ts';
+import type {
+  AdminPlayerGiftPayload,
+  ClientToServerMsg,
+  MultiplayerPauseInfo,
+  MultiplayerPlayerSummary,
+  ServerToClientMsg,
+} from './src/game/multiplayerTypes.ts';
+import { isRequestFromAdmin, registerProfileRoutes } from './src/server/profileRoutes.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const PORT = Number(process.env.PORT) || 3000;
+const IS_PROD = process.env.NODE_ENV === 'production';
+const MAX_PLAYERS_PER_ROOM = 4;
+const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const SWAT_BADGE_COLORS = [0x38bdf8, 0x34d399, 0xfbbf24, 0xf472b6];
+const VALID_WEAPONS = new Set([
+  'p17',
+  'deagle',
+  'carbine',
+  'smg',
+  'shotgun',
+  'rifle',
+  'autoshotgun',
+  'sniper',
+  'lmg',
+  'rpg',
+  'railgun',
+]);
+const VALID_ARMORS = new Set(['tier0', 'tier1', 'tier2', 'tier3', 'tier4', 'tier5', 'tier6', 'tier7']);
+const VALID_CAMOS = new Set([
+  'default',
+  'urban_hex',
+  'desert_viper',
+  'crimson_carbon',
+  'arctic_cryo',
+  'bio_reactor',
+  'neon_cyber',
+  'molten_obsidian',
+  'void_nebula',
+  'prismatic_gold',
+]);
+const VALID_PICKUPS = new Set(['medkit', 'rapid', 'instakill', 'double', 'nuke', 'ammo']);
+
+interface ClientConn {
+  id: string;
+  ws: WebSocket;
+  isAlive: boolean;
+  roomCode: string | null;
+  player: MultiplayerPlayerSummary;
+}
+
+interface Room {
+  code: string;
+  hostId: string;
+  inGame: boolean;
+  missionEnded: boolean;
+  pausedBy: MultiplayerPauseInfo | null;
+  objectiveClaimedWave: number;
+  clients: Map<string, ClientConn>;
+}
+
+const rooms = new Map<string, Room>();
+
+function sanitizeName(raw: unknown, fallbackSlot: number): string {
+  if (typeof raw !== 'string') return `SWAT-${fallbackSlot + 1}`;
+  const cleaned = raw.replace(/[^\w \-_.#]/g, '').trim().slice(0, 16);
+  return cleaned.length > 0 ? cleaned : `SWAT-${fallbackSlot + 1}`;
+}
+
+function sanitizeRoomCode(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const code = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (code.length < 4 || code.length > 8) return null;
+  return code;
+}
+
+function clampNum(v: unknown, min: number, max: number, fallback = 0): number {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback;
+}
+
+function generateRoomCode(): string {
+  for (let attempt = 0; attempt < 40; attempt++) {
+    let code = '';
+    for (let i = 0; i < 5; i++) {
+      const idx = crypto.randomInt(0, ROOM_ALPHABET.length);
+      code += ROOM_ALPHABET[idx];
+    }
+    if (!rooms.has(code)) return code;
+  }
+  return crypto.randomBytes(3).toString('hex').toUpperCase();
+}
+
+function sendMsg(ws: WebSocket, msg: ServerToClientMsg): void {
+  if (ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(msg));
+  }
+}
+
+function getRoomPlayers(room: Room): MultiplayerPlayerSummary[] {
+  return Array.from(room.clients.values())
+    .map((c) => c.player)
+    .sort((a, b) => a.slotIndex - b.slotIndex);
+}
+
+function broadcastRoomState(room: Room): void {
+  const players = getRoomPlayers(room);
+  for (const client of room.clients.values()) {
+    sendMsg(client.ws, {
+      type: 'room:state',
+      roomCode: room.code,
+      selfId: client.id,
+      inGame: room.inGame,
+      pausedBy: room.pausedBy,
+      players,
+    });
+  }
+}
+
+function broadcastToRoom(room: Room, msg: ServerToClientMsg, excludeId?: string): void {
+  const raw = JSON.stringify(msg);
+  for (const client of room.clients.values()) {
+    if (excludeId && client.id === excludeId) continue;
+    if (client.ws.readyState === WebSocket.OPEN) {
+      client.ws.send(raw);
+    }
+  }
+}
+
+function checkTeamMissionFailed(room: Room): void {
+  if (!room.inGame || room.missionEnded || room.clients.size === 0) return;
+  let anyStanding = false;
+  for (const client of room.clients.values()) {
+    if (client.player.alive && !client.player.downed && client.player.hp > 0) {
+      anyStanding = true;
+      break;
+    }
+  }
+  if (!anyStanding) {
+    room.missionEnded = true;
+    room.pausedBy = null;
+    broadcastToRoom(room, { type: 'match:mission_failed', reason: 'All SWAT officers are down!' });
+    broadcastRoomState(room);
+  }
+}
+
+function assignNextSlot(room: Room): number {
+  const used = new Set(Array.from(room.clients.values()).map((c) => c.player.slotIndex));
+  for (let s = 0; s < MAX_PLAYERS_PER_ROOM; s++) {
+    if (!used.has(s)) return s;
+  }
+  return room.clients.size;
+}
+
+function leaveCurrentRoom(conn: ClientConn): void {
+  if (!conn.roomCode) return;
+  const room = rooms.get(conn.roomCode);
+  conn.roomCode = null;
+  if (!room) return;
+
+  room.clients.delete(conn.id);
+  if (room.clients.size === 0) {
+    rooms.delete(room.code);
+    return;
+  }
+
+  if (room.pausedBy?.id === conn.id) {
+    room.pausedBy = null;
+    broadcastToRoom(room, { type: 'match:pause', paused: false, pausedBy: null });
+  }
+
+  if (room.hostId === conn.id) {
+    const nextHost = Array.from(room.clients.values()).sort(
+      (a, b) => a.player.slotIndex - b.player.slotIndex
+    )[0];
+    if (nextHost) {
+      room.hostId = nextHost.id;
+      for (const c of room.clients.values()) {
+        c.player.isHost = c.id === room.hostId;
+      }
+    }
+  }
+  broadcastRoomState(room);
+  checkTeamMissionFailed(room);
+}
+
+async function startServer(): Promise<void> {
+  const app = express();
+  const server = http.createServer(app);
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, rooms: rooms.size });
+  });
+
+  const ONLINE_TTL_MS = 45_000;
+  const onlinePresence = new Map<string, OnlinePlayerEntry>();
+  const onlineJsonParser = express.json({ limit: '16kb' });
+
+  const pruneOnlinePresence = () => {
+    const cutoff = Date.now() - ONLINE_TTL_MS;
+    for (const [k, v] of onlinePresence.entries()) {
+      if (v.updatedAtMs < cutoff) {
+        onlinePresence.delete(k);
+      }
+    }
+  };
+
+  app.get('/api/online', async (req, res) => {
+    pruneOnlinePresence();
+    const isAdmin = await isRequestFromAdmin(req);
+    const selfUid = typeof req.query.selfUid === 'string' ? req.query.selfUid : null;
+    const sanitized = Array.from(onlinePresence.values()).map((p) => {
+      const canViewCode = isAdmin || (selfUid !== null && selfUid === p.uid);
+      return {
+        ...p,
+        coopRoomCode: canViewCode ? p.coopRoomCode : null,
+      };
+    });
+    res.json({ players: sanitized, isAdminViewer: isAdmin });
+  });
+
+  app.post('/api/online', onlineJsonParser, (req, res) => {
+    pruneOnlinePresence();
+    const b = req.body as Record<string, unknown> | null;
+    if (!b || typeof b !== 'object') {
+      res.status(400).json({ error: 'Invalid payload' });
+      return;
+    }
+    const rawUid = typeof b.uid === 'string' ? b.uid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128) : '';
+    if (rawUid.length < 3) {
+      res.status(400).json({ error: 'Invalid uid' });
+      return;
+    }
+    const rawName = typeof b.displayName === 'string'
+      ? b.displayName.trim().replace(/\s+/g, ' ').replace(/[^a-zA-Z0-9 _-]/g, '').slice(0, 18)
+      : '';
+    const displayName = rawName.length >= 3 ? rawName : 'OPERATOR';
+    const rawStatus = typeof b.status === 'string' ? b.status : 'menu';
+    const validStatus: OnlinePlayerStatus =
+      rawStatus === 'solo' || rawStatus === 'coop_lobby' || rawStatus === 'coop_playing' ? rawStatus : 'menu';
+    const rawCode = typeof b.coopRoomCode === 'string' ? sanitizeRoomCode(b.coopRoomCode) : null;
+    const isCoop = (validStatus === 'coop_lobby' || validStatus === 'coop_playing') && rawCode !== null;
+
+    if (!onlinePresence.has(rawUid) && onlinePresence.size >= 250) {
+      res.status(429).json({ error: 'Online roster full' });
+      return;
+    }
+
+    const entry: OnlinePlayerEntry = {
+      uid: rawUid,
+      displayName,
+      status: isCoop ? validStatus : validStatus === 'solo' ? 'solo' : 'menu',
+      wave: Math.floor(clampNum(b.wave, 1, 10000, 1)),
+      mapStage: b.mapStage === 2 ? 2 : b.mapStage === 3 ? 3 : 1,
+      coopRoomCode: isCoop ? rawCode : null,
+      coopPlayers: isCoop ? Math.floor(clampNum(b.coopPlayers, 1, 4, 1)) : 0,
+      coopMaxPlayers: 4,
+      coopIsHost: isCoop ? Boolean(b.coopIsHost) : false,
+      updatedAtMs: Date.now(),
+    };
+    onlinePresence.set(rawUid, entry);
+    res.json({ ok: true });
+  });
+
+  app.delete('/api/online/:uid', (req, res) => {
+    const rawUid = typeof req.params.uid === 'string' ? req.params.uid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128) : '';
+    if (rawUid) {
+      onlinePresence.delete(rawUid);
+    }
+    res.json({ ok: true });
+  });
+
+  registerProfileRoutes(app);
+
+  const wss = new WebSocketServer({
+    server,
+    path: '/ws',
+    maxPayload: 96 * 1024,
+  });
+
+  wss.on('connection', (ws) => {
+    const id = crypto.randomUUID();
+    const conn: ClientConn = {
+      id,
+      ws,
+      isAlive: true,
+      roomCode: null,
+      player: {
+        id,
+        name: 'SWAT-1',
+        slotIndex: 0,
+        badgeColor: SWAT_BADGE_COLORS[0],
+        isHost: false,
+        ready: false,
+        alive: true,
+        downed: false,
+        hp: 100,
+        maxHp: 100,
+        kills: 0,
+        score: 0,
+        weapon: 'p17',
+      },
+    };
+
+    // Track liveness on the socket directly for heartbeat cleanup
+    (ws as WebSocket & { _dzAlive?: boolean })._dzAlive = true;
+
+    sendMsg(ws, { type: 'welcome', selfId: id });
+
+    ws.on('pong', () => {
+      conn.isAlive = true;
+      (ws as WebSocket & { _dzAlive?: boolean })._dzAlive = true;
+    });
+
+    ws.on('message', (data) => {
+      let msg: ClientToServerMsg;
+      try {
+        const text = typeof data === 'string' ? data : data.toString('utf8');
+        msg = JSON.parse(text) as ClientToServerMsg;
+      } catch {
+        return;
+      }
+      if (!msg || typeof msg.type !== 'string') return;
+
+      if (msg.type === 'room:create') {
+        leaveCurrentRoom(conn);
+        const code = generateRoomCode();
+        const name = sanitizeName(msg.name, 0);
+        conn.roomCode = code;
+        conn.player = {
+          id: conn.id,
+          name,
+          slotIndex: 0,
+          badgeColor: SWAT_BADGE_COLORS[0],
+          isHost: true,
+          ready: true,
+          alive: true,
+          downed: false,
+          hp: 100,
+          maxHp: 100,
+          kills: 0,
+          score: 0,
+          weapon: 'p17',
+        };
+        const room: Room = {
+          code,
+          hostId: conn.id,
+          inGame: false,
+          missionEnded: false,
+          pausedBy: null,
+          objectiveClaimedWave: 0,
+          clients: new Map([[conn.id, conn]]),
+        };
+        rooms.set(code, room);
+        broadcastRoomState(room);
+        return;
+      }
+
+      if (msg.type === 'room:join') {
+        const isAdmin =
+          isAdminDeveloper(conn.player.name) ||
+          (typeof msg.name === 'string' && isAdminDeveloper(msg.name));
+        let code = sanitizeRoomCode(msg.code);
+        if (!code) {
+          if (!isAdmin) {
+            sendMsg(ws, {
+              type: 'room:error',
+              message: 'Enter a valid 4-8 character room code. Only Admin can join without codes.',
+            });
+            return;
+          }
+          // Admin bypass without code: join the active open room
+          const targetRoom =
+            Array.from(rooms.values()).find(
+              (r) => r.clients.size < MAX_PLAYERS_PER_ROOM && !r.clients.has(conn.id)
+            ) || Array.from(rooms.values())[0];
+          if (!targetRoom) {
+            sendMsg(ws, {
+              type: 'room:error',
+              message: 'No active SWAT rooms found to join without codes.',
+            });
+            return;
+          }
+          code = targetRoom.code;
+        }
+        const room = rooms.get(code);
+        if (!room) {
+          sendMsg(ws, { type: 'room:error', message: `Room "${code}" was not found.` });
+          return;
+        }
+        if (room.clients.size >= MAX_PLAYERS_PER_ROOM && !room.clients.has(conn.id)) {
+          sendMsg(ws, { type: 'room:error', message: `Room "${code}" is full (4/4 SWAT players).` });
+          return;
+        }
+        leaveCurrentRoom(conn);
+        const slot = assignNextSlot(room);
+        const name = sanitizeName(msg.name, slot);
+        conn.roomCode = room.code;
+        conn.player = {
+          id: conn.id,
+          name,
+          slotIndex: slot,
+          badgeColor: SWAT_BADGE_COLORS[slot % SWAT_BADGE_COLORS.length],
+          isHost: false,
+          ready: false,
+          alive: true,
+          downed: false,
+          hp: 100,
+          maxHp: 100,
+          kills: 0,
+          score: 0,
+          weapon: 'p17',
+        };
+        room.clients.set(conn.id, conn);
+        broadcastRoomState(room);
+        if (room.inGame) {
+          sendMsg(conn.ws, {
+            type: 'match:started',
+            roomCode: room.code,
+            pausedBy: room.pausedBy,
+            players: getRoomPlayers(room),
+          });
+        }
+        return;
+      }
+
+      if (msg.type === 'room:leave') {
+        leaveCurrentRoom(conn);
+        return;
+      }
+
+      if (!conn.roomCode) return;
+      const room = rooms.get(conn.roomCode);
+      if (!room) return;
+
+      if (msg.type === 'room:ready') {
+        conn.player.ready = Boolean(msg.ready);
+        broadcastRoomState(room);
+        return;
+      }
+
+      if (msg.type === 'match:start') {
+        if (room.hostId !== conn.id) return;
+        room.inGame = true;
+        room.missionEnded = false;
+        room.pausedBy = null;
+        room.objectiveClaimedWave = 0;
+        for (const c of room.clients.values()) {
+          c.player.alive = true;
+          c.player.downed = false;
+          c.player.hp = 100;
+          c.player.maxHp = 100;
+          c.player.kills = 0;
+          c.player.score = 0;
+        }
+        const players = getRoomPlayers(room);
+        broadcastToRoom(room, { type: 'match:started', roomCode: room.code, pausedBy: null, players });
+        broadcastRoomState(room);
+        return;
+      }
+
+      if (msg.type === 'match:return_lobby') {
+        if (room.hostId !== conn.id) return;
+        room.inGame = false;
+        room.missionEnded = false;
+        room.pausedBy = null;
+        const players = getRoomPlayers(room);
+        broadcastToRoom(room, { type: 'match:lobby', roomCode: room.code, pausedBy: null, players });
+        broadcastRoomState(room);
+        return;
+      }
+
+      if (msg.type === 'match:pause') {
+        if (!room.inGame || room.missionEnded) return;
+        if (msg.paused) {
+          if (!room.pausedBy) {
+            room.pausedBy = { id: conn.id, name: conn.player.name };
+          }
+        } else {
+          if (room.pausedBy && (room.pausedBy.id === conn.id || room.hostId === conn.id)) {
+            room.pausedBy = null;
+          }
+        }
+        broadcastToRoom(room, {
+          type: 'match:pause',
+          paused: Boolean(room.pausedBy),
+          pausedBy: room.pausedBy,
+        });
+        broadcastRoomState(room);
+        return;
+      }
+
+      if (msg.type === 'player:state' && msg.state && typeof msg.state === 'object') {
+        const s = msg.state;
+        const weapon = VALID_WEAPONS.has(s.weapon) ? s.weapon : 'p17';
+        const camoId = typeof s.camoId === 'string' && VALID_CAMOS.has(s.camoId) ? s.camoId : 'default';
+        const armorId = VALID_ARMORS.has(s.armorId) ? s.armorId : 'tier0';
+        const hp = clampNum(s.hp, 0, 2000, 100);
+        const maxHp = clampNum(s.maxHp, 1, 2000, 100);
+        const downed = Boolean(s.downed);
+        const kills = Math.floor(clampNum(s.kills, 0, 1_000_000, 0));
+        const score = Math.floor(clampNum(s.score, 0, 100_000_000, 0));
+
+        conn.player.hp = hp;
+        conn.player.maxHp = maxHp;
+        conn.player.downed = downed;
+        conn.player.alive = hp > 0 && !downed;
+        conn.player.weapon = weapon as MultiplayerPlayerSummary['weapon'];
+        conn.player.kills = kills;
+        conn.player.score = score;
+
+        broadcastToRoom(
+          room,
+          {
+            type: 'player:state',
+            state: {
+              id: conn.id,
+              x: clampNum(s.x, -120, 120, 0),
+              y: clampNum(s.y, -2, 80, 0),
+              z: clampNum(s.z, -120, 120, 12),
+              yaw: clampNum(s.yaw, -100, 100, 0),
+              pitch: clampNum(s.pitch, -2, 2, 0),
+              weapon: weapon as MultiplayerPlayerSummary['weapon'],
+              camoId: camoId as CamoId,
+              armorId: armorId as 'tier0' | 'tier1' | 'tier2' | 'tier3' | 'tier4' | 'tier5' | 'tier6' | 'tier7',
+              hp,
+              maxHp,
+              downed,
+              walking: Boolean(s.walking),
+              reloading: Boolean(s.reloading),
+              kills,
+              score,
+            },
+          },
+          conn.id
+        );
+        checkTeamMissionFailed(room);
+        return;
+      }
+
+      if (msg.type === 'combat:shoot_fx' && msg.fx) {
+        const fx = msg.fx;
+        if (!Array.isArray(fx.start) || !Array.isArray(fx.end)) return;
+        broadcastToRoom(
+          room,
+          {
+            type: 'combat:shoot_fx',
+            fromId: conn.id,
+            fx: {
+              fromId: conn.id,
+              kind: fx.kind,
+              start: [
+                clampNum(fx.start[0], -120, 120, 0),
+                clampNum(fx.start[1], -10, 80, 1),
+                clampNum(fx.start[2], -120, 120, 0),
+              ],
+              end: [
+                clampNum(fx.end[0], -120, 120, 0),
+                clampNum(fx.end[1], -10, 80, 1),
+                clampNum(fx.end[2], -120, 120, 0),
+              ],
+              color: clampNum(fx.color, 0, 0xffffff, 0xfde047),
+              radius: fx.radius !== undefined ? clampNum(fx.radius, 0.1, 30, 5) : undefined,
+              charge: fx.charge !== undefined ? clampNum(fx.charge, 0, 1, 0.5) : undefined,
+            },
+          },
+          conn.id
+        );
+        return;
+      }
+
+      if (msg.type === 'combat:hit_zombie') {
+        const host = room.clients.get(room.hostId);
+        if (!host || host.id === conn.id) return;
+        if (!Array.isArray(msg.hitPt)) return;
+        sendMsg(host.ws, {
+          type: 'combat:hit_zombie',
+          fromId: conn.id,
+          zombieId: Math.floor(clampNum(msg.zombieId, 0, 1e9, 0)),
+          dmg: Math.round(clampNum(msg.dmg, 1, 5_000_000, 10)),
+          isHeadshot: Boolean(msg.isHeadshot),
+          hitPt: [
+            clampNum(msg.hitPt[0], -120, 120, 0),
+            clampNum(msg.hitPt[1], -5, 80, 1),
+            clampNum(msg.hitPt[2], -120, 120, 0),
+          ],
+          ammoMod: msg.ammoMod,
+        });
+        return;
+      }
+
+      if (msg.type === 'combat:explosion_req') {
+        const host = room.clients.get(room.hostId);
+        if (!host || host.id === conn.id || !Array.isArray(msg.pos)) return;
+        sendMsg(host.ws, {
+          type: 'combat:explosion_req',
+          fromId: conn.id,
+          pos: [
+            clampNum(msg.pos[0], -120, 120, 0),
+            clampNum(msg.pos[1], -5, 80, 1),
+            clampNum(msg.pos[2], -120, 120, 0),
+          ],
+          radius: clampNum(msg.radius, 1, 30, 8),
+          maxDamage: Math.round(clampNum(msg.maxDamage, 1, 5_000_000, 300)),
+          colorHex: clampNum(msg.colorHex, 0, 0xffffff, 0xf97316),
+        });
+        return;
+      }
+
+      if (msg.type === 'combat:reward') {
+        if (room.hostId !== conn.id) return;
+        const target = room.clients.get(msg.targetId);
+        if (!target) return;
+        sendMsg(target.ws, {
+          type: 'combat:reward',
+          credits: Math.round(clampNum(msg.credits, 0, 100000, 0)),
+          score: Math.round(clampNum(msg.score, 0, 500000, 0)),
+          isKill: Boolean(msg.isKill),
+          isHeadshot: Boolean(msg.isHeadshot),
+        });
+        return;
+      }
+
+      if (msg.type === 'player:damage') {
+        if (room.hostId !== conn.id) return;
+        const target = room.clients.get(msg.targetId);
+        if (!target) return;
+        sendMsg(target.ws, {
+          type: 'player:damage',
+          dmg: Math.round(clampNum(msg.dmg, 1, 5000, 10)),
+          sx: clampNum(msg.sx, -80, 80, 0),
+          sz: clampNum(msg.sz, -80, 80, 0),
+        });
+        return;
+      }
+
+      if (msg.type === 'player:revive_tick') {
+        const target = room.clients.get(msg.targetId);
+        if (!target || target.id === conn.id) return;
+        sendMsg(target.ws, {
+          type: 'player:revive_tick',
+          fromId: conn.id,
+          fromName: conn.player.name,
+          targetId: target.id,
+          progress: clampNum(msg.progress, 0, 1, 0),
+          complete: Boolean(msg.complete),
+        });
+        return;
+      }
+
+      if (msg.type === 'door:action') {
+        const host = room.clients.get(room.hostId);
+        if (!host) return;
+        sendMsg(host.ws, {
+          type: 'door:action',
+          fromId: conn.id,
+          doorIdx: Math.floor(clampNum(msg.doorIdx, 0, 500, 0)),
+          action: msg.action === 'upgrade' ? 'upgrade' : 'toggle',
+        });
+        return;
+      }
+
+      if (msg.type === 'wave:rush') {
+        const host = room.clients.get(room.hostId);
+        if (!host) return;
+        sendMsg(host.ws, { type: 'wave:rush', fromId: conn.id });
+        return;
+      }
+
+      if (msg.type === 'pickup:claim') {
+        const host = room.clients.get(room.hostId);
+        if (!host) return;
+        sendMsg(host.ws, {
+          type: 'pickup:claim',
+          fromId: conn.id,
+          pickupId: Math.floor(clampNum(msg.pickupId, 0, 1e9, 0)),
+        });
+        return;
+      }
+
+      if (msg.type === 'pickup:granted') {
+        if (room.hostId !== conn.id) return;
+        if (!VALID_PICKUPS.has(msg.kind)) return;
+        if (msg.targetId === 'all') {
+          broadcastToRoom(room, { type: 'pickup:granted', kind: msg.kind }, conn.id);
+        } else {
+          const target = room.clients.get(msg.targetId);
+          if (target) sendMsg(target.ws, { type: 'pickup:granted', kind: msg.kind });
+        }
+        return;
+      }
+
+      if (msg.type === 'admin:grant_player' && msg.gift && typeof msg.gift === 'object') {
+        if (!isAdminDeveloper(conn.player.name)) return;
+        const g = msg.gift;
+        let sanitizedGift: AdminPlayerGiftPayload | null = null;
+        if (g.kind === 'credits') {
+          sanitizedGift = { kind: 'credits', amount: Math.round(clampNum(g.amount, -100_000_000, 100_000_000, 0)) };
+        } else if (g.kind === 'score') {
+          sanitizedGift = { kind: 'score', amount: Math.round(clampNum(g.amount, -100_000_000, 100_000_000, 0)) };
+        } else if (g.kind === 'god_mode') {
+          sanitizedGift = { kind: 'god_mode', enabled: Boolean(g.enabled) };
+        } else if (g.kind === 'flight') {
+          sanitizedGift = { kind: 'flight', enabled: Boolean(g.enabled) };
+        } else if (g.kind === 'speed') {
+          sanitizedGift = { kind: 'speed', mult: clampNum(g.mult, 1, 15, 1) };
+        } else if (g.kind === 'zero_cooldowns') {
+          sanitizedGift = { kind: 'zero_cooldowns', enabled: Boolean(g.enabled) };
+        } else if (g.kind === 'infinite_ammo') {
+          sanitizedGift = { kind: 'infinite_ammo', enabled: Boolean(g.enabled) };
+        } else if (g.kind === 'one_hit_kill') {
+          sanitizedGift = { kind: 'one_hit_kill', enabled: Boolean(g.enabled) };
+        } else if (
+          g.kind === 'heal_revive' ||
+          g.kind === 'max_gear' ||
+          g.kind === 'godlike_bundle' ||
+          g.kind === 'revoke_powers'
+        ) {
+          sanitizedGift = { kind: g.kind };
+        } else if (g.kind === 'powerup' && VALID_PICKUPS.has(g.powerup)) {
+          sanitizedGift = { kind: 'powerup', powerup: g.powerup };
+        }
+        if (!sanitizedGift) return;
+
+        const outMsg: ServerToClientMsg = {
+          type: 'admin:grant_player',
+          fromName: conn.player.name,
+          gift: sanitizedGift,
+        };
+        if (msg.targetId === 'all') {
+          broadcastToRoom(room, outMsg);
+        } else if (msg.targetId === 'teammates') {
+          broadcastToRoom(room, outMsg, conn.id);
+        } else {
+          const target = room.clients.get(msg.targetId);
+          if (target) sendMsg(target.ws, outMsg);
+        }
+        return;
+      }
+
+      if (msg.type === 'deploy:placed') {
+        const stage = msg.mapStage === 2 ? 2 : msg.mapStage === 3 ? 3 : 1;
+        broadcastToRoom(
+          room,
+          {
+            type: 'deploy:placed',
+            fromId: conn.id,
+            kind: msg.kind === 'turret' ? 'turret' : 'mine',
+            x: clampNum(msg.x, -60, 60, 0),
+            z: clampNum(msg.z, -60, 60, 0),
+            mapStage: stage,
+          },
+          conn.id
+        );
+        return;
+      }
+
+      if (msg.type === 'objective:claim') {
+        if (!room.inGame || room.missionEnded) return;
+        const wave = Math.floor(clampNum(msg.wave, 1, 100000, 0));
+        if (wave <= room.objectiveClaimedWave) return;
+        room.objectiveClaimedWave = wave;
+        broadcastToRoom(room, {
+          type: 'objective:won',
+          wave,
+          winnerId: conn.id,
+          winnerName: conn.player.name,
+        });
+        return;
+      }
+
+      if (msg.type === 'world:snapshot' && msg.snapshot) {
+        if (room.hostId !== conn.id) return;
+        broadcastToRoom(room, { type: 'world:snapshot', snapshot: msg.snapshot }, conn.id);
+      }
+    });
+
+    ws.on('close', () => {
+      leaveCurrentRoom(conn);
+    });
+  });
+
+  const heartbeat = setInterval(() => {
+    for (const ws of wss.clients) {
+      const sock = ws as WebSocket & { _dzAlive?: boolean };
+      if (sock._dzAlive === false) {
+        ws.terminate();
+        continue;
+      }
+      sock._dzAlive = false;
+      ws.ping();
+    }
+  }, 25000);
+  wss.on('close', () => clearInterval(heartbeat));
+
+  if (!IS_PROD) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(__dirname, 'dist');
+    const distIndexFile = path.join(distDir, 'index.html');
+    const singleFilePath = path.resolve(__dirname, 'dead-zone-3d-singlefile.html');
+    app.get('/__dz_standalone.html', (_req, res) => {
+      const candidates = [distIndexFile, singleFilePath]
+        .filter((p) => fs.existsSync(p))
+        .map((p) => ({ path: p, mtimeMs: fs.statSync(p).mtimeMs }))
+        .sort((a, b) => b.mtimeMs - a.mtimeMs);
+      const chosen = candidates[0]?.path;
+      if (chosen) {
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.sendFile(chosen);
+      } else {
+        res.status(404).send('Standalone bundle not found. Run npm run build first.');
+      }
+    });
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      if (fs.existsSync(distIndexFile)) {
+        res.sendFile(distIndexFile);
+      } else {
+        res.status(404).send('Build output not found. Run npm run build first.');
+      }
+    });
+  }
+
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`Dead Zone 3D server listening on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start Dead Zone 3D server:', err);
+  process.exit(1);
+});

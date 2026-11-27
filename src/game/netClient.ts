@@ -1,0 +1,1427 @@
+import Peer, { type DataConnection } from 'peerjs';
+import { isAdminDeveloper, type CamoId, type WeaponId } from './config';
+import {
+  SWAT_BADGE_COLORS,
+  type AdminPlayerGiftPayload,
+  type ClientToServerMsg,
+  type MultiplayerLobbyState,
+  type MultiplayerPauseInfo,
+  type MultiplayerPlayerSummary,
+  type ServerToClientMsg,
+} from './multiplayerTypes';
+
+const CALLSIGN_STORAGE_KEY = 'dz3d_callsign_v1';
+const PEER_ROOM_PREFIX = 'dz3d-swat-v1-';
+const MAX_PLAYERS_PER_ROOM = 4;
+const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const CONNECT_TIMEOUT_MS = 18000;
+const WEBRTC_HANDSHAKE_TIMEOUT_MS = 20000;
+const GUEST_RETRY_DELAY_MS = 6500;
+
+const RTC_ICE_SERVERS: RTCIceServer[] = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun2.l.google.com:19302' },
+  { urls: 'stun:stun3.l.google.com:19302' },
+  { urls: 'stun:stun4.l.google.com:19302' },
+  { urls: 'stun:stun.cloudflare.com:3478' },
+  { urls: 'stun:global.stun.twilio.com:3478' },
+];
+
+const VALID_WEAPONS = new Set<string>([
+  'p17',
+  'deagle',
+  'carbine',
+  'smg',
+  'shotgun',
+  'rifle',
+  'autoshotgun',
+  'sniper',
+  'lmg',
+  'rpg',
+  'railgun',
+]);
+
+const VALID_ARMORS = new Set<string>([
+  'tier0',
+  'tier1',
+  'tier2',
+  'tier3',
+  'tier4',
+  'tier5',
+  'tier6',
+  'tier7',
+]);
+
+const VALID_CAMOS = new Set<string>([
+  'default',
+  'urban_hex',
+  'desert_viper',
+  'crimson_carbon',
+  'arctic_cryo',
+  'bio_reactor',
+  'neon_cyber',
+  'molten_obsidian',
+  'void_nebula',
+  'prismatic_gold',
+]);
+
+const VALID_PICKUPS = new Set<string>(['medkit', 'rapid', 'instakill', 'double', 'nuke', 'ammo']);
+
+function loadSavedCallsign(): string {
+  if (typeof window === 'undefined') return 'SWAT-1';
+  try {
+    const raw = window.localStorage.getItem(CALLSIGN_STORAGE_KEY);
+    if (raw && raw.trim()) return raw.trim().slice(0, 16);
+  } catch {
+    // ignore storage errors
+  }
+  return 'SWAT-1';
+}
+
+function saveCallsign(name: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(CALLSIGN_STORAGE_KEY, name);
+  } catch {
+    // ignore
+  }
+}
+
+function sanitizeName(raw: unknown, fallbackSlot: number): string {
+  if (typeof raw !== 'string') return `SWAT-${fallbackSlot + 1}`;
+  const cleaned = raw.replace(/[^\w \-_.#]/g, '').trim().slice(0, 16);
+  return cleaned.length > 0 ? cleaned : `SWAT-${fallbackSlot + 1}`;
+}
+
+function clampNum(v: unknown, min: number, max: number, fallback = 0): number {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback;
+}
+
+function generateRoomCode(): string {
+  let code = '';
+  const bytes = new Uint8Array(5);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < 5; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  for (let i = 0; i < 5; i++) {
+    code += ROOM_ALPHABET[bytes[i] % ROOM_ALPHABET.length];
+  }
+  return code;
+}
+
+function parseIncoming<T>(raw: unknown): T | null {
+  if (!raw) return null;
+  if (typeof raw === 'string') {
+    try {
+      return JSON.parse(raw) as T;
+    } catch {
+      return null;
+    }
+  }
+  if (typeof raw === 'object') {
+    return raw as T;
+  }
+  return null;
+}
+
+interface HostGuestEntry {
+  id: string;
+  conn: DataConnection;
+  player: MultiplayerPlayerSummary;
+}
+
+interface HostRoomState {
+  code: string;
+  hostId: string;
+  hostPlayer: MultiplayerPlayerSummary;
+  inGame: boolean;
+  missionEnded: boolean;
+  pausedBy: MultiplayerPauseInfo | null;
+  objectiveClaimedWave: number;
+  guests: Map<string, HostGuestEntry>;
+}
+
+export class CoopNetClient {
+  private peer: Peer | null = null;
+  private guestConn: DataConnection | null = null;
+  private hostRoom: HostRoomState | null = null;
+  private connectTimer: number | null = null;
+  private retryConnectTimer: number | null = null;
+  private hostWatchdogTimer: number | null = null;
+  private pendingConnQueues = new WeakMap<DataConnection, Array<ServerToClientMsg | ClientToServerMsg>>();
+  private visibilityListener: (() => void) | null = null;
+  private sessionSeq = 0;
+  private onLobbyChange: (state: MultiplayerLobbyState) => void;
+  private onGameMsg: (msg: ServerToClientMsg) => void;
+  private disposed = false;
+
+  public state: MultiplayerLobbyState = {
+    connected: false,
+    connecting: false,
+    error: null,
+    roomCode: null,
+    selfId: null,
+    selfName: loadSavedCallsign(),
+    isHost: false,
+    inGame: false,
+    pausedBy: null,
+    players: [],
+  };
+
+  constructor(
+    onLobbyChange: (state: MultiplayerLobbyState) => void,
+    onGameMsg: (msg: ServerToClientMsg) => void
+  ) {
+    this.onLobbyChange = onLobbyChange;
+    this.onGameMsg = onGameMsg;
+    if (typeof document !== 'undefined') {
+      this.visibilityListener = () => {
+        if (document.visibilityState === 'visible') {
+          this.ensureHostSignalingAlive();
+        }
+      };
+      document.addEventListener('visibilitychange', this.visibilityListener);
+    }
+  }
+
+  public setCallsign(name: string): void {
+    const cleaned = name.replace(/[^\w \-_.#]/g, '').slice(0, 16);
+    this.state = { ...this.state, selfName: cleaned };
+    if (cleaned.trim()) saveCallsign(cleaned.trim());
+    this.emitLobby();
+  }
+
+  public clearError(): void {
+    if (this.state.error) {
+      this.state = { ...this.state, error: null };
+      this.emitLobby();
+    }
+  }
+
+  private emitLobby(): void {
+    this.onLobbyChange({ ...this.state, players: [...this.state.players] });
+  }
+
+  private clearConnectTimer(): void {
+    if (this.connectTimer !== null) {
+      window.clearTimeout(this.connectTimer);
+      this.connectTimer = null;
+    }
+    if (this.retryConnectTimer !== null) {
+      window.clearTimeout(this.retryConnectTimer);
+      this.retryConnectTimer = null;
+    }
+  }
+
+  private clearHostWatchdog(): void {
+    if (this.hostWatchdogTimer !== null) {
+      window.clearInterval(this.hostWatchdogTimer);
+      this.hostWatchdogTimer = null;
+    }
+  }
+
+  private ensureHostSignalingAlive(): void {
+    if (this.disposed || !this.hostRoom || !this.peer || this.peer.destroyed) return;
+    if (this.peer.disconnected) {
+      try {
+        this.peer.reconnect();
+      } catch {
+        // ignore reconnect errors
+      }
+    }
+  }
+
+  private startHostWatchdog(): void {
+    this.clearHostWatchdog();
+    this.hostWatchdogTimer = window.setInterval(() => {
+      this.ensureHostSignalingAlive();
+    }, 2500);
+  }
+
+  private teardownTransport(): void {
+    this.sessionSeq++;
+    this.clearConnectTimer();
+    this.clearHostWatchdog();
+
+    if (this.hostRoom) {
+      for (const guest of this.hostRoom.guests.values()) {
+        try {
+          guest.conn.close();
+        } catch {
+          // ignore
+        }
+      }
+      this.hostRoom.guests.clear();
+      this.hostRoom = null;
+    }
+
+    if (this.guestConn) {
+      try {
+        this.guestConn.close();
+      } catch {
+        // ignore
+      }
+      this.guestConn = null;
+    }
+
+    if (this.peer) {
+      try {
+        this.peer.destroy();
+      } catch {
+        // ignore
+      }
+      this.peer = null;
+    }
+  }
+
+  private makePeer(id?: string): Peer {
+    const opts = {
+      debug: 0,
+      secure: true,
+      config: {
+        iceServers: RTC_ICE_SERVERS,
+        iceCandidatePoolSize: 10,
+      },
+    };
+    return id ? new Peer(id, opts) : new Peer(opts);
+  }
+
+  private flushConnQueue(conn: DataConnection): void {
+    const queued = this.pendingConnQueues.get(conn);
+    if (!queued || queued.length === 0 || !conn.open) return;
+    this.pendingConnQueues.delete(conn);
+    for (const msg of queued) {
+      try {
+        conn.send(msg);
+      } catch {
+        // ignore closed data channel errors
+      }
+    }
+  }
+
+  private sendToConn(conn: DataConnection, msg: ServerToClientMsg | ClientToServerMsg): void {
+    if (!conn.open) {
+      let q = this.pendingConnQueues.get(conn);
+      if (!q) {
+        q = [];
+        this.pendingConnQueues.set(conn, q);
+      }
+      if (q.length < 64) {
+        q.push(msg);
+      }
+      return;
+    }
+    this.flushConnQueue(conn);
+    try {
+      conn.send(msg);
+    } catch {
+      // ignore closed data channel errors
+    }
+  }
+
+  // ==================== HOST EMBEDDED ROOM ROUTER ====================
+
+  private getHostRoomPlayers(room: HostRoomState): MultiplayerPlayerSummary[] {
+    const list: MultiplayerPlayerSummary[] = [{ ...room.hostPlayer }];
+    for (const guest of room.guests.values()) {
+      list.push({ ...guest.player });
+    }
+    return list.sort((a, b) => a.slotIndex - b.slotIndex);
+  }
+
+  private assignNextHostSlot(room: HostRoomState): number {
+    const used = new Set<number>([room.hostPlayer.slotIndex]);
+    for (const g of room.guests.values()) {
+      used.add(g.player.slotIndex);
+    }
+    for (let s = 0; s < MAX_PLAYERS_PER_ROOM; s++) {
+      if (!used.has(s)) return s;
+    }
+    return used.size;
+  }
+
+  private hostBroadcastRoomState(room: HostRoomState): void {
+    const players = this.getHostRoomPlayers(room);
+    // Update local host lobby state directly
+    this.handleServerMessage({
+      type: 'room:state',
+      roomCode: room.code,
+      selfId: room.hostId,
+      inGame: room.inGame,
+      pausedBy: room.pausedBy,
+      players,
+    });
+    // Send tailored room:state to each guest with their own selfId
+    for (const guest of room.guests.values()) {
+      this.sendToConn(guest.conn, {
+        type: 'room:state',
+        roomCode: room.code,
+        selfId: guest.id,
+        inGame: room.inGame,
+        pausedBy: room.pausedBy,
+        players,
+      });
+    }
+  }
+
+  private hostBroadcast(room: HostRoomState, msg: ServerToClientMsg, excludeId?: string): void {
+    if (excludeId !== room.hostId) {
+      this.handleServerMessage(msg);
+    }
+    for (const guest of room.guests.values()) {
+      if (excludeId && guest.id === excludeId) continue;
+      this.sendToConn(guest.conn, msg);
+    }
+  }
+
+  private hostCheckTeamMissionFailed(room: HostRoomState): void {
+    if (!room.inGame || room.missionEnded) return;
+    let anyStanding =
+      room.hostPlayer.alive && !room.hostPlayer.downed && room.hostPlayer.hp > 0;
+    if (!anyStanding) {
+      for (const guest of room.guests.values()) {
+        if (guest.player.alive && !guest.player.downed && guest.player.hp > 0) {
+          anyStanding = true;
+          break;
+        }
+      }
+    }
+    if (!anyStanding) {
+      room.missionEnded = true;
+      room.pausedBy = null;
+      this.hostBroadcast(room, {
+        type: 'match:mission_failed',
+        reason: 'All SWAT officers are down!',
+      });
+      this.hostBroadcastRoomState(room);
+    }
+  }
+
+  private hostRemoveGuest(room: HostRoomState, guestId: string): void {
+    const existing = room.guests.get(guestId);
+    if (!existing) return;
+    room.guests.delete(guestId);
+    if (room.pausedBy?.id === guestId) {
+      room.pausedBy = null;
+      this.hostBroadcast(room, { type: 'match:pause', paused: false, pausedBy: null });
+    }
+    this.hostBroadcastRoomState(room);
+    this.hostCheckTeamMissionFailed(room);
+  }
+
+  private hostHandleClientMessage(room: HostRoomState, senderId: string, msg: ClientToServerMsg): void {
+    const isSenderHost = senderId === room.hostId;
+    const senderPlayer = isSenderHost ? room.hostPlayer : room.guests.get(senderId)?.player;
+    if (!senderPlayer) return;
+
+    if (msg.type === 'room:leave') {
+      if (!isSenderHost) {
+        const guest = room.guests.get(senderId);
+        this.hostRemoveGuest(room, senderId);
+        try {
+          guest?.conn.close();
+        } catch {
+          // ignore
+        }
+      }
+      return;
+    }
+
+    if (msg.type === 'room:ready') {
+      senderPlayer.ready = Boolean(msg.ready);
+      this.hostBroadcastRoomState(room);
+      return;
+    }
+
+    if (msg.type === 'match:start') {
+      if (!isSenderHost) return;
+      room.inGame = true;
+      room.missionEnded = false;
+      room.pausedBy = null;
+      room.objectiveClaimedWave = 0;
+
+      const resetSummary = (p: MultiplayerPlayerSummary) => {
+        p.alive = true;
+        p.downed = false;
+        p.hp = 100;
+        p.maxHp = 100;
+        p.kills = 0;
+        p.score = 0;
+      };
+      resetSummary(room.hostPlayer);
+      for (const g of room.guests.values()) {
+        resetSummary(g.player);
+      }
+
+      const players = this.getHostRoomPlayers(room);
+      this.hostBroadcast(room, {
+        type: 'match:started',
+        roomCode: room.code,
+        pausedBy: null,
+        players,
+      });
+      this.hostBroadcastRoomState(room);
+      return;
+    }
+
+    if (msg.type === 'match:return_lobby') {
+      if (!isSenderHost) return;
+      room.inGame = false;
+      room.missionEnded = false;
+      room.pausedBy = null;
+      const players = this.getHostRoomPlayers(room);
+      this.hostBroadcast(room, {
+        type: 'match:lobby',
+        roomCode: room.code,
+        pausedBy: null,
+        players,
+      });
+      this.hostBroadcastRoomState(room);
+      return;
+    }
+
+    if (msg.type === 'match:pause') {
+      if (!room.inGame || room.missionEnded) return;
+      if (msg.paused) {
+        if (!room.pausedBy) {
+          room.pausedBy = { id: senderId, name: senderPlayer.name };
+        }
+      } else if (room.pausedBy && (room.pausedBy.id === senderId || isSenderHost)) {
+        room.pausedBy = null;
+      }
+      this.hostBroadcast(room, {
+        type: 'match:pause',
+        paused: Boolean(room.pausedBy),
+        pausedBy: room.pausedBy,
+      });
+      this.hostBroadcastRoomState(room);
+      return;
+    }
+
+    if (msg.type === 'player:state' && msg.state && typeof msg.state === 'object') {
+      const s = msg.state;
+      const weapon = (VALID_WEAPONS.has(s.weapon) ? s.weapon : 'p17') as WeaponId;
+      const camoId = (
+        typeof s.camoId === 'string' && VALID_CAMOS.has(s.camoId) ? s.camoId : 'default'
+      ) as CamoId;
+      const armorId = (VALID_ARMORS.has(s.armorId) ? s.armorId : 'tier0') as
+        | 'tier0'
+        | 'tier1'
+        | 'tier2'
+        | 'tier3'
+        | 'tier4'
+        | 'tier5'
+        | 'tier6'
+        | 'tier7';
+      const hp = clampNum(s.hp, 0, 2000, 100);
+      const maxHp = clampNum(s.maxHp, 1, 2000, 100);
+      const downed = Boolean(s.downed);
+      const kills = Math.floor(clampNum(s.kills, 0, 1_000_000, 0));
+      const score = Math.floor(clampNum(s.score, 0, 100_000_000, 0));
+
+      senderPlayer.hp = hp;
+      senderPlayer.maxHp = maxHp;
+      senderPlayer.downed = downed;
+      senderPlayer.alive = hp > 0 && !downed;
+      senderPlayer.weapon = weapon;
+      senderPlayer.kills = kills;
+      senderPlayer.score = score;
+
+      this.hostBroadcast(
+        room,
+        {
+          type: 'player:state',
+          state: {
+            id: senderId,
+            x: clampNum(s.x, -120, 120, 0),
+            y: clampNum(s.y, -2, 80, 0),
+            z: clampNum(s.z, -120, 120, 12),
+            yaw: clampNum(s.yaw, -100, 100, 0),
+            pitch: clampNum(s.pitch, -2, 2, 0),
+            weapon,
+            camoId,
+            armorId,
+            hp,
+            maxHp,
+            downed,
+            walking: Boolean(s.walking),
+            reloading: Boolean(s.reloading),
+            kills,
+            score,
+          },
+        },
+        senderId
+      );
+      this.hostCheckTeamMissionFailed(room);
+      return;
+    }
+
+    if (msg.type === 'combat:shoot_fx' && msg.fx) {
+      const fx = msg.fx;
+      if (!Array.isArray(fx.start) || !Array.isArray(fx.end)) return;
+      this.hostBroadcast(
+        room,
+        {
+          type: 'combat:shoot_fx',
+          fromId: senderId,
+          fx: {
+            fromId: senderId,
+            kind: fx.kind,
+            start: [
+              clampNum(fx.start[0], -120, 120, 0),
+              clampNum(fx.start[1], -10, 80, 1),
+              clampNum(fx.start[2], -120, 120, 0),
+            ],
+            end: [
+              clampNum(fx.end[0], -120, 120, 0),
+              clampNum(fx.end[1], -10, 80, 1),
+              clampNum(fx.end[2], -120, 120, 0),
+            ],
+            color: clampNum(fx.color, 0, 0xffffff, 0xfde047),
+            radius: fx.radius !== undefined ? clampNum(fx.radius, 0.1, 30, 5) : undefined,
+            charge: fx.charge !== undefined ? clampNum(fx.charge, 0, 1, 0.5) : undefined,
+          },
+        },
+        senderId
+      );
+      return;
+    }
+
+    if (msg.type === 'combat:hit_zombie') {
+      if (isSenderHost || !Array.isArray(msg.hitPt)) return;
+      this.handleServerMessage({
+        type: 'combat:hit_zombie',
+        fromId: senderId,
+        zombieId: Math.floor(clampNum(msg.zombieId, 0, 1e9, 0)),
+        dmg: Math.round(clampNum(msg.dmg, 1, 5_000_000, 10)),
+        isHeadshot: Boolean(msg.isHeadshot),
+        hitPt: [
+          clampNum(msg.hitPt[0], -120, 120, 0),
+          clampNum(msg.hitPt[1], -5, 80, 1),
+          clampNum(msg.hitPt[2], -120, 120, 0),
+        ],
+        ammoMod: msg.ammoMod,
+      });
+      return;
+    }
+
+    if (msg.type === 'combat:explosion_req') {
+      if (isSenderHost || !Array.isArray(msg.pos)) return;
+      this.handleServerMessage({
+        type: 'combat:explosion_req',
+        fromId: senderId,
+        pos: [
+          clampNum(msg.pos[0], -120, 120, 0),
+          clampNum(msg.pos[1], -5, 80, 1),
+          clampNum(msg.pos[2], -120, 120, 0),
+        ],
+        radius: clampNum(msg.radius, 1, 30, 8),
+        maxDamage: Math.round(clampNum(msg.maxDamage, 1, 5_000_000, 300)),
+        colorHex: clampNum(msg.colorHex, 0, 0xffffff, 0xf97316),
+      });
+      return;
+    }
+
+    if (msg.type === 'combat:reward') {
+      if (!isSenderHost) return;
+      const target = room.guests.get(msg.targetId);
+      if (!target) return;
+      this.sendToConn(target.conn, {
+        type: 'combat:reward',
+        credits: Math.round(clampNum(msg.credits, 0, 100000, 0)),
+        score: Math.round(clampNum(msg.score, 0, 500000, 0)),
+        isKill: Boolean(msg.isKill),
+        isHeadshot: Boolean(msg.isHeadshot),
+      });
+      return;
+    }
+
+    if (msg.type === 'combat:team_credit') {
+      if (!isSenderHost) return;
+      const credits = Math.round(clampNum(msg.credits, 0, 100000, 0));
+      if (credits <= 0) return;
+      for (const guest of room.guests.values()) {
+        if (msg.excludeId && guest.id === msg.excludeId) continue;
+        this.sendToConn(guest.conn, {
+          type: 'combat:team_credit',
+          credits,
+          fromKillerName: msg.fromKillerName,
+          isBoss: msg.isBoss,
+          bossName: msg.bossName,
+        });
+      }
+      return;
+    }
+
+    if (msg.type === 'combat:acid_spit') {
+      if (!isSenderHost) return;
+      if (!Array.isArray(msg.start) || !Array.isArray(msg.vel)) return;
+      this.hostBroadcast(
+        room,
+        {
+          type: 'combat:acid_spit',
+          start: [
+            clampNum(msg.start[0], -150, 150, 0),
+            clampNum(msg.start[1], -10, 80, 1.5),
+            clampNum(msg.start[2], -150, 150, 0),
+          ],
+          vel: [
+            clampNum(msg.vel[0], -80, 80, 0),
+            clampNum(msg.vel[1], -80, 80, 0),
+            clampNum(msg.vel[2], -80, 80, 0),
+          ],
+        },
+        room.hostId
+      );
+      return;
+    }
+
+    if (msg.type === 'player:damage') {
+      if (!isSenderHost) return;
+      const target = room.guests.get(msg.targetId);
+      if (!target) return;
+      this.sendToConn(target.conn, {
+        type: 'player:damage',
+        dmg: Math.round(clampNum(msg.dmg, 1, 5000, 10)),
+        sx: clampNum(msg.sx, -80, 80, 0),
+        sz: clampNum(msg.sz, -80, 80, 0),
+      });
+      return;
+    }
+
+    if (msg.type === 'player:revive_tick') {
+      if (msg.targetId === senderId) return;
+      const payload: ServerToClientMsg = {
+        type: 'player:revive_tick',
+        fromId: senderId,
+        fromName: senderPlayer.name,
+        targetId: msg.targetId,
+        progress: clampNum(msg.progress, 0, 1, 0),
+        complete: Boolean(msg.complete),
+      };
+      if (msg.targetId === room.hostId) {
+        this.handleServerMessage(payload);
+      } else {
+        const target = room.guests.get(msg.targetId);
+        if (target) this.sendToConn(target.conn, payload);
+      }
+      return;
+    }
+
+    if (msg.type === 'door:action') {
+      this.handleServerMessage({
+        type: 'door:action',
+        fromId: senderId,
+        doorIdx: Math.floor(clampNum(msg.doorIdx, 0, 500, 0)),
+        action: msg.action === 'upgrade' ? 'upgrade' : 'toggle',
+      });
+      return;
+    }
+
+    if (msg.type === 'wave:rush') {
+      this.handleServerMessage({ type: 'wave:rush', fromId: senderId });
+      return;
+    }
+
+    if (msg.type === 'pickup:claim') {
+      this.handleServerMessage({
+        type: 'pickup:claim',
+        fromId: senderId,
+        pickupId: Math.floor(clampNum(msg.pickupId, 0, 1e9, 0)),
+      });
+      return;
+    }
+
+    if (msg.type === 'pickup:granted') {
+      if (!isSenderHost || !VALID_PICKUPS.has(msg.kind)) return;
+      if (msg.targetId === 'all') {
+        this.hostBroadcast(room, { type: 'pickup:granted', kind: msg.kind }, room.hostId);
+      } else {
+        const target = room.guests.get(msg.targetId);
+        if (target) this.sendToConn(target.conn, { type: 'pickup:granted', kind: msg.kind });
+      }
+      return;
+    }
+
+    if (msg.type === 'admin:grant_player' && msg.gift && typeof msg.gift === 'object') {
+      if (!isAdminDeveloper(senderPlayer.name)) return;
+      const g = msg.gift;
+      let sanitizedGift: AdminPlayerGiftPayload | null = null;
+      if (g.kind === 'credits') {
+        sanitizedGift = { kind: 'credits', amount: Math.round(clampNum(g.amount, -100_000_000, 100_000_000, 0)) };
+      } else if (g.kind === 'score') {
+        sanitizedGift = { kind: 'score', amount: Math.round(clampNum(g.amount, -100_000_000, 100_000_000, 0)) };
+      } else if (g.kind === 'god_mode') {
+        sanitizedGift = { kind: 'god_mode', enabled: Boolean(g.enabled) };
+      } else if (g.kind === 'flight') {
+        sanitizedGift = { kind: 'flight', enabled: Boolean(g.enabled) };
+      } else if (g.kind === 'speed') {
+        sanitizedGift = { kind: 'speed', mult: clampNum(g.mult, 1, 15, 1) };
+      } else if (g.kind === 'zero_cooldowns') {
+        sanitizedGift = { kind: 'zero_cooldowns', enabled: Boolean(g.enabled) };
+      } else if (g.kind === 'infinite_ammo') {
+        sanitizedGift = { kind: 'infinite_ammo', enabled: Boolean(g.enabled) };
+      } else if (g.kind === 'one_hit_kill') {
+        sanitizedGift = { kind: 'one_hit_kill', enabled: Boolean(g.enabled) };
+      } else if (
+        g.kind === 'heal_revive' ||
+        g.kind === 'max_gear' ||
+        g.kind === 'godlike_bundle' ||
+        g.kind === 'revoke_powers'
+      ) {
+        sanitizedGift = { kind: g.kind };
+      } else if (g.kind === 'powerup' && VALID_PICKUPS.has(g.powerup)) {
+        sanitizedGift = { kind: 'powerup', powerup: g.powerup };
+      }
+      if (!sanitizedGift) return;
+
+      const outMsg: ServerToClientMsg = {
+        type: 'admin:grant_player',
+        fromName: senderPlayer.name,
+        gift: sanitizedGift,
+      };
+      if (msg.targetId === 'all') {
+        this.hostBroadcast(room, outMsg);
+      } else if (msg.targetId === 'teammates') {
+        this.hostBroadcast(room, outMsg, senderId);
+      } else if (msg.targetId === room.hostId) {
+        this.handleServerMessage(outMsg);
+      } else {
+        const target = room.guests.get(msg.targetId);
+        if (target) this.sendToConn(target.conn, outMsg);
+      }
+      return;
+    }
+
+    if (msg.type === 'deploy:placed') {
+      const stage = msg.mapStage === 2 ? 2 : msg.mapStage === 3 ? 3 : 1;
+      this.hostBroadcast(
+        room,
+        {
+          type: 'deploy:placed',
+          fromId: senderId,
+          kind: msg.kind === 'turret' ? 'turret' : 'mine',
+          x: clampNum(msg.x, -60, 60, 0),
+          z: clampNum(msg.z, -60, 60, 0),
+          mapStage: stage,
+        },
+        senderId
+      );
+      return;
+    }
+
+    if (msg.type === 'objective:claim') {
+      if (!room.inGame || room.missionEnded) return;
+      const wave = Math.floor(clampNum(msg.wave, 1, 100000, 0));
+      if (wave <= room.objectiveClaimedWave) return;
+      room.objectiveClaimedWave = wave;
+      this.hostBroadcast(room, {
+        type: 'objective:won',
+        wave,
+        winnerId: senderId,
+        winnerName: senderPlayer.name,
+      });
+      return;
+    }
+
+    if (msg.type === 'coop:ammo_bought') {
+      const buyerName =
+        typeof msg.buyerName === 'string' && msg.buyerName.trim()
+          ? msg.buyerName.trim().slice(0, 16)
+          : senderPlayer.name;
+      this.hostBroadcast(
+        room,
+        {
+          type: 'coop:ammo_share',
+          fromId: senderId,
+          buyerName,
+        },
+        senderId
+      );
+      return;
+    }
+
+    if (msg.type === 'world:snapshot' && msg.snapshot) {
+      if (!isSenderHost) return;
+      this.hostBroadcast(room, { type: 'world:snapshot', snapshot: msg.snapshot }, room.hostId);
+    }
+  }
+
+  // ==================== SHARED MESSAGE HANDLER ====================
+
+  private handleServerMessage(msg: ServerToClientMsg): void {
+    if (msg.type === 'welcome') {
+      this.state = { ...this.state, selfId: msg.selfId, connected: true, connecting: false };
+      this.emitLobby();
+      return;
+    }
+
+    if (msg.type === 'room:error') {
+      this.state = { ...this.state, connecting: false, error: msg.message };
+      this.emitLobby();
+      return;
+    }
+
+    if (msg.type === 'room:state') {
+      const me = msg.players.find((p) => p.id === msg.selfId);
+      this.state = {
+        ...this.state,
+        connected: true,
+        connecting: false,
+        roomCode: msg.roomCode,
+        selfId: msg.selfId,
+        isHost: Boolean(me?.isHost),
+        inGame: msg.inGame,
+        pausedBy: msg.pausedBy ?? null,
+        players: msg.players,
+        error: null,
+      };
+      this.emitLobby();
+      return;
+    }
+
+    if (msg.type === 'match:started') {
+      const selfId = this.state.selfId;
+      const me = msg.players.find((p) => p.id === selfId);
+      this.state = {
+        ...this.state,
+        roomCode: msg.roomCode,
+        isHost: Boolean(me?.isHost),
+        inGame: true,
+        pausedBy: msg.pausedBy ?? null,
+        players: msg.players,
+        error: null,
+      };
+      this.emitLobby();
+      this.onGameMsg(msg);
+      return;
+    }
+
+    if (msg.type === 'match:lobby') {
+      const selfId = this.state.selfId;
+      const me = msg.players.find((p) => p.id === selfId);
+      this.state = {
+        ...this.state,
+        roomCode: msg.roomCode,
+        isHost: Boolean(me?.isHost),
+        inGame: false,
+        pausedBy: null,
+        players: msg.players,
+      };
+      this.emitLobby();
+      this.onGameMsg(msg);
+      return;
+    }
+
+    if (msg.type === 'match:pause') {
+      this.state = {
+        ...this.state,
+        pausedBy: msg.paused ? msg.pausedBy : null,
+      };
+      this.emitLobby();
+      this.onGameMsg(msg);
+      return;
+    }
+
+    this.onGameMsg(msg);
+  }
+
+  // ==================== PUBLIC API ====================
+
+  public send(msg: ClientToServerMsg): void {
+    if (this.hostRoom) {
+      this.hostHandleClientMessage(this.hostRoom, this.hostRoom.hostId, msg);
+      return;
+    }
+    if (this.guestConn && this.guestConn.open) {
+      this.sendToConn(this.guestConn, msg);
+    }
+  }
+
+  public createRoom(
+    callsign: string,
+    attempt = 0,
+    options?: { startInGamePaused?: boolean; onRoomReady?: (roomCode: string) => void }
+  ): void {
+    if (this.disposed) return;
+    const clean = sanitizeName(callsign, 0);
+    this.setCallsign(clean);
+    this.teardownTransport();
+
+    const seq = this.sessionSeq;
+    const code = generateRoomCode();
+    const hostPeerId = `${PEER_ROOM_PREFIX}${code}`;
+    const startInGamePaused = Boolean(options?.startInGamePaused);
+
+    this.state = {
+      ...this.state,
+      connecting: true,
+      connected: false,
+      roomCode: null,
+      isHost: false,
+      inGame: false,
+      pausedBy: null,
+      players: [],
+      error: null,
+    };
+    this.emitLobby();
+
+    this.connectTimer = window.setTimeout(() => {
+      if (this.disposed || this.sessionSeq !== seq) return;
+      this.teardownTransport();
+      this.state = {
+        ...this.state,
+        connecting: false,
+        connected: false,
+        error:
+          'Could not connect to free P2P matchmaking. Your network may block WebRTC or peerjs.com.',
+      };
+      this.emitLobby();
+    }, CONNECT_TIMEOUT_MS);
+
+    let peer: Peer;
+    try {
+      peer = this.makePeer(hostPeerId);
+    } catch {
+      this.clearConnectTimer();
+      this.state = {
+        ...this.state,
+        connecting: false,
+        connected: false,
+        error: 'WebRTC peer networking is not supported in this browser.',
+      };
+      this.emitLobby();
+      return;
+    }
+    this.peer = peer;
+
+    peer.on('open', (id) => {
+      if (this.disposed || this.sessionSeq !== seq) return;
+      this.clearConnectTimer();
+
+      const hostPlayer: MultiplayerPlayerSummary = {
+        id,
+        name: clean,
+        slotIndex: 0,
+        badgeColor: SWAT_BADGE_COLORS[0],
+        isHost: true,
+        ready: true,
+        alive: true,
+        downed: false,
+        hp: 100,
+        maxHp: 100,
+        kills: 0,
+        score: 0,
+        weapon: 'p17',
+      };
+
+      const room: HostRoomState = {
+        code,
+        hostId: id,
+        hostPlayer,
+        inGame: startInGamePaused,
+        missionEnded: false,
+        pausedBy: startInGamePaused ? { id, name: clean } : null,
+        objectiveClaimedWave: 0,
+        guests: new Map(),
+      };
+      this.hostRoom = room;
+      this.startHostWatchdog();
+      this.hostBroadcastRoomState(room);
+      options?.onRoomReady?.(code);
+    });
+
+    peer.on('connection', (conn) => {
+      if (this.disposed || this.sessionSeq !== seq || !this.hostRoom) {
+        try {
+          conn.close();
+        } catch {
+          // ignore
+        }
+        return;
+      }
+
+      const room = this.hostRoom;
+      const guestId = conn.peer;
+
+      conn.on('open', () => {
+        if (this.disposed || this.sessionSeq !== seq || this.hostRoom !== room) return;
+        this.flushConnQueue(conn);
+      });
+
+      conn.on('data', (raw) => {
+        if (this.disposed || this.sessionSeq !== seq || this.hostRoom !== room) return;
+        const msg = parseIncoming<ClientToServerMsg>(raw);
+        if (!msg || typeof msg.type !== 'string') return;
+
+        if (msg.type === 'room:join') {
+          if (room.inGame && room.missionEnded) {
+            this.sendToConn(conn, {
+              type: 'room:error',
+              message: `Match in room "${room.code}" just ended. Wait for Host to return to lobby.`,
+            });
+            window.setTimeout(() => {
+              try {
+                conn.close();
+              } catch {
+                // ignore
+              }
+            }, 250);
+            return;
+          }
+          if (room.guests.size + 1 >= MAX_PLAYERS_PER_ROOM && !room.guests.has(guestId)) {
+            this.sendToConn(conn, {
+              type: 'room:error',
+              message: `Room "${room.code}" is full (4/4 SWAT players).`,
+            });
+            window.setTimeout(() => {
+              try {
+                conn.close();
+              } catch {
+                // ignore
+              }
+            }, 250);
+            return;
+          }
+
+          const existing = room.guests.get(guestId);
+          const slot = existing ? existing.player.slotIndex : this.assignNextHostSlot(room);
+          const guestName = sanitizeName(msg.name, slot);
+          const player: MultiplayerPlayerSummary = {
+            id: guestId,
+            name: guestName,
+            slotIndex: slot,
+            badgeColor: SWAT_BADGE_COLORS[slot % SWAT_BADGE_COLORS.length],
+            isHost: false,
+            ready: false,
+            alive: true,
+            downed: false,
+            hp: 100,
+            maxHp: 100,
+            kills: 0,
+            score: 0,
+            weapon: 'p17',
+          };
+          room.guests.set(guestId, { id: guestId, conn, player });
+          this.sendToConn(conn, { type: 'welcome', selfId: guestId });
+          this.hostBroadcastRoomState(room);
+
+          if (room.inGame) {
+            this.sendToConn(conn, {
+              type: 'match:started',
+              roomCode: room.code,
+              pausedBy: room.pausedBy,
+              players: this.getHostRoomPlayers(room),
+            });
+          }
+          return;
+        }
+
+        if (!room.guests.has(guestId)) return;
+        this.hostHandleClientMessage(room, guestId, msg);
+      });
+
+      const handleGuestDrop = () => {
+        if (this.disposed || this.sessionSeq !== seq || this.hostRoom !== room) return;
+        const current = room.guests.get(guestId);
+        if (!current || current.conn !== conn) return;
+        this.hostRemoveGuest(room, guestId);
+      };
+
+      conn.on('close', handleGuestDrop);
+      conn.on('error', handleGuestDrop);
+    });
+
+    peer.on('disconnected', () => {
+      if (this.disposed || this.sessionSeq !== seq || !this.peer || this.peer.destroyed) return;
+      // Existing WebRTC DataChannels stay open; reconnect to broker so new players can still join
+      window.setTimeout(() => {
+        if (!this.disposed && this.sessionSeq === seq) {
+          this.ensureHostSignalingAlive();
+        }
+      }, 900);
+    });
+
+    peer.on('error', (err) => {
+      if (this.disposed || this.sessionSeq !== seq) return;
+      const errType = (err as { type?: string } | null)?.type ?? '';
+      if (errType === 'unavailable-id' && attempt < 4) {
+        this.createRoom(clean, attempt + 1, options);
+        return;
+      }
+      // If host room is already running and it's only a signaling hiccup, keep active match alive
+      if (this.hostRoom && (errType === 'network' || errType === 'disconnected' || errType === 'server-error' || errType === 'socket-error')) {
+        return;
+      }
+      this.teardownTransport();
+      this.state = {
+        ...this.state,
+        connecting: false,
+        connected: false,
+        roomCode: null,
+        isHost: false,
+        inGame: false,
+        pausedBy: null,
+        players: [],
+        error:
+          errType === 'webrtc'
+            ? 'Direct P2P WebRTC was blocked by this browser or network firewall.'
+            : 'Could not open P2P room. Check your internet connection or try again.',
+      };
+      this.emitLobby();
+    });
+  }
+
+  public joinRoom(code: string, callsign: string): void {
+    if (this.disposed) return;
+    const cleanName = sanitizeName(callsign, 1);
+    const cleanCode = code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+    this.setCallsign(cleanName);
+    const isAdmin = isAdminDeveloper(cleanName);
+    if (cleanCode.length < 4) {
+      if (!isAdmin) {
+        this.state = {
+          ...this.state,
+          error: 'Enter a 5-character room code. Only Admin can join without codes.',
+        };
+        this.emitLobby();
+        return;
+      }
+    }
+
+    this.teardownTransport();
+    const seq = this.sessionSeq;
+    const targetPeerId = `${PEER_ROOM_PREFIX}${cleanCode}`;
+    let peerUnavailableRetries = 0;
+
+    this.state = {
+      ...this.state,
+      connecting: true,
+      connected: false,
+      roomCode: null,
+      isHost: false,
+      inGame: false,
+      pausedBy: null,
+      players: [],
+      error: null,
+    };
+    this.emitLobby();
+
+    const armTimeout = (ms: number) => {
+      if (this.connectTimer !== null) {
+        window.clearTimeout(this.connectTimer);
+      }
+      this.connectTimer = window.setTimeout(() => {
+        if (this.disposed || this.sessionSeq !== seq) return;
+        this.teardownTransport();
+        this.state = {
+          ...this.state,
+          connecting: false,
+          connected: false,
+          error: `Timed out joining "${cleanCode}". Verify the code is open or try a less restrictive network.`,
+        };
+        this.emitLobby();
+      }, ms);
+    };
+
+    armTimeout(CONNECT_TIMEOUT_MS);
+
+    let peer: Peer;
+    try {
+      peer = this.makePeer();
+    } catch {
+      this.clearConnectTimer();
+      this.state = {
+        ...this.state,
+        connecting: false,
+        connected: false,
+        error: 'WebRTC peer networking is not supported in this browser.',
+      };
+      this.emitLobby();
+      return;
+    }
+    this.peer = peer;
+
+    const openGuestDataConnection = (attempt: number) => {
+      if (this.disposed || this.sessionSeq !== seq || this.peer !== peer || peer.destroyed) return;
+
+      if (this.guestConn) {
+        try {
+          this.guestConn.close();
+        } catch {
+          // ignore
+        }
+        this.guestConn = null;
+      }
+
+      const conn = peer.connect(
+        targetPeerId,
+        attempt === 0
+          ? { reliable: true, serialization: 'json' }
+          : { reliable: true }
+      );
+      this.guestConn = conn;
+
+      if (attempt === 0) {
+        if (this.retryConnectTimer !== null) {
+          window.clearTimeout(this.retryConnectTimer);
+        }
+        this.retryConnectTimer = window.setTimeout(() => {
+          this.retryConnectTimer = null;
+          if (this.disposed || this.sessionSeq !== seq) return;
+          if (this.guestConn === conn && !conn.open) {
+            openGuestDataConnection(1);
+          }
+        }, GUEST_RETRY_DELAY_MS);
+      }
+
+      conn.on('open', () => {
+        if (this.disposed || this.sessionSeq !== seq || this.guestConn !== conn) return;
+        this.clearConnectTimer();
+        this.sendToConn(conn, {
+          type: 'room:join',
+          code: cleanCode,
+          name: cleanName,
+        });
+      });
+
+      conn.on('data', (raw) => {
+        if (this.disposed || this.sessionSeq !== seq || this.guestConn !== conn) return;
+        const msg = parseIncoming<ServerToClientMsg>(raw);
+        if (!msg || typeof msg.type !== 'string') return;
+        this.handleServerMessage(msg);
+      });
+
+      conn.on('close', () => {
+        if (this.disposed || this.sessionSeq !== seq || this.guestConn !== conn) return;
+        const wasInRoom = Boolean(this.state.roomCode);
+        const existingErr = this.state.error;
+        this.teardownTransport();
+        this.state = {
+          ...this.state,
+          connected: false,
+          connecting: false,
+          roomCode: null,
+          isHost: false,
+          inGame: false,
+          pausedBy: null,
+          players: [],
+          error:
+            existingErr ??
+            (wasInRoom
+              ? 'Host closed the room or connection dropped.'
+              : `Could not connect to room "${cleanCode}".`),
+        };
+        this.emitLobby();
+      });
+
+      conn.on('error', () => {
+        if (this.disposed || this.sessionSeq !== seq || this.guestConn !== conn) return;
+        this.teardownTransport();
+        this.state = {
+          ...this.state,
+          connected: false,
+          connecting: false,
+          roomCode: null,
+          isHost: false,
+          inGame: false,
+          pausedBy: null,
+          players: [],
+          error: `Connection to room "${cleanCode}" failed. A firewall may be blocking P2P.`,
+        };
+        this.emitLobby();
+      });
+    };
+
+    peer.on('open', () => {
+      if (this.disposed || this.sessionSeq !== seq) return;
+      armTimeout(WEBRTC_HANDSHAKE_TIMEOUT_MS);
+      openGuestDataConnection(0);
+    });
+
+    peer.on('error', (err) => {
+      if (this.disposed || this.sessionSeq !== seq) return;
+      const errType = (err as { type?: string } | null)?.type ?? '';
+      // Ignore transient signaling errors once already connected via DataChannel
+      if (this.guestConn?.open && (errType === 'network' || errType === 'disconnected')) {
+        return;
+      }
+      // If Host is just finishing opening a saved Co-op room, retry once briefly
+      if (errType === 'peer-unavailable' && peerUnavailableRetries < 1 && !peer.destroyed) {
+        peerUnavailableRetries++;
+        window.setTimeout(() => {
+          if (!this.disposed && this.sessionSeq === seq && !peer.destroyed) {
+            openGuestDataConnection(0);
+          }
+        }, 1800);
+        return;
+      }
+      this.teardownTransport();
+      const message =
+        errType === 'peer-unavailable'
+          ? `Room "${cleanCode}" was not found. Make sure the Host created it first.`
+          : errType === 'webrtc'
+            ? 'Direct P2P WebRTC was blocked by this network firewall.'
+            : 'Could not reach free P2P matchmaking server. Check your internet connection.';
+      this.state = {
+        ...this.state,
+        connecting: false,
+        connected: false,
+        roomCode: null,
+        isHost: false,
+        inGame: false,
+        pausedBy: null,
+        players: [],
+        error: message,
+      };
+      this.emitLobby();
+    });
+  }
+
+  public leaveRoom(): void {
+    if (this.guestConn && this.guestConn.open) {
+      this.sendToConn(this.guestConn, { type: 'room:leave' });
+    }
+    this.teardownTransport();
+    this.state = {
+      ...this.state,
+      connected: false,
+      connecting: false,
+      roomCode: null,
+      isHost: false,
+      inGame: false,
+      pausedBy: null,
+      players: [],
+      error: null,
+    };
+    this.emitLobby();
+  }
+
+  public setReady(ready: boolean): void {
+    this.send({ type: 'room:ready', ready });
+  }
+
+  public startMatch(): void {
+    this.send({ type: 'match:start' });
+  }
+
+  public returnToLobby(): void {
+    this.send({ type: 'match:return_lobby' });
+  }
+
+  public sendPause(paused: boolean): void {
+    this.send({ type: 'match:pause', paused });
+  }
+
+  public dispose(): void {
+    this.disposed = true;
+    if (this.visibilityListener && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.visibilityListener);
+      this.visibilityListener = null;
+    }
+    this.teardownTransport();
+  }
+}

@@ -1,0 +1,241 @@
+import type { AmmoModId, ArmorId, CamoId, WeaponId, ZombieTypeKey } from './config';
+
+export const SWAT_BADGE_COLORS = [0x38bdf8, 0x34d399, 0xfbbf24, 0xf472b6] as const;
+
+export interface MultiplayerPlayerSummary {
+  id: string;
+  name: string;
+  slotIndex: number;
+  badgeColor: number;
+  isHost: boolean;
+  ready: boolean;
+  alive: boolean;
+  downed: boolean;
+  hp: number;
+  maxHp: number;
+  kills: number;
+  score: number;
+  weapon: WeaponId;
+}
+
+export interface MultiplayerPauseInfo {
+  id: string;
+  name: string;
+}
+
+export interface MultiplayerLobbyState {
+  connected: boolean;
+  connecting: boolean;
+  error: string | null;
+  roomCode: string | null;
+  selfId: string | null;
+  selfName: string;
+  isHost: boolean;
+  inGame: boolean;
+  pausedBy: MultiplayerPauseInfo | null;
+  players: MultiplayerPlayerSummary[];
+}
+
+export interface RemotePlayerNetState {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  weapon: WeaponId;
+  camoId?: CamoId;
+  armorId: ArmorId;
+  hp: number;
+  maxHp: number;
+  downed: boolean;
+  walking: boolean;
+  reloading: boolean;
+  kills: number;
+  score: number;
+}
+
+export interface NetZombieSnap {
+  id: number;
+  t: ZombieTypeKey;
+  x: number;
+  y: number;
+  z: number;
+  ry: number;
+  hp: number;
+  mhp: number;
+  enraged: boolean;
+  slow: boolean;
+  burn: boolean;
+  stun: boolean;
+  atk: boolean;
+}
+
+export interface NetDoorSnap {
+  idx: number;
+  open: boolean;
+  broken: boolean;
+  hp: number;
+  mhp: number;
+  lv: number;
+}
+
+export interface NetPickupSnap {
+  id: number;
+  t: 'medkit' | 'rapid' | 'instakill' | 'double' | 'nuke' | 'ammo';
+  x: number;
+  z: number;
+}
+
+export interface WorldSnapshotPayload {
+  wave: number;
+  mapStage: 1 | 2 | 3;
+  queuedToSpawn: number;
+  zombies: NetZombieSnap[];
+  doors: NetDoorSnap[];
+  pickups: NetPickupSnap[];
+  teamGameOver: boolean;
+  boss: { name: string; hp: number; maxHp: number; enraged: boolean } | null;
+  objective?: {
+    wave: number;
+    kind: string;
+    title: string;
+    target: number;
+    reward: number;
+    winnerName: string | null;
+    failed: boolean;
+    timeLeftSec?: number;
+    timeLimitSec?: number;
+  } | null;
+}
+
+export interface ShootFxPayload {
+  fromId?: string;
+  kind: 'bullet' | 'railgun' | 'rpg' | 'grenade' | 'melee' | 'emp' | 'acid';
+  start: [number, number, number];
+  end: [number, number, number];
+  color: number;
+  radius?: number;
+  charge?: number;
+}
+
+export type AdminPlayerGiftPayload =
+  | { kind: 'credits'; amount: number }
+  | { kind: 'score'; amount: number }
+  | { kind: 'god_mode'; enabled: boolean }
+  | { kind: 'flight'; enabled: boolean }
+  | { kind: 'speed'; mult: number }
+  | { kind: 'zero_cooldowns'; enabled: boolean }
+  | { kind: 'infinite_ammo'; enabled: boolean }
+  | { kind: 'one_hit_kill'; enabled: boolean }
+  | { kind: 'heal_revive' }
+  | { kind: 'max_gear' }
+  | { kind: 'powerup'; powerup: NetPickupSnap['t'] }
+  | { kind: 'godlike_bundle' }
+  | { kind: 'revoke_powers' };
+
+export type ClientToServerMsg =
+  | { type: 'room:create'; name: string }
+  | { type: 'room:join'; code?: string; name: string }
+  | { type: 'room:leave' }
+  | { type: 'room:ready'; ready: boolean }
+  | { type: 'match:start' }
+  | { type: 'match:return_lobby' }
+  | { type: 'match:pause'; paused: boolean }
+  | { type: 'player:state'; state: Omit<RemotePlayerNetState, 'id'> }
+  | { type: 'combat:shoot_fx'; fx: ShootFxPayload }
+  | {
+      type: 'combat:hit_zombie';
+      zombieId: number;
+      dmg: number;
+      isHeadshot: boolean;
+      hitPt: [number, number, number];
+      ammoMod: AmmoModId;
+    }
+  | { type: 'combat:explosion_req'; pos: [number, number, number]; radius: number; maxDamage: number; colorHex: number }
+  | { type: 'combat:reward'; targetId: string; credits: number; score: number; isKill: boolean; isHeadshot: boolean }
+  | { type: 'player:damage'; targetId: string; dmg: number; sx: number; sz: number }
+  | { type: 'player:revive_tick'; targetId: string; progress: number; complete: boolean }
+  | { type: 'door:action'; doorIdx: number; action: 'toggle' | 'upgrade' }
+  | { type: 'wave:rush' }
+  | { type: 'pickup:claim'; pickupId: number }
+  | { type: 'pickup:granted'; targetId: string; kind: NetPickupSnap['t'] }
+  | { type: 'admin:grant_player'; targetId: string; gift: AdminPlayerGiftPayload }
+  | { type: 'deploy:placed'; kind: 'mine' | 'turret'; x: number; z: number; mapStage: 1 | 2 | 3 }
+  | { type: 'objective:claim'; wave: number }
+  | { type: 'coop:ammo_bought'; buyerName: string }
+  | {
+      type: 'combat:team_credit';
+      credits: number;
+      excludeId?: string;
+      fromKillerName?: string;
+      isBoss?: boolean;
+      bossName?: string;
+    }
+  | { type: 'combat:acid_spit'; start: [number, number, number]; vel: [number, number, number] }
+  | { type: 'world:snapshot'; snapshot: WorldSnapshotPayload };
+
+export type ServerToClientMsg =
+  | { type: 'welcome'; selfId: string }
+  | {
+      type: 'room:state';
+      roomCode: string;
+      selfId: string;
+      inGame: boolean;
+      pausedBy: MultiplayerPauseInfo | null;
+      players: MultiplayerPlayerSummary[];
+    }
+  | { type: 'room:error'; message: string }
+  | {
+      type: 'match:started';
+      roomCode: string;
+      pausedBy: MultiplayerPauseInfo | null;
+      players: MultiplayerPlayerSummary[];
+    }
+  | {
+      type: 'match:lobby';
+      roomCode: string;
+      pausedBy: MultiplayerPauseInfo | null;
+      players: MultiplayerPlayerSummary[];
+    }
+  | { type: 'match:pause'; paused: boolean; pausedBy: MultiplayerPauseInfo | null }
+  | { type: 'match:mission_failed'; reason: string }
+  | { type: 'player:state'; state: RemotePlayerNetState }
+  | { type: 'combat:shoot_fx'; fromId: string; fx: ShootFxPayload }
+  | {
+      type: 'combat:hit_zombie';
+      fromId: string;
+      zombieId: number;
+      dmg: number;
+      isHeadshot: boolean;
+      hitPt: [number, number, number];
+      ammoMod: AmmoModId;
+    }
+  | {
+      type: 'combat:explosion_req';
+      fromId: string;
+      pos: [number, number, number];
+      radius: number;
+      maxDamage: number;
+      colorHex: number;
+    }
+  | { type: 'combat:reward'; credits: number; score: number; isKill: boolean; isHeadshot: boolean }
+  | { type: 'player:damage'; dmg: number; sx: number; sz: number }
+  | { type: 'player:revive_tick'; fromId: string; fromName: string; targetId: string; progress: number; complete: boolean }
+  | { type: 'door:action'; fromId: string; doorIdx: number; action: 'toggle' | 'upgrade' }
+  | { type: 'wave:rush'; fromId: string }
+  | { type: 'pickup:claim'; fromId: string; pickupId: number }
+  | { type: 'pickup:granted'; kind: NetPickupSnap['t']; byName?: string }
+  | { type: 'admin:grant_player'; fromName: string; gift: AdminPlayerGiftPayload }
+  | { type: 'deploy:placed'; fromId: string; kind: 'mine' | 'turret'; x: number; z: number; mapStage: 1 | 2 | 3 }
+  | { type: 'coop:ammo_share'; fromId: string; buyerName: string }
+  | {
+      type: 'combat:team_credit';
+      credits: number;
+      fromKillerName?: string;
+      isBoss?: boolean;
+      bossName?: string;
+    }
+  | { type: 'objective:won'; wave: number; winnerId: string; winnerName: string }
+  | { type: 'combat:acid_spit'; start: [number, number, number]; vel: [number, number, number] }
+  | { type: 'world:snapshot'; snapshot: WorldSnapshotPayload };

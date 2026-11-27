@@ -1,0 +1,1658 @@
+import type { MultiplayerLobbyState } from './multiplayerTypes';
+
+export type WeaponId =
+  | 'p17'
+  | 'deagle'
+  | 'carbine'
+  | 'smg'
+  | 'shotgun'
+  | 'rifle'
+  | 'autoshotgun'
+  | 'sniper'
+  | 'lmg'
+  | 'rpg'
+  | 'railgun';
+
+export type ArmorId = 'tier0' | 'tier1' | 'tier2' | 'tier3' | 'tier4' | 'tier5' | 'tier6' | 'tier7';
+export type BioPerkId = 'agility' | 'stamina' | 'regen' | 'scavenger';
+export type AbilityId = 'freeze' | 'heal' | 'speed' | 'overdrive';
+export type AmmoModId = 'none' | 'cryo' | 'fire' | 'lightning';
+export type CamoId =
+  | 'default'
+  | 'urban_hex'
+  | 'desert_viper'
+  | 'crimson_carbon'
+  | 'arctic_cryo'
+  | 'bio_reactor'
+  | 'neon_cyber'
+  | 'molten_obsidian'
+  | 'void_nebula'
+  | 'prismatic_gold';
+export type CamoRarity = 'standard' | 'tactical' | 'spec_ops' | 'animated' | 'mastery';
+export type ZombieTypeKey =
+  | 'shambler'
+  | 'sprinter'
+  | 'spitter'
+  | 'healer'
+  | 'leaper'
+  | 'tank'
+  | 'boss_overlord'
+  | 'boss_necromancer'
+  | 'boss_executioner';
+
+export type ShopTab = 'weapons' | 'mastery' | 'camos' | 'armor' | 'bio' | 'abilities' | 'ammo';
+export type UpgradeStat = 'damage' | 'fireRate' | 'magSize' | 'reloadTime' | 'recoil' | 'range';
+export type NpcUpgradeStat = 'dmg' | 'rof' | 'reload' | 'mag';
+
+export interface WeaponDef {
+  id: WeaponId;
+  keyNum: string;
+  shortName: string;
+  name: string;
+  desc: string;
+  cost: number;
+  damage: number;
+  fireRate: number;
+  magSize: number;
+  maxReserve: number;
+  reloadTime: number;
+  pellets: number;
+  pierceCount: number;
+  spread: number;
+  adsFov: number;
+  recoil: number;
+  recoilPitch: number;
+  blastRadius?: number;
+  isLauncher?: boolean;
+  isRailgun?: boolean;
+  isShotgun?: boolean;
+  headshotMult?: number;
+  range?: number;
+}
+
+export interface WeaponUpgradeState {
+  damage: number;
+  fireRate: number;
+  magSize: number;
+  reloadTime: number;
+  recoil: number;
+  range: number;
+}
+
+export const WEAPON_ORDER: WeaponId[] = [
+  'p17',
+  'deagle',
+  'carbine',
+  'smg',
+  'shotgun',
+  'rifle',
+  'autoshotgun',
+  'sniper',
+  'lmg',
+  'rpg',
+  'railgun',
+];
+
+export const WEAPONS: Record<WeaponId, WeaponDef> = {
+  p17: {
+    id: 'p17',
+    keyNum: '1',
+    shortName: 'P17 9MM',
+    name: 'P17 Tactical 9mm Pistol',
+    desc: 'Standard polymer 9mm sidearm with crisp handling and fast reloads.',
+    cost: 0,
+    damage: 25,
+    fireRate: 0.175,
+    magSize: 17,
+    maxReserve: 153,
+    reloadTime: 1.35,
+    pellets: 1,
+    pierceCount: 1,
+    spread: 0.004,
+    adsFov: 54,
+    recoil: 0.018,
+    recoilPitch: 0.0028,
+    headshotMult: 2.0,
+  },
+  deagle: {
+    id: 'deagle',
+    keyNum: '2',
+    shortName: '.50 DEAGLE',
+    name: '.50 AE Desert Eagle Magnum',
+    desc: 'Heavy hand cannon with 2.5x headshot damage and 2-target piercing.',
+    cost: 320,
+    damage: 88,
+    fireRate: 0.28,
+    magSize: 9,
+    maxReserve: 90,
+    reloadTime: 1.65,
+    pellets: 1,
+    pierceCount: 2,
+    spread: 0.003,
+    adsFov: 50,
+    recoil: 0.055,
+    recoilPitch: 0.0098,
+    headshotMult: 2.5,
+  },
+  carbine: {
+    id: 'carbine',
+    keyNum: '3',
+    shortName: 'CARBINE',
+    name: 'MK-I Pulse Carbine',
+    desc: 'Balanced automatic carbine with steady recoil and reliable output.',
+    cost: 520,
+    damage: 31,
+    fireRate: 0.12,
+    magSize: 28,
+    maxReserve: 224,
+    reloadTime: 1.85,
+    pellets: 1,
+    pierceCount: 1,
+    spread: 0.005,
+    adsFov: 48,
+    recoil: 0.022,
+    recoilPitch: 0.0035,
+    headshotMult: 2.0,
+  },
+  smg: {
+    id: 'smg',
+    keyNum: '4',
+    shortName: 'VECTOR SMG',
+    name: 'Kriss Vector Tactical SMG',
+    desc: 'High-RPM close-quarters shredder with suppressed barrel.',
+    cost: 780,
+    damage: 23,
+    fireRate: 0.068,
+    magSize: 40,
+    maxReserve: 320,
+    reloadTime: 1.6,
+    pellets: 1,
+    pierceCount: 1,
+    spread: 0.01,
+    adsFov: 50,
+    recoil: 0.016,
+    recoilPitch: 0.0025,
+    headshotMult: 1.9,
+  },
+  shotgun: {
+    id: 'shotgun',
+    keyNum: '5',
+    shortName: 'M870 PUMP',
+    name: 'M870 Breacher Shotgun',
+    desc: '9 heavy buckshot pellets per blast piercing up to 3 zombies.',
+    cost: 1200,
+    damage: 36,
+    fireRate: 0.68,
+    magSize: 8,
+    maxReserve: 72,
+    reloadTime: 2.3,
+    pellets: 9,
+    pierceCount: 3,
+    spread: 0.048,
+    adsFov: 52,
+    recoil: 0.085,
+    recoilPitch: 0.014,
+    isShotgun: true,
+    range: 26,
+    headshotMult: 1.7,
+  },
+  rifle: {
+    id: 'rifle',
+    keyNum: '6',
+    shortName: 'VX-90 RIFLE',
+    name: 'VX-90 Heavy Assault Rifle',
+    desc: 'High-caliber rifle with AP rounds penetrating 2 hostiles.',
+    cost: 1850,
+    damage: 46,
+    fireRate: 0.105,
+    magSize: 42,
+    maxReserve: 336,
+    reloadTime: 2.05,
+    pellets: 1,
+    pierceCount: 2,
+    spread: 0.004,
+    adsFov: 44,
+    recoil: 0.03,
+    recoilPitch: 0.0048,
+    headshotMult: 2.1,
+  },
+  autoshotgun: {
+    id: 'autoshotgun',
+    keyNum: '7',
+    shortName: 'AA-12 DRUM',
+    name: 'AA-12 Drum Auto-Shotgun',
+    desc: '20-round drum auto-shotgun firing 8 tight-spread piercing pellets.',
+    cost: 2450,
+    damage: 28,
+    fireRate: 0.24,
+    magSize: 20,
+    maxReserve: 140,
+    reloadTime: 2.65,
+    pellets: 8,
+    pierceCount: 3,
+    spread: 0.021,
+    adsFov: 50,
+    recoil: 0.055,
+    recoilPitch: 0.009,
+    isShotgun: true,
+    range: 28,
+    headshotMult: 1.65,
+  },
+  sniper: {
+    id: 'sniper',
+    keyNum: '8',
+    shortName: 'RAIL SNIPER',
+    name: 'Hyperion Rail Sniper',
+    desc: 'Electromagnetic rail slug piercing 4 zombies with 3.0x headshot damage.',
+    cost: 2900,
+    damage: 215,
+    fireRate: 0.78,
+    magSize: 6,
+    maxReserve: 54,
+    reloadTime: 1.9,
+    pellets: 1,
+    pierceCount: 4,
+    spread: 0.0006,
+    adsFov: 28,
+    recoil: 0.095,
+    recoilPitch: 0.016,
+    headshotMult: 3.0,
+  },
+  lmg: {
+    id: 'lmg',
+    keyNum: '9',
+    shortName: 'M249 LMG',
+    name: 'Titan M249 Vulcan LMG',
+    desc: '100-round suppression LMG with relentless armor-piercing output.',
+    cost: 4200,
+    damage: 36,
+    fireRate: 0.082,
+    magSize: 100,
+    maxReserve: 500,
+    reloadTime: 3.2,
+    pellets: 1,
+    pierceCount: 2,
+    spread: 0.009,
+    adsFov: 48,
+    recoil: 0.025,
+    recoilPitch: 0.0038,
+    headshotMult: 2.0,
+  },
+  rpg: {
+    id: 'rpg',
+    keyNum: '0',
+    shortName: 'M202 RPG',
+    name: 'M202 Hellfire Rocket Launcher',
+    desc: 'High-explosive warheads detonating on impact across zombie clusters.',
+    cost: 5200,
+    damage: 680,
+    blastRadius: 8.5,
+    fireRate: 1.25,
+    magSize: 2,
+    maxReserve: 16,
+    reloadTime: 2.9,
+    pellets: 1,
+    pierceCount: 1,
+    spread: 0.0015,
+    adsFov: 46,
+    recoil: 0.12,
+    recoilPitch: 0.02,
+    isLauncher: true,
+  },
+  railgun: {
+    id: 'railgun',
+    keyNum: '-',
+    shortName: 'ARC-9 RAIL',
+    name: 'ARC-9 Energy Railgun',
+    desc: 'Hold to charge a cyan plasma beam + exploding blue orb with knockback.',
+    cost: 8000,
+    damage: 638,
+    blastRadius: 10.2,
+    fireRate: 0.45,
+    magSize: 4,
+    maxReserve: 24,
+    reloadTime: 2.7,
+    pellets: 1,
+    pierceCount: 8,
+    spread: 0.0004,
+    adsFov: 42,
+    recoil: 0.11,
+    recoilPitch: 0.015,
+    isRailgun: true,
+    headshotMult: 2.2,
+  },
+};
+
+export interface ArmorDef {
+  id: ArmorId;
+  tierNum: number;
+  reqId?: ArmorId;
+  name: string;
+  shortLabel: string;
+  cost: number;
+  maxHp: number;
+  dmgReduction: number;
+  speedMult: number;
+  staminaDrainMult: number;
+  desc: string;
+}
+
+export const ARMOR_TIERS: Record<ArmorId, ArmorDef> = {
+  tier0: {
+    id: 'tier0',
+    tierNum: 0,
+    name: 'Standard Recon Vest',
+    shortLabel: 'RECON (100% SPD)',
+    cost: 0,
+    maxHp: 100,
+    dmgReduction: 0,
+    speedMult: 1.0,
+    staminaDrainMult: 1.0,
+    desc: 'Ultralight tactical harness with full 100% sprint mobility.',
+  },
+  tier1: {
+    id: 'tier1',
+    tierNum: 1,
+    reqId: 'tier0',
+    name: 'Tier I: Kevlar Flak Vest',
+    shortLabel: 'TIER I (93% SPD)',
+    cost: 450,
+    maxHp: 135,
+    dmgReduction: 0.18,
+    speedMult: 0.93,
+    staminaDrainMult: 1.12,
+    desc: '+35 Max HP, 18% Damage Reduction, 93% Move Speed.',
+  },
+  tier2: {
+    id: 'tier2',
+    tierNum: 2,
+    reqId: 'tier1',
+    name: 'Tier II: Ceramic Plate Carrier',
+    shortLabel: 'TIER II (85% SPD)',
+    cost: 1050,
+    maxHp: 175,
+    dmgReduction: 0.32,
+    speedMult: 0.85,
+    staminaDrainMult: 1.25,
+    desc: '+75 Max HP, 32% Damage Reduction, 85% Move Speed.',
+  },
+  tier3: {
+    id: 'tier3',
+    tierNum: 3,
+    reqId: 'tier2',
+    name: 'Tier III: Exo-Titanium Rig',
+    shortLabel: 'TIER III (76% SPD)',
+    cost: 2100,
+    maxHp: 225,
+    dmgReduction: 0.46,
+    speedMult: 0.76,
+    staminaDrainMult: 1.42,
+    desc: '+125 Max HP, 46% Damage Reduction, 76% Move Speed.',
+  },
+  tier4: {
+    id: 'tier4',
+    tierNum: 4,
+    reqId: 'tier3',
+    name: 'Tier IV: Juggernaut Dreadnought',
+    shortLabel: 'TIER IV (67% SPD)',
+    cost: 3600,
+    maxHp: 280,
+    dmgReduction: 0.6,
+    speedMult: 0.67,
+    staminaDrainMult: 1.65,
+    desc: '+180 Max HP, 60% Damage Reduction, 67% Move Speed.',
+  },
+  tier5: {
+    id: 'tier5',
+    tierNum: 5,
+    reqId: 'tier4',
+    name: 'Tier V: Valkyrie Nano-Weave',
+    shortLabel: 'TIER V (74% SPD)',
+    cost: 6400,
+    maxHp: 350,
+    dmgReduction: 0.7,
+    speedMult: 0.74,
+    staminaDrainMult: 1.45,
+    desc: '+250 Max HP, 70% Damage Reduction, 74% Move Speed (Servo-Assisted).',
+  },
+  tier6: {
+    id: 'tier6',
+    tierNum: 6,
+    reqId: 'tier5',
+    name: 'Tier VI: Aegis Cryo-Plating',
+    shortLabel: 'TIER VI (70% SPD)',
+    cost: 11000,
+    maxHp: 440,
+    dmgReduction: 0.78,
+    speedMult: 0.7,
+    staminaDrainMult: 1.5,
+    desc: '+340 Max HP, 78% Damage Reduction, 70% Move Speed.',
+  },
+  tier7: {
+    id: 'tier7',
+    tierNum: 7,
+    reqId: 'tier6',
+    name: 'Tier VII: Omega Singularity Exosuit',
+    shortLabel: 'TIER VII (82% SPD)',
+    cost: 18500,
+    maxHp: 560,
+    dmgReduction: 0.85,
+    speedMult: 0.82,
+    staminaDrainMult: 1.25,
+    desc: '+460 Max HP, 85% Damage Reduction, 82% Move Speed (Apex Reactor Suit).',
+  },
+};
+
+export const ARMOR_ORDER: ArmorId[] = ['tier0', 'tier1', 'tier2', 'tier3', 'tier4', 'tier5', 'tier6', 'tier7'];
+
+export interface CamoDef {
+  id: CamoId;
+  name: string;
+  rarity: CamoRarity;
+  cost: number;
+  animated: boolean;
+  desc: string;
+  milestone?: {
+    stat: 'totalKills' | 'headshots' | 'bestWave';
+    target: number;
+    label: string;
+  };
+  primaryHex: string;
+  secondaryHex: string;
+  accentHex: string;
+}
+
+export const CAMO_ORDER: CamoId[] = [
+  'default',
+  'urban_hex',
+  'desert_viper',
+  'crimson_carbon',
+  'arctic_cryo',
+  'bio_reactor',
+  'neon_cyber',
+  'molten_obsidian',
+  'void_nebula',
+  'prismatic_gold',
+];
+
+export const CAMOS: Record<CamoId, CamoDef> = {
+  default: {
+    id: 'default',
+    name: 'Factory Tactical',
+    rarity: 'standard',
+    cost: 0,
+    animated: false,
+    desc: 'Standard matte gunmetal steel and polymer military finish.',
+    primaryHex: '#334155',
+    secondaryHex: '#0f172a',
+    accentHex: '#94a3b8',
+  },
+  urban_hex: {
+    id: 'urban_hex',
+    name: 'Urban Hex Digital',
+    rarity: 'tactical',
+    cost: 450,
+    animated: false,
+    desc: 'Precision hexagonal urban slate and titanium tactical geometry.',
+    primaryHex: '#475569',
+    secondaryHex: '#1e293b',
+    accentHex: '#cbd5e1',
+  },
+  desert_viper: {
+    id: 'desert_viper',
+    name: 'Desert Viper',
+    rarity: 'tactical',
+    cost: 650,
+    animated: false,
+    desc: 'Arid sand & bronze tiger-stripe coating with anodized trim.',
+    primaryHex: '#b48a54',
+    secondaryHex: '#5c4023',
+    accentHex: '#f59e0b',
+  },
+  crimson_carbon: {
+    id: 'crimson_carbon',
+    name: 'Crimson Carbon',
+    rarity: 'spec_ops',
+    cost: 1200,
+    animated: false,
+    milestone: { stat: 'totalKills', target: 35, label: '35 Total Kills' },
+    desc: 'Gloss-coated 3K carbon fiber weave with anodized crimson accents.',
+    primaryHex: '#1e1b22',
+    secondaryHex: '#991b1b',
+    accentHex: '#ef4444',
+  },
+  arctic_cryo: {
+    id: 'arctic_cryo',
+    name: 'Arctic Cryo-Shard',
+    rarity: 'spec_ops',
+    cost: 1600,
+    animated: false,
+    milestone: { stat: 'headshots', target: 15, label: '15 Run Headshots' },
+    desc: 'Pearlescent frost-shard alloy with glacier blue crystalline trim.',
+    primaryHex: '#cbd5e1',
+    secondaryHex: '#0284c7',
+    accentHex: '#7dd3fc',
+  },
+  bio_reactor: {
+    id: 'bio_reactor',
+    name: 'Bio-Hazard Pulse',
+    rarity: 'animated',
+    cost: 2800,
+    animated: true,
+    desc: 'Animated bioluminescent emerald veins pulsing across dark titanium.',
+    primaryHex: '#064e3b',
+    secondaryHex: '#052e16',
+    accentHex: '#34d399',
+  },
+  neon_cyber: {
+    id: 'neon_cyber',
+    name: 'Hyper-Cyber Grid',
+    rarity: 'animated',
+    cost: 4200,
+    animated: true,
+    desc: 'Scrolling holographic cyan-magenta circuit traces that flare on fire.',
+    primaryHex: '#0f172a',
+    secondaryHex: '#0284c7',
+    accentHex: '#22d3ee',
+  },
+  molten_obsidian: {
+    id: 'molten_obsidian',
+    name: 'Molten Obsidian',
+    rarity: 'animated',
+    cost: 5800,
+    animated: true,
+    desc: 'Volcanic obsidian crust split by flowing incandescent magma fissures.',
+    primaryHex: '#18181b',
+    secondaryHex: '#9a3412',
+    accentHex: '#f97316',
+  },
+  void_nebula: {
+    id: 'void_nebula',
+    name: 'Void Nebula',
+    rarity: 'animated',
+    cost: 7500,
+    animated: true,
+    desc: 'Swirling deep-space violet plasma cloud with iridescent clearcoat.',
+    primaryHex: '#1e1b4b',
+    secondaryHex: '#7e22ce',
+    accentHex: '#e879f9',
+  },
+  prismatic_gold: {
+    id: 'prismatic_gold',
+    name: '24K Damascus Gold',
+    rarity: 'mastery',
+    cost: 12000,
+    animated: true,
+    milestone: { stat: 'bestWave', target: 10, label: 'Reach Wave 10' },
+    desc: 'Mastery-grade liquid Damascus 24K gold with prismatic shimmer waves.',
+    primaryHex: '#f59e0b',
+    secondaryHex: '#78350f',
+    accentHex: '#fef08a',
+  },
+};
+
+export function createDefaultWeaponCamos(): Record<WeaponId, CamoId> {
+  return {
+    p17: 'default',
+    deagle: 'default',
+    carbine: 'default',
+    smg: 'default',
+    shotgun: 'default',
+    rifle: 'default',
+    autoshotgun: 'default',
+    sniper: 'default',
+    lmg: 'default',
+    rpg: 'default',
+    railgun: 'default',
+  };
+}
+
+export function createDefaultUnlockedCamos(): Record<CamoId, boolean> {
+  return {
+    default: true,
+    urban_hex: false,
+    desert_viper: false,
+    crimson_carbon: false,
+    arctic_cryo: false,
+    bio_reactor: false,
+    neon_cyber: false,
+    molten_obsidian: false,
+    void_nebula: false,
+    prismatic_gold: false,
+  };
+}
+
+export interface BioPerkDef {
+  id: BioPerkId;
+  name: string;
+  desc: string;
+  baseCost: number;
+  costStep: number;
+  maxLv: number;
+  accent: string;
+}
+
+export const BIO_PERKS: Record<BioPerkId, BioPerkDef> = {
+  agility: {
+    id: 'agility',
+    name: 'Agility & Sprint Speed',
+    desc: '+7% movement & sprint speed per level (up to +35%).',
+    baseCost: 750,
+    costStep: 650,
+    maxLv: 5,
+    accent: 'emerald',
+  },
+  stamina: {
+    id: 'stamina',
+    name: 'Stamina & Lung Capacity',
+    desc: '-14% sprint stamina drain & +25% stamina recovery per level.',
+    baseCost: 650,
+    costStep: 550,
+    maxLv: 5,
+    accent: 'sky',
+  },
+  regen: {
+    id: 'regen',
+    name: 'Bio-Cellular Regen',
+    desc: '+1.5 HP/sec passive regen & +15 Max HP per level.',
+    baseCost: 950,
+    costStep: 800,
+    maxLv: 5,
+    accent: 'rose',
+  },
+  scavenger: {
+    id: 'scavenger',
+    name: 'Bounty & Scavenger',
+    desc: '+15% bonus credits per kill & +1 Max Grenade every 2 levels.',
+    baseCost: 850,
+    costStep: 700,
+    maxLv: 5,
+    accent: 'amber',
+  },
+};
+
+export interface AbilityDef {
+  id: AbilityId;
+  name: string;
+  desc: string;
+  cost: number;
+  baseDuration: number;
+  durationPerLv: number;
+  cooldown: number;
+  color: string;
+}
+
+export const ABILITIES: Record<AbilityId, AbilityDef> = {
+  freeze: {
+    id: 'freeze',
+    name: 'Time Freeze',
+    desc: 'Freezes all zombies, bosses, abilities & enemy projectiles.',
+    cost: 12000,
+    baseDuration: 4.5,
+    durationPerLv: 1.5,
+    cooldown: 28,
+    color: '#38bdf8',
+  },
+  heal: {
+    id: 'heal',
+    name: 'Nano Heal',
+    desc: 'Instant +70% HP restore + temporary invulnerability shield.',
+    cost: 10000,
+    baseDuration: 5.0,
+    durationPerLv: 1.5,
+    cooldown: 24,
+    color: '#34d399',
+  },
+  speed: {
+    id: 'speed',
+    name: 'Super Speed',
+    desc: 'Massive movement boost & infinite sprint stamina.',
+    cost: 11000,
+    baseDuration: 5.0,
+    durationPerLv: 1.5,
+    cooldown: 22,
+    color: '#fbbf24',
+  },
+  overdrive: {
+    id: 'overdrive',
+    name: '3x Damage',
+    desc: 'Multiplies all player weapon damage by 3x.',
+    cost: 15000,
+    baseDuration: 5.0,
+    durationPerLv: 1.5,
+    cooldown: 30,
+    color: '#f43f5e',
+  },
+};
+
+export interface AmmoModDef {
+  id: AmmoModId;
+  name: string;
+  short: string;
+  cost: number;
+  hex: number;
+  desc: string;
+}
+
+export const AMMO_MODS: Record<AmmoModId, AmmoModDef> = {
+  none: {
+    id: 'none',
+    name: 'Standard Rounds',
+    short: '',
+    cost: 0,
+    hex: 0xfde047,
+    desc: 'Normal ballistic rounds with no elemental effect.',
+  },
+  cryo: {
+    id: 'cryo',
+    name: 'Cryo Rounds',
+    short: 'CRYO',
+    cost: 3500,
+    hex: 0x38bdf8,
+    desc: 'Slows hit zombies by 45% (Bosses 25%) for 3.5 seconds.',
+  },
+  fire: {
+    id: 'fire',
+    name: 'Incendiary Rounds',
+    short: 'FIRE',
+    cost: 4500,
+    hex: 0xf97316,
+    desc: 'Ignites hit zombies for 3.5s, dealing wave-scaled burn damage.',
+  },
+  lightning: {
+    id: 'lightning',
+    name: 'Chain Lightning',
+    short: 'SHOCK',
+    cost: 6000,
+    hex: 0xa855f7,
+    desc: 'Arcs 45% shock damage to up to 2 nearby zombies within 7m.',
+  },
+};
+
+export interface ZombieDef {
+  name: string;
+  hp: number;
+  speed: number;
+  damage: number;
+  scale: number;
+  skinColor: number;
+  shirtColor: number;
+  eyeColor: number;
+  score: number;
+  killCredits: number;
+  headshotBonus: number;
+  isBoss?: boolean;
+  bossStyle?: 'overlord' | 'necromancer' | 'executioner';
+}
+
+export const ZOMBIE_TYPES: Record<ZombieTypeKey, ZombieDef> = {
+  shambler: {
+    name: 'Shambler',
+    hp: 220,
+    speed: 3.1,
+    damage: 14,
+    scale: 1.0,
+    skinColor: 0x3f6212,
+    shirtColor: 0x334155,
+    eyeColor: 0xef4444,
+    score: 100,
+    killCredits: 22,
+    headshotBonus: 55,
+  },
+  sprinter: {
+    name: 'Sprinter',
+    hp: 155,
+    speed: 5.3,
+    damage: 11,
+    scale: 0.92,
+    skinColor: 0x4d7c0f,
+    shirtColor: 0x7c2d12,
+    eyeColor: 0xfacc15,
+    score: 140,
+    killCredits: 32,
+    headshotBonus: 80,
+  },
+  spitter: {
+    name: 'Acid Spitter',
+    hp: 260,
+    speed: 2.85,
+    damage: 12,
+    scale: 1.05,
+    skinColor: 0x15803d,
+    shirtColor: 0x064e3b,
+    eyeColor: 0x84cc16,
+    score: 190,
+    killCredits: 45,
+    headshotBonus: 110,
+  },
+  healer: {
+    name: 'Bio-Medic Healer',
+    hp: 290,
+    speed: 2.95,
+    damage: 12,
+    scale: 1.04,
+    skinColor: 0x2dd4bf,
+    shirtColor: 0xe2e8f0,
+    eyeColor: 0x10b981,
+    score: 230,
+    killCredits: 60,
+    headshotBonus: 135,
+  },
+  leaper: {
+    name: 'Stalker Leaper',
+    hp: 240,
+    speed: 4.3,
+    damage: 18,
+    scale: 0.96,
+    skinColor: 0x0e7490,
+    shirtColor: 0x164e63,
+    eyeColor: 0x38bdf8,
+    score: 210,
+    killCredits: 50,
+    headshotBonus: 120,
+  },
+  tank: {
+    name: 'Brute Tank',
+    hp: 820,
+    speed: 2.15,
+    damage: 28,
+    scale: 1.48,
+    skinColor: 0x581c87,
+    shirtColor: 0x1e1b4b,
+    eyeColor: 0xd946ef,
+    score: 350,
+    killCredits: 85,
+    headshotBonus: 190,
+  },
+  boss_overlord: {
+    name: 'ABOMINATION OVERLORD',
+    hp: 2800,
+    speed: 5.35,
+    damage: 38,
+    scale: 2.15,
+    skinColor: 0x7f1d1d,
+    shirtColor: 0x111827,
+    eyeColor: 0xf43f5e,
+    score: 1200,
+    killCredits: 360,
+    headshotBonus: 550,
+    isBoss: true,
+    bossStyle: 'overlord',
+  },
+  boss_necromancer: {
+    name: 'BLIGHT NECROMANCER',
+    hp: 3400,
+    speed: 5.25,
+    damage: 34,
+    scale: 2.05,
+    skinColor: 0x065f46,
+    shirtColor: 0x022c22,
+    eyeColor: 0x10b981,
+    score: 1600,
+    killCredits: 480,
+    headshotBonus: 700,
+    isBoss: true,
+    bossStyle: 'necromancer',
+  },
+  boss_executioner: {
+    name: 'CYBER-EXECUTIONER TITAN',
+    hp: 4200,
+    speed: 4.15,
+    damage: 44,
+    scale: 2.25,
+    skinColor: 0x1e3a8a,
+    shirtColor: 0x0f172a,
+    eyeColor: 0x38bdf8,
+    score: 2200,
+    killCredits: 650,
+    headshotBonus: 900,
+    isBoss: true,
+    bossStyle: 'executioner',
+  },
+};
+
+export const NPC_UNLOCK_COST = 25000;
+export const NPC_REVIVE_COST = 5000;
+
+export const NPC_ARMOR_SHOP = {
+  medkit: { label: 'Field Medkit (+50 HP)', cost: 200, amount: 50 },
+  vest: { label: 'Kevlar Vest (+75 Armor)', cost: 600, amount: 75 },
+  full: { label: 'Full Tactical Plate (Fill Armor)', cost: 950 },
+  exo: { label: 'Juggernaut Exo-Armor (Max 200)', cost: 5200, refillCost: 1200, maxArmor: 200, dmgReduction: 0 },
+  titan: { label: 'Titan Nano-Armor (Max 350)', cost: 8500, refillCost: 2500, maxArmor: 350, dmgReduction: 0 },
+  aegis: {
+    label: 'Aegis Dreadnought (Max 500 + 35% DR)',
+    cost: 16000,
+    refillCost: 4400,
+    maxArmor: 500,
+    dmgReduction: 0.35,
+  },
+} as const;
+
+export const MYSTERY_POOL: Array<{ id: WeaponId; weight: number }> = [
+  { id: 'deagle', weight: 16 },
+  { id: 'carbine', weight: 15 },
+  { id: 'smg', weight: 14 },
+  { id: 'shotgun', weight: 12 },
+  { id: 'rifle', weight: 11 },
+  { id: 'autoshotgun', weight: 9 },
+  { id: 'sniper', weight: 8 },
+  { id: 'lmg', weight: 6 },
+  { id: 'rpg', weight: 5 },
+  { id: 'railgun', weight: 4 },
+];
+
+export const MAP_NAMES: Record<1 | 2 | 3, string> = {
+  1: 'Military Outpost',
+  2: 'Toxic Reactor Yard',
+  3: 'Bio-Research Citadel',
+};
+
+export interface WeaponMasteryRankDef {
+  rank: number;
+  title: string;
+  badge: string;
+  roman: string;
+  killsRequired: number;
+  color: string;
+  borderColor: string;
+  bgColor: string;
+  badgeBg: string;
+  bonusDesc: string;
+  perks: {
+    damageMult: number;
+    reloadSpeedMult: number;
+    recoilMult: number;
+    magBonus: number;
+    headshotMult: number;
+  };
+}
+
+export const WEAPON_MASTERY_RANKS: WeaponMasteryRankDef[] = [
+  {
+    rank: 0,
+    title: 'Recruit',
+    badge: 'REC',
+    roman: '0',
+    killsRequired: 0,
+    color: '#94a3b8',
+    borderColor: 'border-slate-700',
+    bgColor: 'bg-slate-900/60',
+    badgeBg: 'bg-slate-800 text-slate-300 border-slate-700',
+    bonusDesc: 'Standard issue field specifications',
+    perks: { damageMult: 1.0, reloadSpeedMult: 1.0, recoilMult: 1.0, magBonus: 0, headshotMult: 1.0 },
+  },
+  {
+    rank: 1,
+    title: 'Marksman',
+    badge: 'MRK',
+    roman: 'I',
+    killsRequired: 20,
+    color: '#38bdf8',
+    borderColor: 'border-sky-500/70',
+    bgColor: 'bg-sky-950/40',
+    badgeBg: 'bg-sky-500/20 text-sky-300 border-sky-400/60',
+    bonusDesc: '+3% Damage • +5% Reload Speed',
+    perks: { damageMult: 1.03, reloadSpeedMult: 1.05, recoilMult: 0.96, magBonus: 0, headshotMult: 1.04 },
+  },
+  {
+    rank: 2,
+    title: 'Specialist',
+    badge: 'SPC',
+    roman: 'II',
+    killsRequired: 50,
+    color: '#34d399',
+    borderColor: 'border-emerald-500/70',
+    bgColor: 'bg-emerald-950/40',
+    badgeBg: 'bg-emerald-500/20 text-emerald-300 border-emerald-400/60',
+    bonusDesc: '+6% Damage • +8% Reload • -8% Recoil',
+    perks: { damageMult: 1.06, reloadSpeedMult: 1.08, recoilMult: 0.92, magBonus: 1, headshotMult: 1.08 },
+  },
+  {
+    rank: 3,
+    title: 'Veteran',
+    badge: 'VET',
+    roman: 'III',
+    killsRequired: 100,
+    color: '#c084fc',
+    borderColor: 'border-purple-500/70',
+    bgColor: 'bg-purple-950/40',
+    badgeBg: 'bg-purple-500/20 text-purple-300 border-purple-400/60',
+    bonusDesc: '+10% Damage • +12% Reload • -12% Recoil • +12% Headshots',
+    perks: { damageMult: 1.1, reloadSpeedMult: 1.12, recoilMult: 0.88, magBonus: 2, headshotMult: 1.12 },
+  },
+  {
+    rank: 4,
+    title: 'Elite',
+    badge: 'ELT',
+    roman: 'IV',
+    killsRequired: 180,
+    color: '#fb923c',
+    borderColor: 'border-amber-500/80',
+    bgColor: 'bg-amber-950/40',
+    badgeBg: 'bg-amber-500/25 text-amber-300 border-amber-400/70',
+    bonusDesc: '+14% Damage • +15% Reload • -16% Recoil • +16% Headshots • Extra Ammo',
+    perks: { damageMult: 1.14, reloadSpeedMult: 1.15, recoilMult: 0.84, magBonus: 3, headshotMult: 1.16 },
+  },
+  {
+    rank: 5,
+    title: 'Apex Master',
+    badge: 'APEX',
+    roman: 'V',
+    killsRequired: 300,
+    color: '#facc15',
+    borderColor: 'border-yellow-400',
+    bgColor: 'bg-yellow-950/50',
+    badgeBg: 'bg-yellow-400/25 text-yellow-300 border-yellow-300/80',
+    bonusDesc: 'APEX MASTERY: +18% Damage • +20% Reload • -20% Recoil • +22% Headshots • Golden Prestige Crest',
+    perks: { damageMult: 1.18, reloadSpeedMult: 1.2, recoilMult: 0.8, magBonus: 4, headshotMult: 1.22 },
+  },
+];
+
+export function getWeaponMasteryRank(kills: number): number {
+  for (let i = WEAPON_MASTERY_RANKS.length - 1; i >= 0; i--) {
+    if (kills >= WEAPON_MASTERY_RANKS[i].killsRequired) {
+      return i;
+    }
+  }
+  return 0;
+}
+
+export function getWeaponMasteryProgress(kills: number): {
+  rank: number;
+  currentDef: WeaponMasteryRankDef;
+  nextDef: WeaponMasteryRankDef | null;
+  killsIntoRank: number;
+  killsNeeded: number;
+  ratio: number;
+  isMax: boolean;
+} {
+  const rank = getWeaponMasteryRank(kills);
+  const currentDef = WEAPON_MASTERY_RANKS[rank];
+  const nextDef = rank < WEAPON_MASTERY_RANKS.length - 1 ? WEAPON_MASTERY_RANKS[rank + 1] : null;
+  if (!nextDef) {
+    return {
+      rank,
+      currentDef,
+      nextDef: null,
+      killsIntoRank: kills - currentDef.killsRequired,
+      killsNeeded: 0,
+      ratio: 1,
+      isMax: true,
+    };
+  }
+  const span = nextDef.killsRequired - currentDef.killsRequired;
+  const progress = Math.max(0, kills - currentDef.killsRequired);
+  return {
+    rank,
+    currentDef,
+    nextDef,
+    killsIntoRank: progress,
+    killsNeeded: span,
+    ratio: Math.min(1, Math.max(0, progress / span)),
+    isMax: false,
+  };
+}
+
+export function createDefaultWeaponKills(): Record<WeaponId, number> {
+  return {
+    p17: 0,
+    deagle: 0,
+    carbine: 0,
+    smg: 0,
+    shotgun: 0,
+    rifle: 0,
+    autoshotgun: 0,
+    sniper: 0,
+    lmg: 0,
+    rpg: 0,
+    railgun: 0,
+  };
+}
+
+export function createDefaultWeaponHeadshots(): Record<WeaponId, number> {
+  return {
+    p17: 0,
+    deagle: 0,
+    carbine: 0,
+    smg: 0,
+    shotgun: 0,
+    rifle: 0,
+    autoshotgun: 0,
+    sniper: 0,
+    lmg: 0,
+    rpg: 0,
+    railgun: 0,
+  };
+}
+
+export interface PersistentStats {
+  bestScore: number;
+  bestWave: number;
+  bestKills: number;
+  totalKills: number;
+  gamesPlayed: number;
+  weaponKills?: Partial<Record<WeaponId, number>>;
+  weaponHeadshots?: Partial<Record<WeaponId, number>>;
+}
+
+export interface PlayerCamosData {
+  unlocked: Record<CamoId, boolean>;
+  equipped: Record<WeaponId, CamoId>;
+}
+
+export interface SavedRunNpcSnapshot {
+  unlocked: boolean;
+  hp: number;
+  maxHp: number;
+  armor: number;
+  maxArmor: number;
+  dmgReduction: number;
+  holdPosition: boolean;
+  equippedId: WeaponId;
+  ownedWeapons: WeaponId[];
+  upgrades: Record<string, { dmg: number; rof: number; reload: number; mag: number }>;
+  magAmmo: Partial<Record<WeaponId, number>>;
+}
+
+export const MAX_SAVED_RUNS = 10;
+
+export type SavedRunMode = 'solo' | 'coop';
+
+export interface SavedRunSnapshot {
+  id: string;
+  mode: SavedRunMode;
+  coopPlayerCount?: number;
+  coopRoomCode?: string | null;
+  wave: number;
+  mapStage: 1 | 2 | 3;
+  credits: number;
+  score: number;
+  kills: number;
+  headshots: number;
+  hp: number;
+  maxHp: number;
+  armorId: ArmorId;
+  ownedArmors: Record<ArmorId, boolean>;
+  currentWeapon: WeaponId;
+  ownedWeapons: Record<WeaponId, boolean>;
+  weaponAmmo: Record<WeaponId, number>;
+  weaponReserve: Record<WeaponId, number>;
+  weaponUpgrades: Record<WeaponId, WeaponUpgradeState>;
+  bioPerks: Record<BioPerkId, number>;
+  ammoMod: AmmoModId;
+  ownedAmmoMods: Record<AmmoModId, boolean>;
+  equippedAbility: AbilityId | null;
+  ownedAbilities: Partial<Record<AbilityId, boolean>>;
+  abilityUpgrades: Record<AbilityId, number>;
+  grenades: number;
+  maxGrenades: number;
+  minesOwned: number;
+  turretsOwned: number;
+  empCharge: number;
+  npc: SavedRunNpcSnapshot;
+  savedAt: string;
+}
+
+export interface PlayerProfileData {
+  uid: string;
+  displayName: string;
+  usernameKey: string;
+  stats: PersistentStats;
+  camos: PlayerCamosData;
+  savedRun: SavedRunSnapshot | null;
+  savedRuns: SavedRunSnapshot[];
+}
+
+export interface LeaderboardEntry {
+  uid: string;
+  displayName: string;
+  usernameKey: string;
+  bestScore: number;
+  bestWave: number;
+  bestKills: number;
+  totalKills: number;
+  gamesPlayed: number;
+  updatedAtMs: number;
+}
+
+export type LeaderboardSortKey = 'bestScore' | 'bestWave' | 'totalKills';
+
+export type OnlinePlayerStatus = 'menu' | 'solo' | 'coop_lobby' | 'coop_playing';
+
+export interface OnlinePlayerEntry {
+  uid: string;
+  displayName: string;
+  status: OnlinePlayerStatus;
+  wave: number;
+  mapStage: 1 | 2 | 3;
+  coopRoomCode: string | null;
+  coopPlayers: number;
+  coopMaxPlayers: number;
+  coopIsHost: boolean;
+  updatedAtMs: number;
+}
+
+export interface DamageNumberItem {
+  id: number;
+  x: number;
+  y: number;
+  dmg: number;
+  isHeadshot: boolean;
+  isExplosion: boolean;
+}
+
+export interface DirectionalThreatArc {
+  angleDeg: number;
+  alpha: number;
+  isHit: boolean;
+}
+
+export interface DoorPromptState {
+  name: string;
+  level: number;
+  hp: number;
+  maxHp: number;
+  isBroken: boolean;
+  isOpen: boolean;
+  repairCost: number;
+  upgradeCost: number;
+}
+
+export interface BountyState {
+  title: string;
+  progress: number;
+  target: number;
+  reward: number;
+  completed: boolean;
+  failed?: boolean;
+  timeLeftSec?: number;
+  timeLimitSec?: number;
+  winnerName?: string | null;
+  kind?: string;
+}
+
+export interface HudSnapshot {
+  screen: 'menu' | 'playing' | 'paused' | 'shop' | 'npc' | 'gameover';
+  pointerLocked: boolean;
+  wave: number;
+  mapStage: 1 | 2 | 3;
+  zombiesRemaining: number;
+  queuedToSpawn: number;
+  credits: number;
+  score: number;
+  kills: number;
+  headshots: number;
+  hp: number;
+  maxHp: number;
+  stamina: number;
+  armorId: ArmorId;
+  ownedArmors: Record<ArmorId, boolean>;
+  currentWeapon: WeaponId;
+  ownedWeapons: Record<WeaponId, boolean>;
+  weaponAmmo: Record<WeaponId, number>;
+  weaponReserve: Record<WeaponId, number>;
+  weaponUpgrades: Record<WeaponId, WeaponUpgradeState>;
+  unlockedCamos: Record<CamoId, boolean>;
+  weaponCamos: Record<WeaponId, CamoId>;
+  isReloading: boolean;
+  reloadProgress: number;
+  isAds: boolean;
+  railgunCharge: number;
+  grenades: number;
+  maxGrenades: number;
+  ammoMod: AmmoModId;
+  ownedAmmoMods: Record<AmmoModId, boolean>;
+  bioPerks: Record<BioPerkId, number>;
+  equippedAbility: AbilityId | null;
+  ownedAbilities: Partial<Record<AbilityId, boolean>>;
+  abilityUpgrades: Record<AbilityId, number>;
+  abilityActiveTimer: number;
+  abilityCooldownTimer: number;
+  minesOwned: number;
+  minesPlaced: number;
+  turretsOwned: number;
+  turretsPlaced: number;
+  deployPreview: 'mine' | 'turret' | null;
+  turretOverheat: number;
+  turretCooling: boolean;
+  meleeCd: number;
+  empCharge: number;
+  empMax: number;
+  comboCount: number;
+  comboMult: number;
+  comboTimer: number;
+  rapidFireTimer: number;
+  instaKillTimer: number;
+  doubleCreditsTimer: number;
+  flashlightOn: boolean;
+  musicEnabled: boolean;
+  sfxEnabled: boolean;
+  lightQuality: number;
+  fps: number;
+  boss: { name: string; hp: number; maxHp: number; enraged: boolean } | null;
+  doorPrompt: DoorPromptState | null;
+  mysteryPrompt: { dist: number; cost: number; cooldownWaves: number; rolling: boolean } | null;
+  bounty: BountyState | null;
+  toast: string | null;
+  banner: { title: string; subtitle: string; tone: 'emerald' | 'amber' | 'rose' | 'cyan' } | null;
+  damageFlash: number;
+  lowHpIntensity: number;
+  hitMarker: { active: boolean; isHeadshot: boolean };
+  comboPopup: {
+    credits: number;
+    score: number;
+    kills: number;
+    mult: number;
+    isHeadshot: boolean;
+    visible: boolean;
+    key: number;
+  } | null;
+  damageNumbers: DamageNumberItem[];
+  threatArcs: DirectionalThreatArc[];
+  npc: {
+    unlocked: boolean;
+    hp: number;
+    maxHp: number;
+    armor: number;
+    maxArmor: number;
+    dmgReduction: number;
+    downed: boolean;
+    reviveProgress: number;
+    holdPosition: boolean;
+    equippedId: WeaponId;
+    ownedWeapons: WeaponId[];
+    upgrades: Record<string, { dmg: number; rof: number; reload: number; mag: number }>;
+    isReloading: boolean;
+    reloadProgress: number;
+    magAmmo: number;
+    magSize: number;
+    nearDowned: boolean;
+  };
+  stats: PersistentStats;
+  shopTab: ShopTab;
+  isAdminDev: boolean;
+  devPanelOpen: boolean;
+  godMode: boolean;
+  devFlight: boolean;
+  devNoclip: boolean;
+  devSpeedMult: number;
+  devZeroCooldowns: boolean;
+  devInfiniteAmmo: boolean;
+  devOneHitKill: boolean;
+  devFreezeZombies: boolean;
+  isMobile: boolean;
+  controlMode: ControlMode;
+  autoFire: boolean;
+  aimAssist: boolean;
+  thirdPerson: boolean;
+  inspectingWeapon: boolean;
+  localDowned: boolean;
+  reviveTeammatePrompt: { name: string; progress: number } | null;
+  revivedByProgress: { byName: string; progress: number } | null;
+  coop: MultiplayerLobbyState;
+}
+
+export type ControlMode = 'auto' | 'pc' | 'mobile';
+
+export type MobileControlId =
+  | 'joystick'
+  | 'fire'
+  | 'ads'
+  | 'jump'
+  | 'reload'
+  | 'frag'
+  | 'melee'
+  | 'ability'
+  | 'emp'
+  | 'mine'
+  | 'turret'
+  | 'rush'
+  | 'squadOrder'
+  | 'weaponBar'
+  | 'topActions'
+  | 'docsCover'
+  | 'interactPrompts'
+  | 'flight';
+
+export interface MobileControlSlot {
+  x: number;
+  y: number;
+  scale: number;
+}
+
+export interface MobileHudLayout {
+  opacity: number;
+  globalScale: number;
+  sensitivity: number;
+  floatingJoystick: boolean;
+  joystickZoneWidth: number;
+  joystickZoneHeight: number;
+  controls: Record<MobileControlId, MobileControlSlot>;
+}
+
+export const MOBILE_CONTROL_META: Record<MobileControlId, { label: string; short: string }> = {
+  joystick: { label: 'Free Movement Stick & Zone', short: 'STICK' },
+  fire: { label: 'Fire / Charge Trigger', short: 'FIRE' },
+  ads: { label: 'Aim Down Sights (ADS)', short: 'ADS' },
+  jump: { label: 'Jump', short: 'JUMP' },
+  reload: { label: 'Reload', short: 'RELOAD' },
+  frag: { label: 'Frag Grenade', short: 'FRAG' },
+  melee: { label: 'Melee Shove', short: 'MELEE' },
+  ability: { label: 'Special Ability', short: 'ABILITY' },
+  emp: { label: 'Orbital EMP', short: 'EMP' },
+  mine: { label: 'C4 Proximity Mine', short: 'C4 MINE' },
+  turret: { label: 'Auto-Turret', short: 'TURRET' },
+  rush: { label: 'Rush Wave', short: 'RUSH' },
+  squadOrder: { label: 'Squad Follow / Hold', short: 'SQUAD' },
+  weaponBar: { label: 'Weapon Switcher', short: 'WEAPONS' },
+  topActions: { label: 'Quick Menu Bar', short: 'MENU BAR' },
+  docsCover: { label: 'Docs Cover-Up Button', short: 'DOCS' },
+  interactPrompts: { label: 'Door / Revive / Box Buttons', short: 'PROMPTS' },
+  flight: { label: 'Flight Ascend / Descend', short: 'FLIGHT' },
+};
+
+export const MOBILE_CONTROL_IDS: MobileControlId[] = [
+  'joystick',
+  'fire',
+  'ads',
+  'jump',
+  'reload',
+  'frag',
+  'melee',
+  'ability',
+  'emp',
+  'mine',
+  'turret',
+  'rush',
+  'squadOrder',
+  'weaponBar',
+  'topActions',
+  'docsCover',
+  'interactPrompts',
+  'flight',
+];
+
+export const DEFAULT_MOBILE_LAYOUT: MobileHudLayout = {
+  opacity: 0.92,
+  globalScale: 1.0,
+  sensitivity: 1.0,
+  floatingJoystick: true,
+  joystickZoneWidth: 45,
+  joystickZoneHeight: 72,
+  controls: {
+    joystick: { x: 14, y: 77, scale: 1.0 },
+    fire: { x: 88, y: 76, scale: 1.1 },
+    ads: { x: 75, y: 63, scale: 1.0 },
+    jump: { x: 90, y: 55, scale: 1.0 },
+    reload: { x: 72, y: 81, scale: 1.0 },
+    frag: { x: 64, y: 69, scale: 0.96 },
+    melee: { x: 61, y: 86, scale: 0.96 },
+    ability: { x: 92, y: 36, scale: 1.02 },
+    emp: { x: 81, y: 36, scale: 1.02 },
+    mine: { x: 92, y: 22, scale: 0.92 },
+    turret: { x: 81, y: 22, scale: 0.92 },
+    squadOrder: { x: 8, y: 50, scale: 0.95 },
+    rush: { x: 19, y: 50, scale: 0.92 },
+    weaponBar: { x: 42, y: 90, scale: 1.0 },
+    topActions: { x: 84, y: 7, scale: 1.0 },
+    docsCover: { x: 65, y: 7, scale: 0.92 },
+    interactPrompts: { x: 48, y: 73, scale: 1.0 },
+    flight: { x: 66, y: 46, scale: 1.0 },
+  },
+};
+
+const MOBILE_LAYOUT_STORAGE_KEY = 'dz3d_mobile_layout_v1';
+
+export function cloneMobileLayout(src: MobileHudLayout): MobileHudLayout {
+  const controls = {} as Record<MobileControlId, MobileControlSlot>;
+  for (const id of MOBILE_CONTROL_IDS) {
+    controls[id] = { ...src.controls[id] };
+  }
+  return {
+    opacity: src.opacity,
+    globalScale: src.globalScale,
+    sensitivity: src.sensitivity,
+    floatingJoystick: src.floatingJoystick,
+    joystickZoneWidth: src.joystickZoneWidth,
+    joystickZoneHeight: src.joystickZoneHeight,
+    controls,
+  };
+}
+
+export function getPresetMobileLayout(preset: 'default' | 'large' | 'compact'): MobileHudLayout {
+  const base = cloneMobileLayout(DEFAULT_MOBILE_LAYOUT);
+  if (preset === 'large') {
+    base.globalScale = 1.18;
+    base.joystickZoneWidth = 50;
+    base.joystickZoneHeight = 78;
+    base.controls.fire.scale = 1.25;
+    base.controls.joystick.scale = 1.15;
+    base.controls.ability.scale = 1.15;
+    base.controls.emp.scale = 1.15;
+  } else if (preset === 'compact') {
+    base.globalScale = 0.85;
+    base.opacity = 0.82;
+    base.joystickZoneWidth = 38;
+    base.joystickZoneHeight = 62;
+  }
+  return base;
+}
+
+export function loadMobileHudLayout(): MobileHudLayout {
+  const fallback = cloneMobileLayout(DEFAULT_MOBILE_LAYOUT);
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = window.localStorage.getItem(MOBILE_LAYOUT_STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<MobileHudLayout>;
+    if (typeof parsed.opacity === 'number') fallback.opacity = Math.max(0.35, Math.min(1, parsed.opacity));
+    if (typeof parsed.globalScale === 'number') fallback.globalScale = Math.max(0.65, Math.min(1.45, parsed.globalScale));
+    if (typeof parsed.sensitivity === 'number') fallback.sensitivity = Math.max(0.4, Math.min(2.4, parsed.sensitivity));
+    if (typeof parsed.floatingJoystick === 'boolean') fallback.floatingJoystick = parsed.floatingJoystick;
+    if (typeof parsed.joystickZoneWidth === 'number') {
+      fallback.joystickZoneWidth = Math.max(20, Math.min(65, parsed.joystickZoneWidth));
+    }
+    if (typeof parsed.joystickZoneHeight === 'number') {
+      fallback.joystickZoneHeight = Math.max(25, Math.min(95, parsed.joystickZoneHeight));
+    }
+    if (parsed.controls && typeof parsed.controls === 'object') {
+      for (const id of MOBILE_CONTROL_IDS) {
+        const slot = (parsed.controls as Partial<Record<MobileControlId, MobileControlSlot>>)[id];
+        if (slot && typeof slot.x === 'number' && typeof slot.y === 'number' && typeof slot.scale === 'number') {
+          fallback.controls[id] = {
+            x: Math.max(4, Math.min(96, slot.x)),
+            y: Math.max(5, Math.min(95, slot.y)),
+            scale: Math.max(0.55, Math.min(1.85, slot.scale)),
+          };
+        }
+      }
+    }
+  } catch {
+    // ignore corrupted storage
+  }
+  return fallback;
+}
+
+export function saveMobileHudLayout(layout: MobileHudLayout): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(MOBILE_LAYOUT_STORAGE_KEY, JSON.stringify(layout));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export interface UiScaleSettings {
+  overallScale: number;
+  menuScale: number;
+  hudScale: number;
+  crosshairScale: number;
+}
+
+export const DEFAULT_UI_SCALE: UiScaleSettings = {
+  overallScale: 1.0,
+  menuScale: 1.0,
+  hudScale: 1.0,
+  crosshairScale: 1.0,
+};
+
+const UI_SCALE_STORAGE_KEY = 'dz3d_ui_scale_v1';
+
+export function clampUiScaleSettings(raw: Partial<UiScaleSettings>): UiScaleSettings {
+  const clamp = (v: unknown, min: number, max: number, fb: number) =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : fb;
+  return {
+    overallScale: clamp(raw.overallScale, 0.65, 1.35, DEFAULT_UI_SCALE.overallScale),
+    menuScale: clamp(raw.menuScale, 0.7, 1.35, DEFAULT_UI_SCALE.menuScale),
+    hudScale: clamp(raw.hudScale, 0.65, 1.4, DEFAULT_UI_SCALE.hudScale),
+    crosshairScale: clamp(raw.crosshairScale, 0.6, 1.8, DEFAULT_UI_SCALE.crosshairScale),
+  };
+}
+
+export function loadUiScaleSettings(): UiScaleSettings {
+  if (typeof window === 'undefined') return { ...DEFAULT_UI_SCALE };
+  try {
+    const raw = window.localStorage.getItem(UI_SCALE_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_UI_SCALE };
+    return clampUiScaleSettings(JSON.parse(raw) as Partial<UiScaleSettings>);
+  } catch {
+    return { ...DEFAULT_UI_SCALE };
+  }
+}
+
+export function saveUiScaleSettings(settings: UiScaleSettings): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(UI_SCALE_STORAGE_KEY, JSON.stringify(clampUiScaleSettings(settings)));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function detectIsMobileDevice(): boolean {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const mobileUa = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|Tablet/i.test(ua);
+  const isIpadOs = navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+  const coarsePointer = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+  const noHover = typeof window.matchMedia === 'function' && window.matchMedia('(hover: none)').matches;
+  const hasTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+  const smallViewport = Math.min(window.innerWidth, window.innerHeight) <= 900;
+  return mobileUa || isIpadOs || (coarsePointer && noHover) || (hasTouch && coarsePointer && smallViewport);
+}
+
+export const ADMIN_DEV_USERNAME_KEY = 'itztathim';
+export const ADMIN_DEV_TITLE = 'Admin';
+export const DEV_SPEED_PRESETS = [1, 2, 3, 5, 8] as const;
+
+export function isAdminDeveloper(nameOrKey?: string | null): boolean {
+  if (!nameOrKey) return false;
+  const normalized = nameOrKey
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '_')
+    .replace(/[^a-z0-9_-]/g, '');
+  return normalized === ADMIN_DEV_USERNAME_KEY;
+}
+
