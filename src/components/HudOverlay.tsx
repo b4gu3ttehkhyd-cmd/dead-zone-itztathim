@@ -39,10 +39,12 @@ import {
   getWeaponMasteryRank,
   HudSnapshot,
   isAdminDeveloper,
+  isTesterPlayer,
   MAP_NAMES,
   MOBILE_CONTROL_META,
   MobileControlId,
   MobileHudLayout,
+  sanitizePlayerTitles,
   UiScaleSettings,
   WEAPON_MASTERY_RANKS,
   WEAPON_ORDER,
@@ -50,6 +52,8 @@ import {
 } from '../game/config';
 import { DeadZoneEngine } from '../game/engine';
 import { AdminDevBadge } from './AdminDevBadge';
+import { PlayerTitleBadges } from './PlayerTitleBadge';
+import { TesterBadge } from './TesterBadge';
 
 interface HudOverlayProps {
   hud: HudSnapshot;
@@ -745,6 +749,8 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
   const outOfAmmo = curAmmo === 0 && curReserve === 0;
   const needsReload = curAmmo === 0 && curReserve > 0 && !hud.isReloading;
   const isLowHealth = !hud.localDowned && hud.hp > 0 && hud.hp < hud.maxHp * 0.35;
+  const isOutOfStamina = !hud.localDowned && (hud.staminaExhausted || hud.stamina <= 2);
+  const isLowStamina = !hud.localDowned && !isOutOfStamina && hud.stamina < 30;
   const ammoModCfg = AMMO_MODS[hud.ammoMod];
   const abilityCfg = hud.equippedAbility ? ABILITIES[hud.equippedAbility] : null;
   const empPct = Math.max(0, Math.min(1, hud.empCharge / Math.max(1, hud.empMax)));
@@ -901,6 +907,7 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                   .map((p) => {
                     const pPct = Math.max(0, Math.min(100, (p.hp / Math.max(1, p.maxHp)) * 100));
                     const pAdmin = isAdminDeveloper(p.name);
+                    const pTester = !pAdmin && isTesterPlayer(p.name);
                     return (
                       <div key={p.id} className="mt-1">
                         <div className="flex items-center justify-between gap-1 text-[8px] font-bold">
@@ -909,13 +916,31 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                               className="inline-block h-1.5 w-1.5 shrink-0 rounded-full"
                               style={{ backgroundColor: `#${p.badgeColor.toString(16).padStart(6, '0')}` }}
                             />
-                            <span className={`truncate ${pAdmin ? 'font-bold text-amber-200' : ''}`}>{p.name}</span>
+                            <span
+                              className={`truncate ${
+                                pAdmin ? 'font-bold text-amber-200' : pTester ? 'font-bold text-purple-200' : ''
+                              }`}
+                            >
+                              {p.name}
+                            </span>
                             {pAdmin && (
                               <>
                                 <span className="shrink-0 text-slate-400">•</span>
                                 <AdminDevBadge size="xs" />
                               </>
                             )}
+                            {pTester && (
+                              <>
+                                <span className="shrink-0 text-slate-400">•</span>
+                                <TesterBadge size="xs" />
+                              </>
+                            )}
+                            <PlayerTitleBadges
+                              titleIds={p.titleIds}
+                              legacyTitleId={p.titleId}
+                              size="xs"
+                              dotClassName="shrink-0 text-slate-400"
+                            />
                           </span>
                           <span className={p.downed ? 'text-rose-400' : p.alive ? 'text-emerald-300' : 'text-slate-500'}>
                             {p.downed ? 'DOWN' : p.alive ? `${p.hp}` : 'KIA'}
@@ -984,14 +1009,42 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                   ? 'warn-flash border-rose-500 shadow-[0_0_12px_rgba(244,63,94,0.45)]'
                   : isAdminDeveloper(hud.coop.selfName)
                     ? 'border-amber-400/75 shadow-[0_0_14px_rgba(250,204,21,0.28)]'
-                    : 'border-slate-700/80'
+                    : isTesterPlayer(hud.coop.selfName)
+                      ? 'border-purple-400/75 shadow-[0_0_14px_rgba(168,85,247,0.3)]'
+                      : 'border-slate-700/80'
               }`}
             >
-              {isAdminDeveloper(hud.coop.selfName) && (
-                <div className="mb-1 flex items-center gap-1 border-b border-amber-400/25 pb-1 font-display text-[9px] font-bold text-amber-200">
+              {(isAdminDeveloper(hud.coop.selfName) ||
+                isTesterPlayer(hud.coop.selfName) ||
+                sanitizePlayerTitles(hud.equippedTitles, hud.equippedTitle).length > 0) && (
+                <div
+                  className={`mb-1 flex flex-wrap items-center gap-1 border-b pb-1 font-display text-[9px] font-bold ${
+                    isAdminDeveloper(hud.coop.selfName)
+                      ? 'border-amber-400/25 text-amber-200'
+                      : isTesterPlayer(hud.coop.selfName)
+                        ? 'border-purple-400/30 text-purple-200'
+                        : 'border-cyan-400/25 text-slate-100'
+                  }`}
+                >
                   <span className="truncate">{hud.coop.selfName}</span>
-                  <span className="shrink-0 text-slate-400">•</span>
-                  <AdminDevBadge size="xs" />
+                  {isAdminDeveloper(hud.coop.selfName) && (
+                    <>
+                      <span className="shrink-0 text-slate-400">•</span>
+                      <AdminDevBadge size="xs" />
+                    </>
+                  )}
+                  {!isAdminDeveloper(hud.coop.selfName) && isTesterPlayer(hud.coop.selfName) && (
+                    <>
+                      <span className="shrink-0 text-slate-400">•</span>
+                      <TesterBadge size="xs" />
+                    </>
+                  )}
+                  <PlayerTitleBadges
+                    titleIds={hud.equippedTitles}
+                    legacyTitleId={hud.equippedTitle}
+                    size="xs"
+                    dotClassName="shrink-0 text-slate-400"
+                  />
                 </div>
               )}
               <div className="flex items-baseline justify-between">
@@ -1009,8 +1062,37 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                   style={{ width: `${hpPct}%` }}
                 />
               </div>
-              <div className="mt-1 h-1 w-full overflow-hidden rounded bg-slate-800">
-                <div className="h-full bg-sky-400" style={{ width: `${hud.stamina}%` }} />
+              <div className="mt-1 flex items-center justify-between text-[8px] font-bold">
+                <span
+                  className={
+                    isOutOfStamina
+                      ? 'warn-flash font-display text-orange-400'
+                      : isLowStamina
+                        ? 'warn-flash font-display text-amber-300'
+                        : 'text-slate-400'
+                  }
+                >
+                  {isOutOfStamina ? 'OUT OF STAMINA!' : isLowStamina ? 'LOW STAMINA!' : 'STAMINA'}
+                </span>
+                <span
+                  className={
+                    isOutOfStamina ? 'text-orange-300' : isLowStamina ? 'text-amber-200' : 'text-sky-300'
+                  }
+                >
+                  {Math.round(hud.stamina)}%
+                </span>
+              </div>
+              <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded bg-slate-800">
+                <div
+                  className={`h-full transition-all duration-100 ${
+                    isOutOfStamina
+                      ? 'warn-flash bg-orange-500'
+                      : isLowStamina
+                        ? 'bg-amber-400'
+                        : 'bg-sky-400'
+                  }`}
+                  style={{ width: `${hud.stamina}%` }}
+                />
               </div>
             </div>
 
@@ -1151,6 +1233,22 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
             <div className="warn-flash rounded-lg border-2 border-rose-500 bg-rose-950/92 px-3 py-1 text-center shadow-[0_0_16px_rgba(244,63,94,0.5)]">
               <div className="font-display text-[10px] font-black tracking-wider text-rose-200">
                 LOW HEALTH ({hud.hp} HP) — BUY MEDKIT IN ARMORY
+              </div>
+            </div>
+          )}
+
+          {isOutOfStamina && (
+            <div className="warn-flash rounded-lg border-2 border-orange-500 bg-orange-950/92 px-3 py-1 text-center shadow-[0_0_16px_rgba(249,115,22,0.5)]">
+              <div className="font-display text-[10px] font-black tracking-wider text-orange-200">
+                OUT OF STAMINA ({Math.round(hud.stamina)}%) — RECOVERING
+              </div>
+            </div>
+          )}
+
+          {isLowStamina && (
+            <div className="warn-flash rounded-lg border border-amber-400 bg-amber-950/90 px-3 py-1 text-center shadow-[0_0_12px_rgba(245,158,11,0.4)]">
+              <div className="font-display text-[10px] font-black tracking-wider text-amber-200">
+                LOW STAMINA ({Math.round(hud.stamina)}%)
               </div>
             </div>
           )}
@@ -2351,6 +2449,9 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   const outOfAmmo = curAmmo === 0 && curReserve === 0;
   const needsReload = curAmmo === 0 && curReserve > 0 && !hud.isReloading;
   const isLowHealth = !hud.localDowned && hud.hp > 0 && hud.hp < hud.maxHp * 0.35;
+  const isOutOfStamina = !hud.localDowned && (hud.staminaExhausted || hud.stamina <= 2);
+  const isLowStamina = !hud.localDowned && !isOutOfStamina && hud.stamina < 30;
+  const lowStaminaIntensity = isOutOfStamina ? 1 : isLowStamina ? Math.max(0, Math.min(1, 1 - hud.stamina / 30)) : 0;
   const ammoModCfg = AMMO_MODS[hud.ammoMod];
   const abilityCfg = hud.equippedAbility ? ABILITIES[hud.equippedAbility] : null;
   const desktopEmpPct = Math.max(0, Math.min(1, hud.empCharge / Math.max(1, hud.empMax)));
@@ -2391,6 +2492,16 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           className="fixed inset-0"
           style={{
             background: `radial-gradient(circle, transparent 42%, rgba(220,38,38,${(hud.damageFlash * 0.65).toFixed(2)}) 100%)`,
+          }}
+        />
+      )}
+      {hud.screen === 'playing' && (isOutOfStamina || isLowStamina) && (
+        <div
+          className="low-hp-flash fixed inset-0"
+          style={{
+            background: isOutOfStamina
+              ? 'radial-gradient(circle, transparent 50%, rgba(249,115,22,0.46) 100%)'
+              : `radial-gradient(circle, transparent 56%, rgba(245,158,11,${Math.max(0.22, lowStaminaIntensity * 0.38).toFixed(2)}) 100%)`,
           }}
         />
       )}
@@ -2700,6 +2811,22 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               </div>
             )}
 
+            {isOutOfStamina && (
+              <div className="warn-flash rounded-lg border-2 border-orange-500 bg-orange-950/92 px-4 py-1.5 text-center shadow-[0_0_20px_rgba(249,115,22,0.55)]">
+                <div className="font-display text-xs font-black tracking-wider text-orange-200">
+                  OUT OF STAMINA ({Math.round(hud.stamina)}%) — RECOVERING BREATH
+                </div>
+              </div>
+            )}
+
+            {isLowStamina && (
+              <div className="warn-flash rounded-lg border border-amber-400 bg-amber-950/90 px-4 py-1.5 text-center shadow-[0_0_16px_rgba(245,158,11,0.4)]">
+                <div className="font-display text-xs font-black tracking-wider text-amber-200">
+                  LOW STAMINA ({Math.round(hud.stamina)}%) — RELEASE SHIFT TO RECOVER
+                </div>
+              </div>
+            )}
+
             {outOfAmmo && (
               <div className="warn-flash rounded-lg border border-amber-400 bg-amber-950/92 px-4 py-1 text-center shadow-lg">
                 <div className="font-display text-xs font-black tracking-wider text-amber-200">
@@ -2898,6 +3025,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                       .map((p) => {
                         const pPct = Math.max(0, Math.min(100, (p.hp / Math.max(1, p.maxHp)) * 100));
                         const pAdmin = isAdminDeveloper(p.name);
+                        const pTester = !pAdmin && isTesterPlayer(p.name);
                         return (
                           <div key={p.id}>
                             <div className="flex items-center justify-between gap-1 text-[10px] font-bold">
@@ -2906,13 +3034,31 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                                   className="h-2 w-2 shrink-0 rounded-full border border-white/40"
                                   style={{ backgroundColor: `#${p.badgeColor.toString(16).padStart(6, '0')}` }}
                                 />
-                                <span className={`truncate ${pAdmin ? 'font-bold text-amber-200' : ''}`}>{p.name}</span>
+                                <span
+                                  className={`truncate ${
+                                    pAdmin ? 'font-bold text-amber-200' : pTester ? 'font-bold text-purple-200' : ''
+                                  }`}
+                                >
+                                  {p.name}
+                                </span>
                                 {pAdmin && (
                                   <>
                                     <span className="shrink-0 text-slate-400">•</span>
                                     <AdminDevBadge size="xs" />
                                   </>
                                 )}
+                                {pTester && (
+                                  <>
+                                    <span className="shrink-0 text-slate-400">•</span>
+                                    <TesterBadge size="xs" />
+                                  </>
+                                )}
+                                <PlayerTitleBadges
+                                  titleIds={p.titleIds}
+                                  legacyTitleId={p.titleId}
+                                  size="xs"
+                                  dotClassName="shrink-0 text-slate-400"
+                                />
                               </span>
                               <span
                                 className={`shrink-0 font-mono text-[9px] ${
@@ -3050,10 +3196,14 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   ? 'warn-flash border-rose-500 shadow-[0_0_16px_rgba(244,63,94,0.45)]'
                   : isAdminDeveloper(hud.coop.selfName)
                     ? 'border-amber-400/75 shadow-[0_0_18px_rgba(250,204,21,0.24)]'
-                    : 'border-slate-700/80'
+                    : isTesterPlayer(hud.coop.selfName)
+                      ? 'border-purple-400/75 shadow-[0_0_18px_rgba(168,85,247,0.28)]'
+                      : 'border-slate-700/80'
               }`}
             >
               {(isAdminDeveloper(hud.coop.selfName) ||
+                isTesterPlayer(hud.coop.selfName) ||
+                sanitizePlayerTitles(hud.equippedTitles, hud.equippedTitle).length > 0 ||
                 hud.devFlight ||
                 hud.devZeroCooldowns ||
                 hud.devInfiniteAmmo ||
@@ -3061,14 +3211,48 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 hud.devNoclip ||
                 hud.devFreezeZombies ||
                 hud.devSpeedMult > 1) && (
-                <div className="mb-2 space-y-1 border-b border-amber-400/25 pb-1.5">
-                  {isAdminDeveloper(hud.coop.selfName) && (
-                    <div className="flex items-center gap-1.5">
-                      <span className="truncate font-display text-[11px] font-bold tracking-wide text-amber-200">
+                <div
+                  className={`mb-2 space-y-1 border-b pb-1.5 ${
+                    isTesterPlayer(hud.coop.selfName) && !isAdminDeveloper(hud.coop.selfName)
+                      ? 'border-purple-400/30'
+                      : isAdminDeveloper(hud.coop.selfName)
+                        ? 'border-amber-400/25'
+                        : 'border-cyan-400/25'
+                  }`}
+                >
+                  {(isAdminDeveloper(hud.coop.selfName) ||
+                    isTesterPlayer(hud.coop.selfName) ||
+                    sanitizePlayerTitles(hud.equippedTitles, hud.equippedTitle).length > 0) && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`truncate font-display text-[11px] font-bold tracking-wide ${
+                          isAdminDeveloper(hud.coop.selfName)
+                            ? 'text-amber-200'
+                            : isTesterPlayer(hud.coop.selfName)
+                              ? 'text-purple-200'
+                              : 'text-slate-100'
+                        }`}
+                      >
                         {hud.coop.selfName}
                       </span>
-                      <span className="shrink-0 text-[10px] text-slate-400">•</span>
-                      <AdminDevBadge size="xs" />
+                      {isAdminDeveloper(hud.coop.selfName) && (
+                        <>
+                          <span className="shrink-0 text-[10px] text-slate-400">•</span>
+                          <AdminDevBadge size="xs" />
+                        </>
+                      )}
+                      {!isAdminDeveloper(hud.coop.selfName) && isTesterPlayer(hud.coop.selfName) && (
+                        <>
+                          <span className="shrink-0 text-[10px] text-slate-400">•</span>
+                          <TesterBadge size="xs" />
+                        </>
+                      )}
+                      <PlayerTitleBadges
+                        titleIds={hud.equippedTitles}
+                        legacyTitleId={hud.equippedTitle}
+                        size="xs"
+                        dotClassName="shrink-0 text-[10px] text-slate-400"
+                      />
                     </div>
                   )}
                   {(hud.devFlight ||
@@ -3129,12 +3313,45 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   style={{ width: `${hpPct}%` }}
                 />
               </div>
-              <div className="mt-2 flex items-center justify-between text-[10px] font-bold text-slate-400">
-                <span>STAMINA</span>
-                <span className="text-sky-300">{ARMOR_TIERS[hud.armorId].shortLabel}</span>
+              <div className="mt-2 flex items-center justify-between text-[10px] font-bold">
+                <span
+                  className={
+                    isOutOfStamina
+                      ? 'warn-flash font-display text-orange-400'
+                      : isLowStamina
+                        ? 'warn-flash font-display text-amber-300'
+                        : 'text-slate-400'
+                  }
+                >
+                  {isOutOfStamina
+                    ? 'OUT OF STAMINA!'
+                    : isLowStamina
+                      ? 'LOW STAMINA!'
+                      : 'STAMINA'}
+                </span>
+                <span
+                  className={
+                    isOutOfStamina
+                      ? 'font-display text-orange-300'
+                      : isLowStamina
+                        ? 'font-display text-amber-200'
+                        : 'text-sky-300'
+                  }
+                >
+                  {isOutOfStamina || isLowStamina ? `${Math.round(hud.stamina)}%` : ARMOR_TIERS[hud.armorId].shortLabel}
+                </span>
               </div>
               <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded bg-slate-800">
-                <div className="h-full bg-sky-400" style={{ width: `${hud.stamina}%` }} />
+                <div
+                  className={`h-full transition-all duration-100 ${
+                    isOutOfStamina
+                      ? 'warn-flash bg-orange-500'
+                      : isLowStamina
+                        ? 'bg-amber-400'
+                        : 'bg-sky-400'
+                  }`}
+                  style={{ width: `${hud.stamina}%` }}
+                />
               </div>
             </div>
           </div>

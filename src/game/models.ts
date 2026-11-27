@@ -1,5 +1,18 @@
 import * as THREE from 'three';
-import { ADMIN_DEV_TITLE, CamoId, CAMOS, isAdminDeveloper, WeaponId, ZOMBIE_TYPES, ZombieTypeKey } from './config';
+import {
+  ADMIN_DEV_TITLE,
+  CamoId,
+  CAMOS,
+  getPlayerTitleDef,
+  isAdminDeveloper,
+  isTesterPlayer,
+  PlayerTitleId,
+  sanitizePlayerTitles,
+  TESTER_TITLE,
+  WeaponId,
+  ZOMBIE_TYPES,
+  ZombieTypeKey,
+} from './config';
 import { BLOOM_TEXTURES, createBloomHalo, getCamoTextures, getZombieClothTexture, getZombieSkinTexture } from './textures';
 
 export interface ZombieRig {
@@ -80,6 +93,7 @@ export interface SwatPlayerRig {
   hpBarFill: THREE.Mesh;
   lastTagKey: string;
   isAdminDev: boolean;
+  isTester?: boolean;
   isAdminModel: boolean;
   adminFx?: AdminRigFx;
   nameCallsign: string;
@@ -1636,32 +1650,84 @@ function getSwatPatchTexture(primary: string, secondary: string, isAdmin = false
   return tex;
 }
 
-function renderNameSpriteTexture(callsign: string, badgeHex: number, isHost: boolean, downed: boolean): THREE.CanvasTexture {
+function renderNameSpriteTexture(
+  callsign: string,
+  badgeHex: number,
+  isHost: boolean,
+  downed: boolean,
+  titleIds?: PlayerTitleId[]
+): THREE.CanvasTexture {
+  const titleDefs = sanitizePlayerTitles(titleIds)
+    .map((id) => getPlayerTitleDef(id))
+    .filter((d): d is NonNullable<typeof d> => d !== null);
   const canvas = document.createElement('canvas');
-  canvas.width = 320;
+  canvas.width = titleDefs.length >= 2 ? 560 : titleDefs.length === 1 ? 420 : 320;
   canvas.height = 76;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.clearRect(0, 0, 320, 76);
-    const hexStr = `#${badgeHex.toString(16).padStart(6, '0')}`;
-    ctx.fillStyle = downed ? 'rgba(127, 29, 29, 0.88)' : 'rgba(2, 6, 23, 0.85)';
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    const primaryDef = titleDefs[0] ?? null;
+    const hexStr = primaryDef ? primaryDef.accentHex : `#${badgeHex.toString(16).padStart(6, '0')}`;
+    ctx.fillStyle = downed ? 'rgba(127, 29, 29, 0.88)' : 'rgba(2, 6, 23, 0.88)';
     ctx.strokeStyle = downed ? '#f43f5e' : hexStr;
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.roundRect(12, 10, 296, 56, 14);
+    ctx.roundRect(12, 10, w - 24, h - 20, 14);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = downed ? '#fecdd3' : '#f8fafc';
-    ctx.font = '900 24px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const label = downed
-      ? `${callsign} [DOWN]`
-      : isHost
-        ? `★ ${callsign} • SWAT`
-        : `${callsign} • SWAT`;
-    ctx.fillText(label.slice(0, 22), 160, 39);
+    if (titleDefs.length > 0) {
+      const hostPrefix = isHost && !downed ? '★ ' : '';
+      const segments: Array<{ text: string; color: string }> = [
+        { text: `${hostPrefix}${callsign.slice(0, 14)}`, color: downed ? '#fecdd3' : '#f8fafc' },
+      ];
+      for (const td of titleDefs) {
+        segments.push({ text: ' • ', color: downed ? '#fecdd3' : '#94a3b8' });
+        segments.push({ text: td.name, color: downed ? '#fda4af' : td.accentHex });
+      }
+      if (downed) {
+        segments.push({ text: ' [DOWN]', color: '#fda4af' });
+      }
+
+      const centerY = h / 2 + 1;
+      const maxInnerW = w - 44;
+      ctx.save();
+      let fontSize = titleDefs.length >= 2 ? 20 : 22;
+      ctx.font = `900 ${fontSize}px Orbitron, "Segoe UI", sans-serif`;
+      let totalW = segments.reduce((sum, seg) => sum + ctx.measureText(seg.text).width, 0);
+      while (totalW > maxInnerW && fontSize > 13) {
+        fontSize -= 1;
+        ctx.font = `900 ${fontSize}px Orbitron, "Segoe UI", sans-serif`;
+        totalW = segments.reduce((sum, seg) => sum + ctx.measureText(seg.text).width, 0);
+      }
+
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      let cursorX = Math.max(22, (w - totalW) * 0.5);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(2, 6, 23, 0.92)';
+
+      for (const seg of segments) {
+        ctx.strokeText(seg.text, cursorX, centerY);
+        ctx.fillStyle = seg.color;
+        ctx.fillText(seg.text, cursorX, centerY);
+        cursorX += ctx.measureText(seg.text).width;
+      }
+      ctx.restore();
+    } else {
+      ctx.fillStyle = downed ? '#fecdd3' : '#f8fafc';
+      ctx.font = '900 24px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const label = downed
+        ? `${callsign} [DOWN]`
+        : isHost
+          ? `★ ${callsign} • SWAT`
+          : `${callsign} • SWAT`;
+      ctx.fillText(label.slice(0, 22), w / 2, 39);
+    }
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -1752,23 +1818,108 @@ function renderAdminNameplateFrame(
   ctx.restore();
 }
 
+function renderTesterNameplateFrame(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  callsign: string,
+  downed: boolean,
+  elapsed: number
+): void {
+  ctx.clearRect(0, 0, w, h);
+
+  const padX = 12;
+  const padY = 10;
+  const boxW = w - padX * 2;
+  const boxH = h - padY * 2;
+  const radius = 14;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(padX, padY, boxW, boxH, radius);
+  ctx.fillStyle = downed ? 'rgba(127, 29, 29, 0.90)' : 'rgba(19, 10, 38, 0.92)';
+  ctx.fill();
+  ctx.strokeStyle = downed ? '#f43f5e' : '#c084fc';
+  ctx.lineWidth = 2.6;
+  ctx.stroke();
+  ctx.restore();
+
+  const prefixText = `${callsign.slice(0, 14)} • `;
+  const titleText = TESTER_TITLE;
+  const suffixText = downed ? ' [DOWN]' : '';
+  const centerY = h / 2 + 1;
+
+  ctx.save();
+  ctx.font = '900 22px Orbitron, "Segoe UI", sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+
+  const prefixW = ctx.measureText(prefixText).width;
+  const titleW = ctx.measureText(titleText).width;
+  const suffixW = suffixText ? ctx.measureText(suffixText).width : 0;
+  const totalW = prefixW + titleW + suffixW;
+  let cursorX = (w - totalW) * 0.5;
+
+  ctx.lineWidth = 3.5;
+  ctx.strokeStyle = 'rgba(2, 6, 23, 0.92)';
+  ctx.strokeText(prefixText, cursorX, centerY);
+  ctx.fillStyle = downed ? '#fecdd3' : '#f3e8ff';
+  ctx.fillText(prefixText, cursorX, centerY);
+  cursorX += prefixW;
+
+  const textShift = (elapsed * 0.85) % 1;
+  const testerGrad = ctx.createLinearGradient(
+    cursorX - titleW * 0.6 + titleW * 1.6 * textShift,
+    centerY - 10,
+    cursorX + titleW * 0.4 + titleW * 1.6 * textShift,
+    centerY + 12
+  );
+  testerGrad.addColorStop(0, '#c084fc');
+  testerGrad.addColorStop(0.28, '#ffffff');
+  testerGrad.addColorStop(0.52, '#e879f9');
+  testerGrad.addColorStop(0.76, '#a855f7');
+  testerGrad.addColorStop(1, '#c084fc');
+
+  ctx.strokeText(titleText, cursorX, centerY);
+  ctx.save();
+  ctx.shadowColor = 'rgba(192, 132, 252, 0.8)';
+  ctx.shadowBlur = 7 + 3 * Math.sin(elapsed * 4.2);
+  ctx.fillStyle = testerGrad;
+  ctx.fillText(titleText, cursorX, centerY);
+  ctx.restore();
+  cursorX += titleW;
+
+  if (suffixText) {
+    ctx.strokeText(suffixText, cursorX, centerY);
+    ctx.fillStyle = '#fda4af';
+    ctx.fillText(suffixText, cursorX, centerY);
+  }
+  ctx.restore();
+}
+
 export function updateSwatNameplate(
   rig: SwatPlayerRig,
   callsign: string,
   badgeHex: number,
   isHost: boolean,
-  downed: boolean
+  downed: boolean,
+  titleIds?: PlayerTitleId[] | PlayerTitleId | null
 ): void {
   const isAdmin = isAdminDeveloper(callsign);
-  const nextKey = `${callsign}|${badgeHex}|${isHost ? 1 : 0}|${downed ? 1 : 0}|${isAdmin ? 1 : 0}`;
+  const isTester = !isAdmin && isTesterPlayer(callsign);
+  const cleanTitleIds = Array.isArray(titleIds)
+    ? sanitizePlayerTitles(titleIds)
+    : sanitizePlayerTitles(undefined, titleIds);
+  const nextKey = `${callsign}|${badgeHex}|${isHost ? 1 : 0}|${downed ? 1 : 0}|${isAdmin ? 1 : 0}|${isTester ? 1 : 0}|${cleanTitleIds.join(',')}`;
   if (rig.lastTagKey === nextKey) return;
   rig.lastTagKey = nextKey;
   rig.isAdminDev = isAdmin;
+  rig.isTester = isTester;
   rig.nameCallsign = callsign;
   rig.nameDowned = downed;
 
   const mat = rig.nameSprite.material as THREE.SpriteMaterial;
-  if (isAdmin) {
+  if (isAdmin || isTester) {
     if (!rig.nameCanvas || !rig.nameCtx || !rig.nameTex) {
       if (mat.map) mat.map.dispose();
       const canvas = document.createElement('canvas');
@@ -1783,7 +1934,11 @@ export function updateSwatNameplate(
       mat.map = tex;
     }
     if (rig.nameCtx && rig.nameCanvas && rig.nameTex) {
-      renderAdminNameplateFrame(rig.nameCtx, rig.nameCanvas.width, rig.nameCanvas.height, callsign, downed, 0);
+      if (isAdmin) {
+        renderAdminNameplateFrame(rig.nameCtx, rig.nameCanvas.width, rig.nameCanvas.height, callsign, downed, 0);
+      } else {
+        renderTesterNameplateFrame(rig.nameCtx, rig.nameCanvas.width, rig.nameCanvas.height, callsign, downed, 0);
+      }
       rig.nameTex.needsUpdate = true;
     }
     rig.nameSprite.scale.set(1.48, 0.27, 1);
@@ -1793,8 +1948,10 @@ export function updateSwatNameplate(
     rig.nameCtx = null;
     rig.nameTex = null;
     if (mat.map) mat.map.dispose();
-    mat.map = renderNameSpriteTexture(callsign, badgeHex, isHost, downed);
-    rig.nameSprite.scale.set(1.55, 0.37, 1);
+    mat.map = renderNameSpriteTexture(callsign, badgeHex, isHost, downed, cleanTitleIds);
+    const scaleX = cleanTitleIds.length >= 2 ? 2.15 : cleanTitleIds.length === 1 ? 1.76 : 1.55;
+    const scaleY = cleanTitleIds.length >= 2 ? 0.31 : cleanTitleIds.length === 1 ? 0.33 : 0.37;
+    rig.nameSprite.scale.set(scaleX, scaleY, 1);
     mat.needsUpdate = true;
   }
 }
@@ -1818,17 +1975,28 @@ export function animateSwatNameplate(rig: SwatPlayerRig, elapsed: number, downed
     fx.violetGlowMat.emissiveIntensity = 1.2 + (1 - pulse) * 0.95;
   }
 
-  if (!rig.isAdminDev || !rig.nameSprite.visible || !rig.nameCtx || !rig.nameCanvas || !rig.nameTex) return;
+  if ((!rig.isAdminDev && !rig.isTester) || !rig.nameSprite.visible || !rig.nameCtx || !rig.nameCanvas || !rig.nameTex) return;
   if (elapsed >= rig.lastNameAnimTime && elapsed - rig.lastNameAnimTime < 0.042) return;
   rig.lastNameAnimTime = elapsed;
-  renderAdminNameplateFrame(
-    rig.nameCtx,
-    rig.nameCanvas.width,
-    rig.nameCanvas.height,
-    rig.nameCallsign || 'Itztathim',
-    rig.nameDowned,
-    elapsed
-  );
+  if (rig.isAdminDev) {
+    renderAdminNameplateFrame(
+      rig.nameCtx,
+      rig.nameCanvas.width,
+      rig.nameCanvas.height,
+      rig.nameCallsign || 'Itztathim',
+      rig.nameDowned,
+      elapsed
+    );
+  } else {
+    renderTesterNameplateFrame(
+      rig.nameCtx,
+      rig.nameCanvas.width,
+      rig.nameCanvas.height,
+      rig.nameCallsign || 'GUgugaga',
+      rig.nameDowned,
+      elapsed
+    );
+  }
   rig.nameTex.needsUpdate = true;
 }
 

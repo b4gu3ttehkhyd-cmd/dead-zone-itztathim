@@ -1159,11 +1159,41 @@ export const MAX_SAVED_RUNS = 10;
 
 export type SavedRunMode = 'solo' | 'coop';
 
+export interface SavedCoopPlayerSnapshot {
+  name: string;
+  usernameKey: string;
+  credits: number;
+  score: number;
+  kills: number;
+  headshots: number;
+  hp: number;
+  maxHp: number;
+  armorId: ArmorId;
+  ownedArmors: Record<ArmorId, boolean>;
+  currentWeapon: WeaponId;
+  ownedWeapons: Record<WeaponId, boolean>;
+  weaponAmmo: Record<WeaponId, number>;
+  weaponReserve: Record<WeaponId, number>;
+  weaponUpgrades: Record<WeaponId, WeaponUpgradeState>;
+  bioPerks: Record<BioPerkId, number>;
+  ammoMod: AmmoModId;
+  ownedAmmoMods: Record<AmmoModId, boolean>;
+  equippedAbility: AbilityId | null;
+  ownedAbilities: Partial<Record<AbilityId, boolean>>;
+  abilityUpgrades: Record<AbilityId, number>;
+  grenades: number;
+  maxGrenades: number;
+  minesOwned: number;
+  turretsOwned: number;
+  empCharge: number;
+}
+
 export interface SavedRunSnapshot {
   id: string;
   mode: SavedRunMode;
   coopPlayerCount?: number;
   coopRoomCode?: string | null;
+  coopPlayers?: SavedCoopPlayerSnapshot[];
   wave: number;
   mapStage: 1 | 2 | 3;
   credits: number;
@@ -1200,6 +1230,8 @@ export interface PlayerProfileData {
   usernameKey: string;
   stats: PersistentStats;
   camos: PlayerCamosData;
+  equippedTitle?: PlayerTitleId | null;
+  equippedTitles?: PlayerTitleId[];
   savedRun: SavedRunSnapshot | null;
   savedRuns: SavedRunSnapshot[];
 }
@@ -1208,6 +1240,8 @@ export interface LeaderboardEntry {
   uid: string;
   displayName: string;
   usernameKey: string;
+  equippedTitle?: PlayerTitleId | null;
+  equippedTitles?: PlayerTitleId[];
   bestScore: number;
   bestWave: number;
   bestKills: number;
@@ -1216,13 +1250,42 @@ export interface LeaderboardEntry {
   updatedAtMs: number;
 }
 
-export type LeaderboardSortKey = 'bestScore' | 'bestWave' | 'totalKills';
+export type LeaderboardSortKey = 'bestScore' | 'bestWave' | 'bestKills';
+
+export interface CoopLeaderboardPlayer {
+  name: string;
+  usernameKey: string;
+  isHost: boolean;
+  score: number;
+  kills: number;
+  headshots: number;
+  credits: number;
+  titleIds: PlayerTitleId[];
+}
+
+export interface CoopLeaderboardEntry {
+  id: string;
+  hostUid: string;
+  hostName: string;
+  playerCount: number;
+  wave: number;
+  mapStage: 1 | 2 | 3;
+  combinedScore: number;
+  combinedKills: number;
+  combinedHeadshots: number;
+  players: CoopLeaderboardPlayer[];
+  updatedAtMs: number;
+}
+
+export type CoopLeaderboardSortKey = 'combinedScore' | 'wave' | 'combinedKills';
 
 export type OnlinePlayerStatus = 'menu' | 'solo' | 'coop_lobby' | 'coop_playing';
 
 export interface OnlinePlayerEntry {
   uid: string;
   displayName: string;
+  equippedTitle?: PlayerTitleId | null;
+  equippedTitles?: PlayerTitleId[];
   status: OnlinePlayerStatus;
   wave: number;
   mapStage: 1 | 2 | 3;
@@ -1274,6 +1337,8 @@ export interface BountyState {
 
 export interface HudSnapshot {
   screen: 'menu' | 'playing' | 'paused' | 'shop' | 'npc' | 'gameover';
+  equippedTitle?: PlayerTitleId | null;
+  equippedTitles?: PlayerTitleId[];
   pointerLocked: boolean;
   wave: number;
   mapStage: 1 | 2 | 3;
@@ -1286,6 +1351,7 @@ export interface HudSnapshot {
   hp: number;
   maxHp: number;
   stamina: number;
+  staminaExhausted: boolean;
   armorId: ArmorId;
   ownedArmors: Record<ArmorId, boolean>;
   currentWeapon: WeaponId;
@@ -1655,4 +1721,697 @@ export function isAdminDeveloper(nameOrKey?: string | null): boolean {
     .replace(/[^a-z0-9_-]/g, '');
   return normalized === ADMIN_DEV_USERNAME_KEY;
 }
+
+export const TESTER_USERNAME_KEYS = new Set<string>(['gugugaga']);
+export const TESTER_TITLE = 'Tester';
+
+export function isTesterPlayer(nameOrKey?: string | null): boolean {
+  if (!nameOrKey) return false;
+  const normalized = nameOrKey
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '_')
+    .replace(/[^a-z0-9_-]/g, '');
+  return TESTER_USERNAME_KEYS.has(normalized);
+}
+
+export type PlayerTitleId =
+  | 'rookie'
+  | 'survivor'
+  | 'breacher'
+  | 'sharpshooter'
+  | 'hunter'
+  | 'vanguard'
+  | 'exterminator'
+  | 'high_roller'
+  | 'deadeye'
+  | 'wave_breaker'
+  | 'reaper'
+  | 'warlord'
+  | 'apex_slayer'
+  | 'deadzone_legend'
+  | 'score_1m'
+  | 'score_5m'
+  | 'score_10m'
+  | 'frontliner'
+  | 'siege_master'
+  | 'night_stalker'
+  | 'juggernaut'
+  | 'titan_slayer'
+  | 'undying'
+  | 'eternal_warden'
+  | 'omega_sentinel'
+  | 'centurion'
+  | 'first_blood'
+  | 'butcher'
+  | 'slaughterer'
+  | 'executioner'
+  | 'annihilator'
+  | 'apocalypse'
+  | 'rampage'
+  | 'unstoppable'
+  | 'killing_machine'
+  | 'one_man_army'
+  | 'horde_breaker';
+
+export const MAX_EQUIPPED_TITLES = 2;
+
+export type PlayerTitleRarity = 'starter' | 'tactical' | 'veteran' | 'elite' | 'legendary' | 'mythic';
+
+export type PlayerTitleIconKind =
+  | 'shield'
+  | 'flame'
+  | 'swords'
+  | 'crosshair'
+  | 'target'
+  | 'award'
+  | 'skull'
+  | 'trophy'
+  | 'zap'
+  | 'star'
+  | 'crown'
+  | 'sparkles';
+
+export interface PlayerTitleProgress {
+  current: number;
+  target: number;
+  pct: number;
+  label: string;
+}
+
+export interface PlayerTitleDef {
+  id: PlayerTitleId;
+  name: string;
+  rarity: PlayerTitleRarity;
+  unlockLabel: string;
+  accentHex: string;
+  badgeClass: string;
+  iconClass: string;
+  textClass: string;
+  iconKind: PlayerTitleIconKind;
+  getProgress: (stats: PersistentStats, camos?: PlayerCamosData | null) => PlayerTitleProgress;
+  isUnlocked: (stats: PersistentStats, camos?: PlayerCamosData | null) => boolean;
+}
+
+export function getTotalCareerHeadshots(stats?: PersistentStats | null): number {
+  if (!stats?.weaponHeadshots) return 0;
+  let total = 0;
+  for (const v of Object.values(stats.weaponHeadshots)) {
+    if (typeof v === 'number' && Number.isFinite(v) && v > 0) total += Math.floor(v);
+  }
+  return total;
+}
+
+function makeSimpleProgress(current: number, target: number, unit: string): PlayerTitleProgress {
+  const safeCur = Math.max(0, Math.floor(current));
+  const pct = target <= 0 ? 100 : Math.min(100, Math.round((safeCur / target) * 100));
+  return {
+    current: safeCur,
+    target,
+    pct,
+    label: `${Math.min(safeCur, target).toLocaleString()} / ${target.toLocaleString()} ${unit}`,
+  };
+}
+
+export const PLAYER_TITLES: Record<PlayerTitleId, PlayerTitleDef> = {
+  rookie: {
+    id: 'rookie',
+    name: 'Rookie',
+    rarity: 'starter',
+    unlockLabel: 'Unlocked by default for all Operators',
+    accentHex: '#94a3b8',
+    badgeClass: 'border-slate-400/60 bg-slate-800/90',
+    iconClass: 'text-slate-300',
+    textClass: 'text-slate-200',
+    iconKind: 'shield',
+    getProgress: () => ({ current: 1, target: 1, pct: 100, label: 'Starter Title' }),
+    isUnlocked: () => true,
+  },
+  survivor: {
+    id: 'survivor',
+    name: 'Survivor',
+    rarity: 'starter',
+    unlockLabel: 'Complete 1 match or reach Wave 2',
+    accentHex: '#34d399',
+    badgeClass: 'border-emerald-400/65 bg-emerald-950/90',
+    iconClass: 'text-emerald-300',
+    textClass: 'text-emerald-200',
+    iconKind: 'shield',
+    getProgress: (s) => {
+      const done = (s.gamesPlayed || 0) >= 1 || (s.bestWave || 1) >= 2;
+      return done
+        ? { current: 1, target: 1, pct: 100, label: 'Completed' }
+        : { current: 0, target: 1, pct: 0, label: '0 / 1 Match' };
+    },
+    isUnlocked: (s) => (s.gamesPlayed || 0) >= 1 || (s.bestWave || 1) >= 2,
+  },
+  breacher: {
+    id: 'breacher',
+    name: 'Breacher',
+    rarity: 'tactical',
+    unlockLabel: 'Reach Wave 3 in any match',
+    accentHex: '#38bdf8',
+    badgeClass: 'border-sky-400/70 bg-sky-950/90',
+    iconClass: 'text-sky-300',
+    textClass: 'text-sky-200',
+    iconKind: 'swords',
+    getProgress: (s) => makeSimpleProgress(s.bestWave || 1, 3, 'Waves'),
+    isUnlocked: (s) => (s.bestWave || 1) >= 3,
+  },
+  sharpshooter: {
+    id: 'sharpshooter',
+    name: 'Sharpshooter',
+    rarity: 'tactical',
+    unlockLabel: 'Land 50 lifetime headshots',
+    accentHex: '#22d3ee',
+    badgeClass: 'border-cyan-400/70 bg-cyan-950/90',
+    iconClass: 'text-cyan-300',
+    textClass: 'text-cyan-200',
+    iconKind: 'crosshair',
+    getProgress: (s) => makeSimpleProgress(getTotalCareerHeadshots(s), 50, 'Headshots'),
+    isUnlocked: (s) => getTotalCareerHeadshots(s) >= 50,
+  },
+  hunter: {
+    id: 'hunter',
+    name: 'Zombie Hunter',
+    rarity: 'tactical',
+    unlockLabel: 'Eliminate 150 zombies total',
+    accentHex: '#2dd4bf',
+    badgeClass: 'border-teal-400/70 bg-teal-950/90',
+    iconClass: 'text-teal-300',
+    textClass: 'text-teal-200',
+    iconKind: 'target',
+    getProgress: (s) => makeSimpleProgress(s.totalKills || 0, 150, 'Kills'),
+    isUnlocked: (s) => (s.totalKills || 0) >= 150,
+  },
+  vanguard: {
+    id: 'vanguard',
+    name: 'Sector Vanguard',
+    rarity: 'veteran',
+    unlockLabel: 'Reach Wave 6 in any match',
+    accentHex: '#60a5fa',
+    badgeClass: 'border-blue-400/75 bg-blue-950/90 shadow-[0_0_10px_rgba(59,130,246,0.28)]',
+    iconClass: 'text-blue-300',
+    textClass: 'text-blue-100',
+    iconKind: 'award',
+    getProgress: (s) => makeSimpleProgress(s.bestWave || 1, 6, 'Waves'),
+    isUnlocked: (s) => (s.bestWave || 1) >= 6,
+  },
+  exterminator: {
+    id: 'exterminator',
+    name: 'Exterminator',
+    rarity: 'veteran',
+    unlockLabel: 'Eliminate 500 zombies total',
+    accentHex: '#fb923c',
+    badgeClass: 'border-orange-400/75 bg-orange-950/90 shadow-[0_0_10px_rgba(251,146,60,0.28)]',
+    iconClass: 'text-orange-300',
+    textClass: 'text-orange-200',
+    iconKind: 'flame',
+    getProgress: (s) => makeSimpleProgress(s.totalKills || 0, 500, 'Kills'),
+    isUnlocked: (s) => (s.totalKills || 0) >= 500,
+  },
+  high_roller: {
+    id: 'high_roller',
+    name: 'High Roller',
+    rarity: 'veteran',
+    unlockLabel: 'Score 25,000+ in a single match',
+    accentHex: '#facc15',
+    badgeClass: 'border-amber-400/75 bg-amber-950/90 shadow-[0_0_10px_rgba(250,204,21,0.28)]',
+    iconClass: 'text-amber-300',
+    textClass: 'text-amber-200',
+    iconKind: 'trophy',
+    getProgress: (s) => makeSimpleProgress(s.bestScore || 0, 25000, 'Score'),
+    isUnlocked: (s) => (s.bestScore || 0) >= 25000,
+  },
+  deadeye: {
+    id: 'deadeye',
+    name: 'Deadeye',
+    rarity: 'elite',
+    unlockLabel: 'Land 250 lifetime headshots',
+    accentHex: '#c084fc',
+    badgeClass: 'border-violet-400/80 bg-violet-950/90 shadow-[0_0_12px_rgba(167,139,250,0.35)]',
+    iconClass: 'text-violet-300',
+    textClass: 'text-violet-100',
+    iconKind: 'crosshair',
+    getProgress: (s) => makeSimpleProgress(getTotalCareerHeadshots(s), 250, 'Headshots'),
+    isUnlocked: (s) => getTotalCareerHeadshots(s) >= 250,
+  },
+  wave_breaker: {
+    id: 'wave_breaker',
+    name: 'Wave Breaker',
+    rarity: 'elite',
+    unlockLabel: 'Reach Wave 10 in any match',
+    accentHex: '#38bdf8',
+    badgeClass: 'border-cyan-300/85 bg-slate-900/95 shadow-[0_0_14px_rgba(34,211,238,0.38)]',
+    iconClass: 'text-cyan-300',
+    textClass: 'text-cyan-100',
+    iconKind: 'zap',
+    getProgress: (s) => makeSimpleProgress(s.bestWave || 1, 10, 'Waves'),
+    isUnlocked: (s) => (s.bestWave || 1) >= 10,
+  },
+  reaper: {
+    id: 'reaper',
+    name: 'Grim Reaper',
+    rarity: 'elite',
+    unlockLabel: 'Eliminate 1,500 zombies total',
+    accentHex: '#fb7185',
+    badgeClass: 'border-rose-400/80 bg-rose-950/90 shadow-[0_0_14px_rgba(244,63,94,0.38)]',
+    iconClass: 'text-rose-300',
+    textClass: 'text-rose-100',
+    iconKind: 'skull',
+    getProgress: (s) => makeSimpleProgress(s.totalKills || 0, 1500, 'Kills'),
+    isUnlocked: (s) => (s.totalKills || 0) >= 1500,
+  },
+  warlord: {
+    id: 'warlord',
+    name: 'Warlord',
+    rarity: 'legendary',
+    unlockLabel: 'Reach Wave 15 in any match',
+    accentHex: '#f59e0b',
+    badgeClass: 'title-legendary-badge border-amber-300/85 bg-slate-950/95',
+    iconClass: 'text-amber-300',
+    textClass: 'title-legendary-text',
+    iconKind: 'crown',
+    getProgress: (s) => makeSimpleProgress(s.bestWave || 1, 15, 'Waves'),
+    isUnlocked: (s) => (s.bestWave || 1) >= 15,
+  },
+  apex_slayer: {
+    id: 'apex_slayer',
+    name: 'Apex Slayer',
+    rarity: 'legendary',
+    unlockLabel: 'Score 100,000+ in a single match',
+    accentHex: '#fbbf24',
+    badgeClass: 'title-legendary-badge border-yellow-300/85 bg-slate-950/95',
+    iconClass: 'text-yellow-300',
+    textClass: 'title-legendary-text',
+    iconKind: 'star',
+    getProgress: (s) => makeSimpleProgress(s.bestScore || 0, 100000, 'Score'),
+    isUnlocked: (s) => (s.bestScore || 0) >= 100000,
+  },
+  deadzone_legend: {
+    id: 'deadzone_legend',
+    name: 'Dead Zone Legend',
+    rarity: 'mythic',
+    unlockLabel: 'Eliminate 5,000 zombies total',
+    accentHex: '#e879f9',
+    badgeClass: 'title-mythic-badge border-fuchsia-300/90 bg-slate-950/95',
+    iconClass: 'text-fuchsia-300',
+    textClass: 'title-mythic-text',
+    iconKind: 'sparkles',
+    getProgress: (s) => makeSimpleProgress(s.totalKills || 0, 5000, 'Kills'),
+    isUnlocked: (s) => (s.totalKills || 0) >= 5000,
+  },
+  score_1m: {
+    id: 'score_1m',
+    name: 'Overlord',
+    rarity: 'legendary',
+    unlockLabel: 'Score 1,000,000+ in a single match',
+    accentHex: '#f59e0b',
+    badgeClass: 'title-legendary-badge border-amber-300/90 bg-slate-950/95',
+    iconClass: 'text-amber-300',
+    textClass: 'title-legendary-text',
+    iconKind: 'trophy',
+    getProgress: (s) => makeSimpleProgress(s.bestScore || 0, 1_000_000, 'Score'),
+    isUnlocked: (s) => (s.bestScore || 0) >= 1_000_000,
+  },
+  score_5m: {
+    id: 'score_5m',
+    name: 'Ascendant',
+    rarity: 'mythic',
+    unlockLabel: 'Score 5,000,000+ in a single match',
+    accentHex: '#38bdf8',
+    badgeClass: 'title-mythic-badge border-cyan-300/90 bg-slate-950/95',
+    iconClass: 'text-cyan-300',
+    textClass: 'title-mythic-text',
+    iconKind: 'crown',
+    getProgress: (s) => makeSimpleProgress(s.bestScore || 0, 5_000_000, 'Score'),
+    isUnlocked: (s) => (s.bestScore || 0) >= 5_000_000,
+  },
+  score_10m: {
+    id: 'score_10m',
+    name: 'Godslayer',
+    rarity: 'mythic',
+    unlockLabel: 'Score 10,000,000+ in a single match',
+    accentHex: '#f43f5e',
+    badgeClass: 'title-mythic-badge border-rose-300/95 bg-slate-950/95 shadow-[0_0_16px_rgba(244,63,94,0.45)]',
+    iconClass: 'text-rose-300',
+    textClass: 'title-mythic-text',
+    iconKind: 'sparkles',
+    getProgress: (s) => makeSimpleProgress(s.bestScore || 0, 10_000_000, 'Score'),
+    isUnlocked: (s) => (s.bestScore || 0) >= 10_000_000,
+  },
+  frontliner: {
+    id: 'frontliner',
+    name: 'Frontliner',
+    rarity: 'tactical',
+    unlockLabel: 'Reach Wave 5 in any match',
+    accentHex: '#34d399',
+    badgeClass: 'border-emerald-400/75 bg-emerald-950/90',
+    iconClass: 'text-emerald-300',
+    textClass: 'text-emerald-200',
+    iconKind: 'swords',
+    getProgress: (s) => makeSimpleProgress(s.bestWave || 1, 5, 'Waves'),
+    isUnlocked: (s) => (s.bestWave || 1) >= 5,
+  },
+  siege_master: {
+    id: 'siege_master',
+    name: 'Siege Master',
+    rarity: 'veteran',
+    unlockLabel: 'Reach Wave 8 in any match',
+    accentHex: '#fb923c',
+    badgeClass: 'border-orange-400/75 bg-orange-950/90 shadow-[0_0_10px_rgba(251,146,60,0.28)]',
+    iconClass: 'text-orange-300',
+    textClass: 'text-orange-200',
+    iconKind: 'shield',
+    getProgress: (s) => makeSimpleProgress(s.bestWave || 1, 8, 'Waves'),
+    isUnlocked: (s) => (s.bestWave || 1) >= 8,
+  },
+  night_stalker: {
+    id: 'night_stalker',
+    name: 'Night Stalker',
+    rarity: 'elite',
+    unlockLabel: 'Reach Wave 12 in any match',
+    accentHex: '#818cf8',
+    badgeClass: 'border-indigo-400/80 bg-indigo-950/95 shadow-[0_0_12px_rgba(129,140,248,0.35)]',
+    iconClass: 'text-indigo-300',
+    textClass: 'text-indigo-100',
+    iconKind: 'skull',
+    getProgress: (s) => makeSimpleProgress(s.bestWave || 1, 12, 'Waves'),
+    isUnlocked: (s) => (s.bestWave || 1) >= 12,
+  },
+  juggernaut: {
+    id: 'juggernaut',
+    name: 'Juggernaut',
+    rarity: 'legendary',
+    unlockLabel: 'Reach Wave 20 in any match',
+    accentHex: '#f59e0b',
+    badgeClass: 'title-legendary-badge border-amber-300/85 bg-slate-950/95',
+    iconClass: 'text-amber-300',
+    textClass: 'title-legendary-text',
+    iconKind: 'shield',
+    getProgress: (s) => makeSimpleProgress(s.bestWave || 1, 20, 'Waves'),
+    isUnlocked: (s) => (s.bestWave || 1) >= 20,
+  },
+  titan_slayer: {
+    id: 'titan_slayer',
+    name: 'Titan Slayer',
+    rarity: 'legendary',
+    unlockLabel: 'Reach Wave 30 in any match',
+    accentHex: '#fb7185',
+    badgeClass: 'title-legendary-badge border-rose-300/85 bg-slate-950/95',
+    iconClass: 'text-rose-300',
+    textClass: 'title-legendary-text',
+    iconKind: 'swords',
+    getProgress: (s) => makeSimpleProgress(s.bestWave || 1, 30, 'Waves'),
+    isUnlocked: (s) => (s.bestWave || 1) >= 30,
+  },
+  undying: {
+    id: 'undying',
+    name: 'The Undying',
+    rarity: 'mythic',
+    unlockLabel: 'Reach Wave 40 in any match',
+    accentHex: '#22d3ee',
+    badgeClass: 'title-mythic-badge border-cyan-300/90 bg-slate-950/95',
+    iconClass: 'text-cyan-300',
+    textClass: 'title-mythic-text',
+    iconKind: 'flame',
+    getProgress: (s) => makeSimpleProgress(s.bestWave || 1, 40, 'Waves'),
+    isUnlocked: (s) => (s.bestWave || 1) >= 40,
+  },
+  eternal_warden: {
+    id: 'eternal_warden',
+    name: 'Eternal Warden',
+    rarity: 'mythic',
+    unlockLabel: 'Reach Wave 50 in any match',
+    accentHex: '#c084fc',
+    badgeClass: 'title-mythic-badge border-purple-300/90 bg-slate-950/95',
+    iconClass: 'text-purple-300',
+    textClass: 'title-mythic-text',
+    iconKind: 'crown',
+    getProgress: (s) => makeSimpleProgress(s.bestWave || 1, 50, 'Waves'),
+    isUnlocked: (s) => (s.bestWave || 1) >= 50,
+  },
+  omega_sentinel: {
+    id: 'omega_sentinel',
+    name: 'Omega Sentinel',
+    rarity: 'mythic',
+    unlockLabel: 'Reach Wave 75 in any match',
+    accentHex: '#38bdf8',
+    badgeClass: 'title-mythic-badge border-sky-300/95 bg-slate-950/95 shadow-[0_0_14px_rgba(56,189,248,0.45)]',
+    iconClass: 'text-sky-300',
+    textClass: 'title-mythic-text',
+    iconKind: 'zap',
+    getProgress: (s) => makeSimpleProgress(s.bestWave || 1, 75, 'Waves'),
+    isUnlocked: (s) => (s.bestWave || 1) >= 75,
+  },
+  centurion: {
+    id: 'centurion',
+    name: 'Wave 100 Immortal',
+    rarity: 'mythic',
+    unlockLabel: 'Reach Wave 100 in any match',
+    accentHex: '#facc15',
+    badgeClass: 'title-mythic-badge border-amber-300/95 bg-slate-950/95 shadow-[0_0_18px_rgba(250,204,21,0.5)]',
+    iconClass: 'text-amber-300',
+    textClass: 'title-mythic-text',
+    iconKind: 'sparkles',
+    getProgress: (s) => makeSimpleProgress(s.bestWave || 1, 100, 'Waves'),
+    isUnlocked: (s) => (s.bestWave || 1) >= 100,
+  },
+  first_blood: {
+    id: 'first_blood',
+    name: 'First Blood',
+    rarity: 'starter',
+    unlockLabel: 'Eliminate 25 zombies total',
+    accentHex: '#34d399',
+    badgeClass: 'border-emerald-400/70 bg-emerald-950/90',
+    iconClass: 'text-emerald-300',
+    textClass: 'text-emerald-200',
+    iconKind: 'swords',
+    getProgress: (s) => makeSimpleProgress(s.totalKills || 0, 25, 'Kills'),
+    isUnlocked: (s) => (s.totalKills || 0) >= 25,
+  },
+  rampage: {
+    id: 'rampage',
+    name: 'Rampage',
+    rarity: 'tactical',
+    unlockLabel: 'Get 100+ kills in a single game',
+    accentHex: '#38bdf8',
+    badgeClass: 'border-sky-400/75 bg-sky-950/90',
+    iconClass: 'text-sky-300',
+    textClass: 'text-sky-200',
+    iconKind: 'flame',
+    getProgress: (s) => makeSimpleProgress(s.bestKills || 0, 100, 'Game Kills'),
+    isUnlocked: (s) => (s.bestKills || 0) >= 100,
+  },
+  unstoppable: {
+    id: 'unstoppable',
+    name: 'Unstoppable',
+    rarity: 'veteran',
+    unlockLabel: 'Get 250+ kills in a single game',
+    accentHex: '#fbbf24',
+    badgeClass: 'border-amber-400/75 bg-amber-950/90 shadow-[0_0_10px_rgba(251,191,36,0.28)]',
+    iconClass: 'text-amber-300',
+    textClass: 'text-amber-200',
+    iconKind: 'zap',
+    getProgress: (s) => makeSimpleProgress(s.bestKills || 0, 250, 'Game Kills'),
+    isUnlocked: (s) => (s.bestKills || 0) >= 250,
+  },
+  butcher: {
+    id: 'butcher',
+    name: 'Horde Butcher',
+    rarity: 'veteran',
+    unlockLabel: 'Eliminate 1,000 zombies total',
+    accentHex: '#fb923c',
+    badgeClass: 'border-orange-400/75 bg-orange-950/90 shadow-[0_0_10px_rgba(251,146,60,0.3)]',
+    iconClass: 'text-orange-300',
+    textClass: 'text-orange-200',
+    iconKind: 'skull',
+    getProgress: (s) => makeSimpleProgress(s.totalKills || 0, 1000, 'Kills'),
+    isUnlocked: (s) => (s.totalKills || 0) >= 1000,
+  },
+  killing_machine: {
+    id: 'killing_machine',
+    name: 'Killing Machine',
+    rarity: 'elite',
+    unlockLabel: 'Get 500+ kills in a single game',
+    accentHex: '#c084fc',
+    badgeClass: 'border-violet-400/80 bg-violet-950/95 shadow-[0_0_12px_rgba(192,132,252,0.38)]',
+    iconClass: 'text-violet-300',
+    textClass: 'text-violet-100',
+    iconKind: 'target',
+    getProgress: (s) => makeSimpleProgress(s.bestKills || 0, 500, 'Game Kills'),
+    isUnlocked: (s) => (s.bestKills || 0) >= 500,
+  },
+  slaughterer: {
+    id: 'slaughterer',
+    name: 'Slaughterhouse',
+    rarity: 'elite',
+    unlockLabel: 'Eliminate 3,000 zombies total',
+    accentHex: '#fb7185',
+    badgeClass: 'border-rose-400/80 bg-rose-950/95 shadow-[0_0_14px_rgba(244,63,94,0.38)]',
+    iconClass: 'text-rose-300',
+    textClass: 'text-rose-100',
+    iconKind: 'flame',
+    getProgress: (s) => makeSimpleProgress(s.totalKills || 0, 3000, 'Kills'),
+    isUnlocked: (s) => (s.totalKills || 0) >= 3000,
+  },
+  one_man_army: {
+    id: 'one_man_army',
+    name: 'One-Man Army',
+    rarity: 'legendary',
+    unlockLabel: 'Get 1,000+ kills in a single game',
+    accentHex: '#f59e0b',
+    badgeClass: 'title-legendary-badge border-amber-300/90 bg-slate-950/95',
+    iconClass: 'text-amber-300',
+    textClass: 'title-legendary-text',
+    iconKind: 'crown',
+    getProgress: (s) => makeSimpleProgress(s.bestKills || 0, 1000, 'Game Kills'),
+    isUnlocked: (s) => (s.bestKills || 0) >= 1000,
+  },
+  executioner: {
+    id: 'executioner',
+    name: 'Executioner',
+    rarity: 'legendary',
+    unlockLabel: 'Eliminate 10,000 zombies total',
+    accentHex: '#fb7185',
+    badgeClass: 'title-legendary-badge border-rose-300/90 bg-slate-950/95',
+    iconClass: 'text-rose-300',
+    textClass: 'title-legendary-text',
+    iconKind: 'skull',
+    getProgress: (s) => makeSimpleProgress(s.totalKills || 0, 10_000, 'Kills'),
+    isUnlocked: (s) => (s.totalKills || 0) >= 10_000,
+  },
+  horde_breaker: {
+    id: 'horde_breaker',
+    name: 'Horde Extinction',
+    rarity: 'mythic',
+    unlockLabel: 'Get 2,500+ kills in a single game',
+    accentHex: '#f43f5e',
+    badgeClass: 'title-mythic-badge border-rose-300/95 bg-slate-950/95 shadow-[0_0_16px_rgba(244,63,94,0.45)]',
+    iconClass: 'text-rose-300',
+    textClass: 'title-mythic-text',
+    iconKind: 'skull',
+    getProgress: (s) => makeSimpleProgress(s.bestKills || 0, 2500, 'Game Kills'),
+    isUnlocked: (s) => (s.bestKills || 0) >= 2500,
+  },
+  annihilator: {
+    id: 'annihilator',
+    name: 'Annihilator',
+    rarity: 'mythic',
+    unlockLabel: 'Eliminate 25,000 zombies total',
+    accentHex: '#e879f9',
+    badgeClass: 'title-mythic-badge border-fuchsia-300/95 bg-slate-950/95 shadow-[0_0_16px_rgba(232,121,249,0.45)]',
+    iconClass: 'text-fuchsia-300',
+    textClass: 'title-mythic-text',
+    iconKind: 'zap',
+    getProgress: (s) => makeSimpleProgress(s.totalKills || 0, 25_000, 'Kills'),
+    isUnlocked: (s) => (s.totalKills || 0) >= 25_000,
+  },
+  apocalypse: {
+    id: 'apocalypse',
+    name: 'Harbinger of Extinction',
+    rarity: 'mythic',
+    unlockLabel: 'Eliminate 50,000 zombies total',
+    accentHex: '#f43f5e',
+    badgeClass: 'title-mythic-badge border-rose-300/95 bg-slate-950/95 shadow-[0_0_18px_rgba(244,63,94,0.55)]',
+    iconClass: 'text-rose-300',
+    textClass: 'title-mythic-text',
+    iconKind: 'sparkles',
+    getProgress: (s) => makeSimpleProgress(s.totalKills || 0, 50_000, 'Kills'),
+    isUnlocked: (s) => (s.totalKills || 0) >= 50_000,
+  },
+};
+
+export const PLAYER_TITLE_ORDER: PlayerTitleId[] = [
+  'rookie',
+  'survivor',
+  'first_blood',
+  'breacher',
+  'frontliner',
+  'sharpshooter',
+  'rampage',
+  'hunter',
+  'vanguard',
+  'siege_master',
+  'unstoppable',
+  'exterminator',
+  'butcher',
+  'high_roller',
+  'wave_breaker',
+  'night_stalker',
+  'deadeye',
+  'killing_machine',
+  'reaper',
+  'slaughterer',
+  'warlord',
+  'juggernaut',
+  'one_man_army',
+  'apex_slayer',
+  'deadzone_legend',
+  'executioner',
+  'titan_slayer',
+  'undying',
+  'eternal_warden',
+  'horde_breaker',
+  'annihilator',
+  'apocalypse',
+  'omega_sentinel',
+  'centurion',
+  'score_1m',
+  'score_5m',
+  'score_10m',
+];
+
+export function sanitizePlayerTitleId(raw: unknown): PlayerTitleId | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim().toLowerCase() as PlayerTitleId;
+  return Object.prototype.hasOwnProperty.call(PLAYER_TITLES, trimmed) ? trimmed : null;
+}
+
+export function sanitizePlayerTitles(rawList: unknown, legacySingle?: unknown): PlayerTitleId[] {
+  const out: PlayerTitleId[] = [];
+  if (Array.isArray(rawList)) {
+    for (const item of rawList) {
+      const clean = sanitizePlayerTitleId(item);
+      if (clean && !out.includes(clean)) {
+        out.push(clean);
+        if (out.length >= MAX_EQUIPPED_TITLES) break;
+      }
+    }
+    return out;
+  }
+  const single = sanitizePlayerTitleId(legacySingle);
+  return single ? [single] : [];
+}
+
+export function getPlayerTitleDef(id?: PlayerTitleId | string | null): PlayerTitleDef | null {
+  const clean = sanitizePlayerTitleId(id);
+  return clean ? PLAYER_TITLES[clean] : null;
+}
+
+export function isPlayerTitleUnlocked(
+  id: PlayerTitleId,
+  stats?: PersistentStats | null,
+  camos?: PlayerCamosData | null
+): boolean {
+  const def = PLAYER_TITLES[id];
+  if (!def) return false;
+  const safeStats: PersistentStats = stats ?? {
+    bestScore: 0,
+    bestWave: 1,
+    bestKills: 0,
+    totalKills: 0,
+    gamesPlayed: 0,
+  };
+  return def.isUnlocked(safeStats, camos);
+}
+
+export function getUnlockedPlayerTitles(
+  stats?: PersistentStats | null,
+  camos?: PlayerCamosData | null
+): PlayerTitleId[] {
+  return PLAYER_TITLE_ORDER.filter((id) => isPlayerTitleUnlocked(id, stats, camos));
+}
+
+
 

@@ -44,13 +44,9 @@ export default defineConfig(({command}) => {
                 getLatestMtimeMs(path.resolve(__dirname, 'index.html')),
                 getLatestMtimeMs(path.resolve(__dirname, 'vite.config.ts'))
               );
-              const existing = [singleFilePath, distIndexPath]
-                .filter((p) => fs.existsSync(p))
-                .map((p) => ({path: p, mtimeMs: fs.statSync(p).mtimeMs}))
-                .sort((a, b) => b.mtimeMs - a.mtimeMs);
 
-              const newestBundleMtime = existing[0]?.mtimeMs ?? 0;
-              if (existing.length === 0 || srcLatest > newestBundleMtime + 250) {
+              const distMtime = fs.existsSync(distIndexPath) ? fs.statSync(distIndexPath).mtimeMs : 0;
+              if (!distMtime || srcLatest > distMtime + 250) {
                 if (!devStandaloneBuildPromise) {
                   devStandaloneBuildPromise = build({
                     root: __dirname,
@@ -65,20 +61,19 @@ export default defineConfig(({command}) => {
                 await devStandaloneBuildPromise;
               }
 
-              const refreshed = [distIndexPath, singleFilePath]
-                .filter((p) => fs.existsSync(p))
-                .map((p) => ({path: p, mtimeMs: fs.statSync(p).mtimeMs}))
-                .sort((a, b) => b.mtimeMs - a.mtimeMs);
+              const chosen = fs.existsSync(distIndexPath)
+                ? distIndexPath
+                : fs.existsSync(singleFilePath)
+                  ? singleFilePath
+                  : null;
 
-              const chosen = refreshed[0]?.path;
               if (chosen) {
-                if (
-                  chosen === distIndexPath &&
-                  fs.existsSync(distIndexPath) &&
-                  (!fs.existsSync(singleFilePath) ||
-                    fs.statSync(distIndexPath).mtimeMs > fs.statSync(singleFilePath).mtimeMs)
-                ) {
-                  fs.copyFileSync(distIndexPath, singleFilePath);
+                if (chosen === distIndexPath) {
+                  const distSize = fs.statSync(distIndexPath).size;
+                  const singleSize = fs.existsSync(singleFilePath) ? fs.statSync(singleFilePath).size : -1;
+                  if (singleSize !== distSize) {
+                    fs.copyFileSync(distIndexPath, singleFilePath);
+                  }
                 }
                 res.statusCode = 200;
                 res.setHeader('Content-Type', 'text/html; charset=utf-8');

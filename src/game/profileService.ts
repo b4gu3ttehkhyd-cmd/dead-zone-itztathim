@@ -36,6 +36,8 @@ import {
   BioPerkId,
   CAMO_ORDER,
   CAMOS,
+  CoopLeaderboardEntry,
+  CoopLeaderboardPlayer,
   createDefaultUnlockedCamos,
   createDefaultWeaponCamos,
   createDefaultWeaponHeadshots,
@@ -48,6 +50,10 @@ import {
   PersistentStats,
   PlayerCamosData,
   PlayerProfileData,
+  PlayerTitleId,
+  sanitizePlayerTitleId,
+  sanitizePlayerTitles,
+  SavedCoopPlayerSnapshot,
   SavedRunSnapshot,
   WEAPON_ORDER,
   WeaponId,
@@ -56,13 +62,104 @@ import {
 } from './config';
 
 // =========================================================================
-// SESSION STATE (STRICTLY IN-MEMORY — NEVER PERSISTED TO WEB STORAGE)
+// SESSION STATE & ASYNC TIMEOUT GUARDS
 // =========================================================================
 
-let serverSessionToken: string | null = null;
-let localVaultSessionKey: string | null = null;
+const SERVER_TOKEN_STORAGE_KEY = 'dz3d_server_session_token';
+const LOCAL_VAULT_SESSION_STORAGE_KEY = 'dz3d_local_vault_session_key';
+
+function loadStoredServerToken(): string | null {
+  try {
+    if (typeof window === 'undefined') return null;
+    return window.localStorage.getItem(SERVER_TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function saveStoredServerToken(token: string | null): void {
+  try {
+    if (typeof window === 'undefined') return;
+    if (token) {
+      window.localStorage.setItem(SERVER_TOKEN_STORAGE_KEY, token);
+    } else {
+      window.localStorage.removeItem(SERVER_TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function loadStoredLocalVaultKey(): string | null {
+  try {
+    if (typeof window === 'undefined') return null;
+    return window.localStorage.getItem(LOCAL_VAULT_SESSION_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function saveStoredLocalVaultKey(key: string | null): void {
+  try {
+    if (typeof window === 'undefined') return;
+    if (key) {
+      window.localStorage.setItem(LOCAL_VAULT_SESSION_STORAGE_KEY, key);
+    } else {
+      window.localStorage.removeItem(LOCAL_VAULT_SESSION_STORAGE_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+let serverSessionToken: string | null = loadStoredServerToken();
+let localVaultSessionKey: string | null = loadStoredLocalVaultKey();
 let firebasePasswordAuthUnavailable = false;
 let passwordAuthInFlight = false;
+
+export function setServerSessionToken(token: string | null): void {
+  serverSessionToken = token;
+  saveStoredServerToken(token);
+}
+
+export function setLocalVaultSessionKey(key: string | null): void {
+  localVaultSessionKey = key;
+  saveStoredLocalVaultKey(key);
+}
+
+export function withTimeout<T>(promise: Promise<T>, ms = 3000, fallback: T | null = null): Promise<T | null> {
+  let timer: number | null = null;
+  const timeoutPromise = new Promise<T | null>((resolve) => {
+    timer = window.setTimeout(() => resolve(fallback), ms);
+  });
+  return Promise.race([
+    promise.then((res) => {
+      if (timer !== null) window.clearTimeout(timer);
+      return res;
+    }),
+    timeoutPromise,
+  ]).catch(() => fallback);
+}
+
+function withRejectTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: number | null = null;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = window.setTimeout(() => reject(new Error(`${label} timed out`)), ms);
+  });
+  return Promise.race([
+    promise.finally(() => {
+      if (timer !== null) window.clearTimeout(timer);
+    }),
+    timeoutPromise,
+  ]);
+}
+
+export type SaveStorageMode = 'cloud' | 'local-vault' | 'local-fallback';
+let lastSaveStorageMode: SaveStorageMode = 'cloud';
+
+export function getLastSaveStorageMode(): SaveStorageMode {
+  return lastSaveStorageMode;
+}
 
 export function isPasswordAuthInFlight(): boolean {
   return passwordAuthInFlight;
@@ -70,6 +167,8 @@ export function isPasswordAuthInFlight(): boolean {
 
 const serverLeaderboardListeners = new Set<(entries: LeaderboardEntry[]) => void>();
 const localLeaderboardListeners = new Set<(entries: LeaderboardEntry[]) => void>();
+const serverCoopLeaderboardListeners = new Set<(entries: CoopLeaderboardEntry[]) => void>();
+const localCoopLeaderboardListeners = new Set<(entries: CoopLeaderboardEntry[]) => void>();
 
 export function isServerSessionActive(): boolean {
   return serverSessionToken !== null;
@@ -231,6 +330,105 @@ export function sanitizeCamos(raw?: Partial<PlayerCamosData> | null): PlayerCamo
   return { unlocked, equipped };
 }
 
+function sanitizeSavedCoopPlayers(rawList: unknown): SavedCoopPlayerSnapshot[] {
+  if (!Array.isArray(rawList)) return [];
+  const out: SavedCoopPlayerSnapshot[] = [];
+  const seenKeys = new Set<string>();
+  for (const item of rawList) {
+    if (!item || typeof item !== 'object') continue;
+    const raw = item as Partial<SavedCoopPlayerSnapshot>;
+    const name = sanitizeDisplayName(String(raw.name || '')) || 'SWAT';
+    const usernameKey = normalizeUsernameKey(String(raw.usernameKey || name)) || 'swat';
+    if (seenKeys.has(usernameKey)) continue;
+    seenKeys.add(usernameKey);
+
+    const ownedWeapons = {} as Record<WeaponId, boolean>;
+    const weaponAmmo = {} as Record<WeaponId, number>;
+    const weaponReserve = {} as Record<WeaponId, number>;
+    const weaponUpgrades = {} as Record<WeaponId, WeaponUpgradeState>;
+    for (const wid of WEAPON_ORDER) {
+      const w = WEAPONS[wid];
+      ownedWeapons[wid] = wid === 'p17' ? true : Boolean(raw.ownedWeapons?.[wid]);
+      weaponAmmo[wid] = clampInt(raw.weaponAmmo?.[wid], 0, 5000, w.magSize);
+      weaponReserve[wid] = clampInt(raw.weaponReserve?.[wid], 0, 20000, w.maxReserve);
+      const u = raw.weaponUpgrades?.[wid];
+      weaponUpgrades[wid] = {
+        damage: clampInt(u?.damage, 0, 20, 0),
+        fireRate: clampInt(u?.fireRate, 0, 20, 0),
+        magSize: clampInt(u?.magSize, 0, 20, 0),
+        reloadTime: clampInt(u?.reloadTime, 0, 20, 0),
+        recoil: clampInt(u?.recoil, 0, 20, 0),
+        range: clampInt(u?.range, 0, 20, 0),
+      };
+    }
+
+    const ownedArmors = {} as Record<ArmorId, boolean>;
+    for (const aid of ARMOR_ORDER) {
+      ownedArmors[aid] = aid === 'tier0' ? true : Boolean(raw.ownedArmors?.[aid]);
+    }
+    const armorId: ArmorId = raw.armorId && ownedArmors[raw.armorId] ? raw.armorId : 'tier0';
+    const currentWeapon: WeaponId =
+      raw.currentWeapon && raw.currentWeapon in WEAPONS && ownedWeapons[raw.currentWeapon] ? raw.currentWeapon : 'p17';
+    const bioPerks: Record<BioPerkId, number> = {
+      agility: clampInt(raw.bioPerks?.agility, 0, BIO_PERKS.agility.maxLv, 0),
+      stamina: clampInt(raw.bioPerks?.stamina, 0, BIO_PERKS.stamina.maxLv, 0),
+      regen: clampInt(raw.bioPerks?.regen, 0, BIO_PERKS.regen.maxLv, 0),
+      scavenger: clampInt(raw.bioPerks?.scavenger, 0, BIO_PERKS.scavenger.maxLv, 0),
+    };
+    const ownedAmmoMods: Record<AmmoModId, boolean> = {
+      none: true,
+      cryo: Boolean(raw.ownedAmmoMods?.cryo),
+      fire: Boolean(raw.ownedAmmoMods?.fire),
+      lightning: Boolean(raw.ownedAmmoMods?.lightning),
+    };
+    const ammoMod: AmmoModId =
+      raw.ammoMod && raw.ammoMod in AMMO_MODS && ownedAmmoMods[raw.ammoMod] ? raw.ammoMod : 'none';
+    const ownedAbilities: Partial<Record<AbilityId, boolean>> = {};
+    const abilityUpgrades: Record<AbilityId, number> = { freeze: 0, heal: 0, speed: 0, overdrive: 0 };
+    for (const abId of Object.keys(ABILITIES) as AbilityId[]) {
+      if (raw.ownedAbilities?.[abId]) ownedAbilities[abId] = true;
+      abilityUpgrades[abId] = clampInt(raw.abilityUpgrades?.[abId], 0, 10, 0);
+    }
+    const equippedAbility: AbilityId | null =
+      raw.equippedAbility && raw.equippedAbility in ABILITIES && ownedAbilities[raw.equippedAbility]
+        ? raw.equippedAbility
+        : null;
+    const maxHp = clampNum(raw.maxHp, 100, 10000, 100);
+    const hp = clampNum(raw.hp, 1, maxHp, maxHp);
+
+    out.push({
+      name,
+      usernameKey,
+      credits: clampInt(raw.credits, 0, 100000000, 200),
+      score: clampInt(raw.score, 0, 1000000000, 0),
+      kills: clampInt(raw.kills, 0, 10000000, 0),
+      headshots: clampInt(raw.headshots, 0, 10000000, 0),
+      hp,
+      maxHp,
+      armorId,
+      ownedArmors,
+      currentWeapon,
+      ownedWeapons,
+      weaponAmmo,
+      weaponReserve,
+      weaponUpgrades,
+      bioPerks,
+      ammoMod,
+      ownedAmmoMods,
+      equippedAbility,
+      ownedAbilities,
+      abilityUpgrades,
+      grenades: clampInt(raw.grenades, 0, 30, 2),
+      maxGrenades: clampInt(raw.maxGrenades, 1, 30, 6),
+      minesOwned: clampInt(raw.minesOwned, 0, 30, 0),
+      turretsOwned: clampInt(raw.turretsOwned, 0, 20, 0),
+      empCharge: clampInt(raw.empCharge, 0, 100, 0),
+    });
+    if (out.length >= 4) break;
+  }
+  return out;
+}
+
 export function sanitizeSavedRun(raw: SavedRunSnapshot | null | undefined): SavedRunSnapshot | null {
   if (!raw || typeof raw !== 'object') return null;
   const ownedWeapons = {} as Record<WeaponId, boolean>;
@@ -329,11 +527,14 @@ export function sanitizeSavedRun(raw: SavedRunSnapshot | null | undefined): Save
       : '';
   const coopRoomCode = rawCode.length >= 4 ? rawCode : null;
 
+  const coopPlayers = mode === 'coop' ? sanitizeSavedCoopPlayers(raw.coopPlayers) : [];
+
   return {
     id,
     mode,
-    coopPlayerCount,
+    coopPlayerCount: mode === 'coop' ? Math.max(coopPlayerCount, coopPlayers.length + 1 > 1 ? coopPlayers.length + 1 : 1) : 1,
     coopRoomCode,
+    ...(coopPlayers.length > 0 ? { coopPlayers } : {}),
     wave,
     mapStage,
     credits: clampInt(raw.credits, 0, 100000000, 200),
@@ -473,6 +674,8 @@ interface StoredLocalProfile {
   hashAlg: 'pbkdf2-sha256' | 'sha256-fallback';
   stats: PersistentStats;
   camos: PlayerCamosData;
+  equippedTitle?: PlayerTitleId | null;
+  equippedTitles?: PlayerTitleId[];
   savedRun: SavedRunSnapshot | null;
   savedRuns: SavedRunSnapshot[];
   createdAtMs: number;
@@ -592,6 +795,7 @@ function readLocalVault(): Record<string, StoredLocalProfile> {
       if (usernameKey.length < 3) continue;
       if (typeof rec.passwordSalt !== 'string' || typeof rec.passwordHash !== 'string') continue;
       const savedRuns = sanitizeSavedRunsList(rec.savedRuns, rec.savedRun);
+      const equippedTitles = sanitizePlayerTitles(rec.equippedTitles, rec.equippedTitle);
       clean[usernameKey] = {
         uid: typeof rec.uid === 'string' && rec.uid.length > 0 ? rec.uid : `local_${usernameKey}`,
         displayName: sanitizeDisplayName(String(rec.displayName || usernameKey)) || usernameKey,
@@ -601,6 +805,8 @@ function readLocalVault(): Record<string, StoredLocalProfile> {
         hashAlg: rec.hashAlg === 'sha256-fallback' ? 'sha256-fallback' : 'pbkdf2-sha256',
         stats: sanitizeStats(rec.stats),
         camos: sanitizeCamos(rec.camos),
+        equippedTitle: equippedTitles[0] ?? null,
+        equippedTitles,
         savedRun: savedRuns[0] ?? null,
         savedRuns,
         createdAtMs: typeof rec.createdAtMs === 'number' ? rec.createdAtMs : Date.now(),
@@ -625,12 +831,15 @@ function writeLocalVault(vault: Record<string, StoredLocalProfile>): void {
 
 function toPublicLocalProfile(rec: StoredLocalProfile): PlayerProfileData {
   const savedRuns = sanitizeSavedRunsList(rec.savedRuns, rec.savedRun);
+  const equippedTitles = sanitizePlayerTitles(rec.equippedTitles, rec.equippedTitle);
   return {
     uid: rec.uid,
     displayName: rec.displayName,
     usernameKey: rec.usernameKey,
     stats: sanitizeStats(rec.stats),
     camos: sanitizeCamos(rec.camos),
+    equippedTitle: equippedTitles[0] ?? null,
+    equippedTitles,
     savedRun: savedRuns[0] ?? null,
     savedRuns,
   };
@@ -640,17 +849,22 @@ function buildLocalLeaderboardEntries(): LeaderboardEntry[] {
   const vault = readLocalVault();
   return Object.values(vault)
     .filter((rec) => rec.stats.bestScore > 0)
-    .map((rec) => ({
-      uid: rec.uid,
-      displayName: rec.displayName,
-      usernameKey: rec.usernameKey,
-      bestScore: rec.stats.bestScore,
-      bestWave: rec.stats.bestWave,
-      bestKills: rec.stats.bestKills,
-      totalKills: rec.stats.totalKills,
-      gamesPlayed: rec.stats.gamesPlayed,
-      updatedAtMs: rec.updatedAtMs,
-    }))
+    .map((rec) => {
+      const equippedTitles = sanitizePlayerTitles(rec.equippedTitles, rec.equippedTitle);
+      return {
+        uid: rec.uid,
+        displayName: rec.displayName,
+        usernameKey: rec.usernameKey,
+        equippedTitle: equippedTitles[0] ?? null,
+        equippedTitles,
+        bestScore: rec.stats.bestScore,
+        bestWave: rec.stats.bestWave,
+        bestKills: rec.stats.bestKills,
+        totalKills: rec.stats.totalKills,
+        gamesPlayed: rec.stats.gamesPlayed,
+        updatedAtMs: rec.updatedAtMs,
+      };
+    })
     .sort((a, b) => b.bestScore - a.bestScore || b.bestWave - a.bestWave || b.bestKills - a.bestKills)
     .slice(0, 50);
 }
@@ -691,8 +905,8 @@ async function registerInLocalVault(
   };
   vault[usernameKey] = rec;
   writeLocalVault(vault);
-  serverSessionToken = null;
-  localVaultSessionKey = usernameKey;
+  setServerSessionToken(null);
+  setLocalVaultSessionKey(usernameKey);
   broadcastLocalLeaderboard();
   return toPublicLocalProfile(rec);
 }
@@ -707,8 +921,8 @@ async function loginInLocalVault(usernameKey: string, password: string): Promise
   if (!timingSafeEqualHex(hash, rec.passwordHash)) {
     throw new Error('Incorrect password for that Operator Name.');
   }
-  serverSessionToken = null;
-  localVaultSessionKey = usernameKey;
+  setServerSessionToken(null);
+  setLocalVaultSessionKey(usernameKey);
   return toPublicLocalProfile(rec);
 }
 
@@ -725,21 +939,26 @@ async function serverApiFetch<T>(url: string, init: RequestInit = {}): Promise<T
     headers.set('Authorization', `Bearer ${serverSessionToken}`);
   } else if (!headers.has('Authorization') && auth.currentUser) {
     try {
-      const fbToken = await auth.currentUser.getIdToken();
-      headers.set('Authorization', `Bearer ${fbToken}`);
+      const fbToken = await withTimeout(auth.currentUser.getIdToken(), 2000, null);
+      if (fbToken) headers.set('Authorization', `Bearer ${fbToken}`);
     } catch {
       // ignore
     }
   }
 
   let resp: Response;
+  const controller = new AbortController();
+  const abortTimer = window.setTimeout(() => controller.abort(), 4000);
   try {
     resp = await fetch(url, {
       ...init,
       headers,
+      signal: controller.signal,
       credentials: 'same-origin',
     });
+    window.clearTimeout(abortTimer);
   } catch {
+    window.clearTimeout(abortTimer);
     const netErr = new Error('Server unreachable') as Error & { code?: string };
     netErr.code = 'network-unreachable';
     throw netErr;
@@ -816,8 +1035,8 @@ export async function signUpWithUsernamePassword(rawName: string, password: stri
     passwordAuthInFlight = true;
     try {
       const cred = await createUserWithEmailAndPassword(auth, syntheticEmail, password);
-      serverSessionToken = null;
-      localVaultSessionKey = null;
+      setServerSessionToken(null);
+      setLocalVaultSessionKey(null);
       return await claimUsernameAndCreateFirestoreProfile(cred.user, check.displayName, check.usernameKey);
     } catch (err) {
       const code = getFirebaseCode(err);
@@ -842,8 +1061,8 @@ export async function signUpWithUsernamePassword(rawName: string, password: stri
         method: 'POST',
         body: JSON.stringify({ displayName: check.displayName, password }),
       });
-      localVaultSessionKey = null;
-      serverSessionToken = res.token;
+      setLocalVaultSessionKey(null);
+      setServerSessionToken(res.token);
       return res.profile;
     } catch (err) {
       const code = getFirebaseCode(err);
@@ -874,8 +1093,8 @@ export async function signInWithUsernamePassword(rawName: string, password: stri
     passwordAuthInFlight = true;
     try {
       const cred = await signInWithEmailAndPassword(auth, syntheticEmail, password);
-      serverSessionToken = null;
-      localVaultSessionKey = null;
+      setServerSessionToken(null);
+      setLocalVaultSessionKey(null);
       const existingProfile = await loadUserProfile(cred.user.uid);
       if (existingProfile) {
         return existingProfile;
@@ -911,8 +1130,8 @@ export async function signInWithUsernamePassword(rawName: string, password: stri
         method: 'POST',
         body: JSON.stringify({ displayName: check.displayName, password }),
       });
-      localVaultSessionKey = null;
-      serverSessionToken = res.token;
+      setLocalVaultSessionKey(null);
+      setServerSessionToken(res.token);
       return res.profile;
     } catch (err) {
       const status = typeof err === 'object' && err !== null && 'status' in err ? (err as { status?: number }).status : 0;
@@ -1015,8 +1234,8 @@ async function claimUsernameAndCreateFirestoreProfile(
 }
 
 export async function signInWithGoogle(): Promise<User> {
-  serverSessionToken = null;
-  localVaultSessionKey = null;
+  setServerSessionToken(null);
+  setLocalVaultSessionKey(null);
   const cred = await signInWithPopup(auth, googleProvider);
   return cred.user;
 }
@@ -1037,6 +1256,8 @@ export async function completeGoogleProfileSetup(user: User, rawName: string): P
 interface CloudMirrorRecord {
   stats: PersistentStats;
   camos: PlayerCamosData;
+  equippedTitle?: PlayerTitleId | null;
+  equippedTitles?: PlayerTitleId[];
   savedRuns: SavedRunSnapshot[];
   deletedSaveIds: string[];
   ackedResetAtMs?: number;
@@ -1056,9 +1277,12 @@ function readCloudMirror(uid: string): CloudMirrorRecord | null {
     const deletedSaveIds = Array.isArray(parsed.deletedSaveIds)
       ? parsed.deletedSaveIds.filter((x): x is string => typeof x === 'string' && x.length > 0).slice(-50)
       : [];
+    const equippedTitles = sanitizePlayerTitles(parsed.equippedTitles, parsed.equippedTitle);
     return {
       stats: sanitizeStats(parsed.stats),
       camos: sanitizeCamos(parsed.camos),
+      equippedTitle: equippedTitles[0] ?? null,
+      equippedTitles,
       savedRuns,
       deletedSaveIds,
       ackedResetAtMs: typeof parsed.ackedResetAtMs === 'number' ? parsed.ackedResetAtMs : 0,
@@ -1072,11 +1296,14 @@ function readCloudMirror(uid: string): CloudMirrorRecord | null {
 function writeCloudMirror(uid: string, rec: CloudMirrorRecord): boolean {
   if (typeof window === 'undefined' || !uid) return false;
   try {
+    const equippedTitles = sanitizePlayerTitles(rec.equippedTitles, rec.equippedTitle);
     window.localStorage.setItem(
       `${CLOUD_MIRROR_PREFIX}${uid}`,
       JSON.stringify({
         stats: sanitizeStats(rec.stats),
         camos: sanitizeCamos(rec.camos),
+        equippedTitle: equippedTitles[0] ?? null,
+        equippedTitles,
         savedRuns: sanitizeSavedRunsList(rec.savedRuns, null),
         deletedSaveIds: rec.deletedSaveIds.slice(-50),
         ackedResetAtMs: typeof rec.ackedResetAtMs === 'number' ? rec.ackedResetAtMs : 0,
@@ -1105,6 +1332,8 @@ interface FirebaseServerSyncResponse {
   ok?: boolean;
   stats?: PersistentStats;
   camos?: PlayerCamosData;
+  equippedTitle?: PlayerTitleId | null;
+  equippedTitles?: PlayerTitleId[];
   savedRun?: SavedRunSnapshot | null;
   savedRuns?: SavedRunSnapshot[];
   deletedSaveIds?: string[];
@@ -1113,8 +1342,11 @@ interface FirebaseServerSyncResponse {
 
 async function firebaseServerSyncFetch<T>(url: string, init: RequestInit = {}): Promise<T | null> {
   if (!canUseLocalExpressBackend() || !auth.currentUser) return null;
+  const controller = new AbortController();
+  const abortTimer = window.setTimeout(() => controller.abort(), 4000);
   try {
-    const idToken = await auth.currentUser.getIdToken();
+    const idToken = await withTimeout(auth.currentUser.getIdToken(), 2000, null);
+    if (!idToken) return null;
     const headers = new Headers(init.headers);
     headers.set('Authorization', `Bearer ${idToken}`);
     if (!headers.has('Content-Type') && init.body) {
@@ -1123,12 +1355,15 @@ async function firebaseServerSyncFetch<T>(url: string, init: RequestInit = {}): 
     const resp = await fetch(url, {
       ...init,
       headers,
+      signal: controller.signal,
       credentials: 'same-origin',
     });
     if (!resp.ok) return null;
     return (await resp.json()) as T;
   } catch {
     return null;
+  } finally {
+    window.clearTimeout(abortTimer);
   }
 }
 
@@ -1145,6 +1380,7 @@ export async function loadUserProfile(uid: string): Promise<PlayerProfileData | 
 
   let stats = sanitizeStats(data.stats as Partial<PersistentStats>);
   let camos = sanitizeCamos(data.camos as Partial<PlayerCamosData>);
+  let equippedTitles = sanitizePlayerTitles(data.equippedTitles, data.equippedTitle);
   const parentRuns = sanitizeSavedRunsList(
     data.savedRuns,
     data.savedRun as SavedRunSnapshot | null | undefined
@@ -1166,6 +1402,12 @@ export async function loadUserProfile(uid: string): Promise<PlayerProfileData | 
     const pd = progressRes.value.data();
     stats = mergeStats(stats, sanitizeStats(pd.stats as Partial<PersistentStats>));
     camos = mergeCamosData(camos, sanitizeCamos(pd.camos as Partial<PlayerCamosData>));
+    if (
+      Object.prototype.hasOwnProperty.call(pd, 'equippedTitles') ||
+      Object.prototype.hasOwnProperty.call(pd, 'equippedTitle')
+    ) {
+      equippedTitles = sanitizePlayerTitles(pd.equippedTitles, pd.equippedTitle);
+    }
   }
 
   if (savesRes.status === 'fulfilled') {
@@ -1180,6 +1422,9 @@ export async function loadUserProfile(uid: string): Promise<PlayerProfileData | 
     const srv = serverRes.value;
     if (srv.stats) stats = mergeStats(stats, sanitizeStats(srv.stats));
     if (srv.camos) camos = mergeCamosData(camos, sanitizeCamos(srv.camos));
+    if (equippedTitles.length === 0 && (srv.equippedTitles?.length || srv.equippedTitle)) {
+      equippedTitles = sanitizePlayerTitles(srv.equippedTitles, srv.equippedTitle);
+    }
     if (Array.isArray(srv.deletedSaveIds)) {
       for (const id of srv.deletedSaveIds) deletedIds.add(id);
     }
@@ -1189,8 +1434,12 @@ export async function loadUserProfile(uid: string): Promise<PlayerProfileData | 
   if (mirror) {
     stats = mergeStats(stats, mirror.stats);
     camos = mergeCamosData(camos, mirror.camos);
+    if (equippedTitles.length === 0 && (mirror.equippedTitles?.length || mirror.equippedTitle)) {
+      equippedTitles = sanitizePlayerTitles(mirror.equippedTitles, mirror.equippedTitle);
+    }
     collectedRuns.push(...mirror.savedRuns);
   }
+  const equippedTitle: PlayerTitleId | null = equippedTitles[0] ?? null;
 
   let ackedResetAtMs = mirror?.ackedResetAtMs ?? 0;
   let pendingLeaderboardReset = false;
@@ -1217,6 +1466,8 @@ export async function loadUserProfile(uid: string): Promise<PlayerProfileData | 
   writeCloudMirror(uid, {
     stats,
     camos,
+    equippedTitle,
+    equippedTitles,
     savedRuns: mergedRuns,
     deletedSaveIds: Array.from(deletedIds),
     ackedResetAtMs,
@@ -1234,6 +1485,8 @@ export async function loadUserProfile(uid: string): Promise<PlayerProfileData | 
           usernameKey: normalizeUsernameKey(String(data.usernameKey || 'operator')) || 'operator',
           stats,
           camos,
+          equippedTitle,
+          equippedTitles,
           resetBestStats: true,
         }),
       }),
@@ -1268,6 +1521,8 @@ export async function loadUserProfile(uid: string): Promise<PlayerProfileData | 
     usernameKey: cleanUsernameKey,
     stats,
     camos,
+    equippedTitle,
+    equippedTitles,
     savedRun: latestRun,
     savedRuns: mergedRuns,
   };
@@ -1285,13 +1540,16 @@ export function upsertLeaderboardEntry(
   if (bestScore <= 0) {
     return entries
       .filter((entry) => entry.uid !== profile.uid && entry.bestScore > 0)
-      .sort((a, b) => b.bestScore - a.bestScore || b.bestWave - a.bestWave || b.totalKills - a.totalKills)
+      .sort((a, b) => b.bestScore - a.bestScore || b.bestWave - a.bestWave || b.bestKills - a.bestKills)
       .slice(0, 50);
   }
+  const equippedTitles = sanitizePlayerTitles(profile.equippedTitles, profile.equippedTitle);
   const nextEntry: LeaderboardEntry = {
     uid: profile.uid,
     displayName: profile.displayName,
     usernameKey: profile.usernameKey,
+    equippedTitle: equippedTitles[0] ?? null,
+    equippedTitles,
     bestScore,
     bestWave: clampInt(profile.stats.bestWave, 1, 10000, 1),
     bestKills: clampInt(profile.stats.bestKills, 0, 10000000, 0),
@@ -1309,6 +1567,8 @@ export function upsertLeaderboardEntry(
         ...entry,
         displayName: nextEntry.displayName,
         usernameKey: nextEntry.usernameKey,
+        equippedTitle: nextEntry.equippedTitle,
+        equippedTitles: nextEntry.equippedTitles,
         bestScore: Math.max(entry.bestScore, nextEntry.bestScore),
         bestWave: Math.max(entry.bestWave, nextEntry.bestWave),
         bestKills: Math.max(entry.bestKills, nextEntry.bestKills),
@@ -1321,7 +1581,7 @@ export function upsertLeaderboardEntry(
     merged.push(nextEntry);
   }
   return merged
-    .sort((a, b) => b.bestScore - a.bestScore || b.bestWave - a.bestWave || b.totalKills - a.totalKills)
+    .sort((a, b) => b.bestScore - a.bestScore || b.bestWave - a.bestWave || b.bestKills - a.bestKills)
     .slice(0, 50);
 }
 
@@ -1330,7 +1590,7 @@ export async function syncProfileAndLeaderboard(
   nextStats: PersistentStats,
   nextCamos: PlayerCamosData,
   savedRunUpsert?: SavedRunSnapshot | null,
-  options?: { resetBestStats?: boolean }
+  options?: { resetBestStats?: boolean; equippedTitle?: PlayerTitleId | null; equippedTitles?: PlayerTitleId[] }
 ): Promise<PlayerProfileData> {
   const resetBestStats = Boolean(options?.resetBestStats);
   const baseProfileStats = resetBestStats
@@ -1343,6 +1603,16 @@ export async function syncProfileAndLeaderboard(
     stats.bestKills = 0;
   }
   const camos = sanitizeCamos(nextCamos);
+  const hasExplicitTitles =
+    options !== undefined && Object.prototype.hasOwnProperty.call(options, 'equippedTitles');
+  const hasExplicitTitle =
+    options !== undefined && Object.prototype.hasOwnProperty.call(options, 'equippedTitle');
+  const equippedTitles: PlayerTitleId[] = hasExplicitTitles
+    ? sanitizePlayerTitles(options?.equippedTitles)
+    : hasExplicitTitle
+      ? sanitizePlayerTitles(undefined, options?.equippedTitle)
+      : sanitizePlayerTitles(profile.equippedTitles, profile.equippedTitle);
+  const equippedTitle: PlayerTitleId | null = equippedTitles[0] ?? null;
   const baseRuns = sanitizeSavedRunsList(profile.savedRuns, profile.savedRun);
   const hasSavedRunUpsert = Boolean(savedRunUpsert);
   const savedRuns = savedRunUpsert ? upsertSavedRunInList(baseRuns, savedRunUpsert) : baseRuns;
@@ -1358,6 +1628,8 @@ export async function syncProfileAndLeaderboard(
           ...existingRec,
           stats,
           camos,
+          equippedTitle,
+          equippedTitles,
           savedRuns: hasSavedRunUpsert ? savedRuns : existingRec.savedRuns,
           savedRun: hasSavedRunUpsert ? savedRun : existingRec.savedRun,
           updatedAtMs: now,
@@ -1371,6 +1643,8 @@ export async function syncProfileAndLeaderboard(
           hashAlg: 'sha256-fallback',
           stats,
           camos,
+          equippedTitle,
+          equippedTitles,
           savedRun: hasSavedRunUpsert ? savedRun : profile.savedRun,
           savedRuns: hasSavedRunUpsert ? savedRuns : baseRuns,
           createdAtMs: now,
@@ -1379,12 +1653,13 @@ export async function syncProfileAndLeaderboard(
     vault[localVaultSessionKey] = rec;
     writeLocalVault(vault);
     broadcastLocalLeaderboard();
+    lastSaveStorageMode = 'local-vault';
     return toPublicLocalProfile(rec);
   }
 
   // Express server sync
   if (serverSessionToken) {
-    const body: Record<string, unknown> = { stats, camos, resetBestStats };
+    const body: Record<string, unknown> = { stats, camos, equippedTitle, equippedTitles, resetBestStats };
     if (hasSavedRunUpsert) {
       body.savedRun = savedRun;
       body.savedRuns = savedRuns;
@@ -1393,10 +1668,17 @@ export async function syncProfileAndLeaderboard(
       method: 'PUT',
       body: JSON.stringify(body),
     });
-    await fetchAndBroadcastServerLeaderboard();
+    void fetchAndBroadcastServerLeaderboard();
     const normalizedRuns = sanitizeSavedRunsList(res.profile.savedRuns, res.profile.savedRun);
+    const resolvedTitles = sanitizePlayerTitles(
+      res.profile.equippedTitles ?? equippedTitles,
+      res.profile.equippedTitle ?? equippedTitle
+    );
+    lastSaveStorageMode = 'cloud';
     return {
       ...res.profile,
+      equippedTitle: resolvedTitles[0] ?? null,
+      equippedTitles: resolvedTitles,
       savedRuns: normalizedRuns,
       savedRun: normalizedRuns[0] ?? null,
     };
@@ -1418,13 +1700,13 @@ export async function syncProfileAndLeaderboard(
     deletedIds.delete(cleanUpsert.id);
   }
 
-  // Check if an admin reset this user's leaderboard score since last ack
+  // Check if an admin reset this user's leaderboard score since last ack (bounded timeout so it never hangs)
   let ackedResetAtMs = existingMirror?.ackedResetAtMs ?? 0;
   let forceClearFromAdminReset = resetBestStats;
   let existingLeaderboardSnapData: Record<string, unknown> | null = null;
   try {
-    const preLbSnap = await getDoc(leaderboardRef);
-    if (preLbSnap.exists()) {
+    const preLbSnap = await withTimeout(getDoc(leaderboardRef), 2000, null);
+    if (preLbSnap && preLbSnap.exists()) {
       const lbData = preLbSnap.data() as Record<string, unknown>;
       existingLeaderboardSnapData = lbData;
       const lbResetAtMs = lbData.resetAt instanceof Timestamp ? lbData.resetAt.toMillis() : 0;
@@ -1460,200 +1742,256 @@ export async function syncProfileAndLeaderboard(
     .slice(0, MAX_SAVED_RUNS);
   let finalSavedRun = finalSavedRuns[0] ?? null;
 
-  // 1. Primary Firestore subcollections (/profiles/{uid}/saves/{saveId} and /profiles/{uid}/progress/current)
-  let subcollectionSavedOk = false;
-  let subcollectionErr: unknown = null;
-  try {
-    const progressRef = doc(db, 'profiles', profile.uid, 'progress', 'current');
-    await setDoc(progressRef, {
-      uid: profile.uid,
-      stats: finalStats,
-      camos: finalCamos,
-      updatedAt: serverTimestamp(),
-    });
-    if (cleanUpsert) {
-      const saveSlotRef = doc(db, 'profiles', profile.uid, 'saves', cleanUpsert.id);
-      await setDoc(saveSlotRef, {
-        uid: profile.uid,
-        saveId: cleanUpsert.id,
-        wave: cleanUpsert.wave,
-        mapStage: cleanUpsert.mapStage,
-        mode: cleanUpsert.mode,
-        score: cleanUpsert.score,
-        savedAt: cleanUpsert.savedAt,
-        snapshot: cleanUpsert,
-        updatedAt: serverTimestamp(),
-      });
-    }
-    subcollectionSavedOk = true;
-  } catch (err) {
-    subcollectionErr = err;
-    console.warn('Firestore subcollection sync fell back:', err);
-  }
-
-  // 2. Parent profile doc sync (best-effort; never blocks save if subcollections or server backup succeed)
-  let parentSavedOk = false;
-  let profileErr: unknown = null;
-  try {
-    const profSnap = await getDoc(profileRef);
-    if (profSnap.exists()) {
-      const cloudData = profSnap.data();
-      const cloudStatsBase = forceClearFromAdminReset
-        ? { ...sanitizeStats(cloudData.stats as Partial<PersistentStats>), bestScore: 0, bestWave: 1, bestKills: 0 }
-        : sanitizeStats(cloudData.stats as Partial<PersistentStats>);
-      finalStats = mergeStats(cloudStatsBase, finalStats);
-      if (forceClearFromAdminReset) {
-        finalStats = { ...finalStats, bestScore: 0, bestWave: 1, bestKills: 0 };
-      }
-      const cloudCamos = sanitizeCamos(cloudData.camos as Partial<PlayerCamosData>);
-      finalCamos = mergeCamosData(cloudCamos, finalCamos);
-
-      const cloudRuns = sanitizeSavedRunsList(
-        cloudData.savedRuns,
-        cloudData.savedRun as SavedRunSnapshot | null | undefined
-      );
-      const combinedRuns = sanitizeSavedRunsList(
-        cleanUpsert ? [cleanUpsert, ...finalSavedRuns, ...cloudRuns] : [...finalSavedRuns, ...cloudRuns]
-      )
-        .filter((r) => !deletedIds.has(r.id))
-        .slice(0, MAX_SAVED_RUNS);
-      finalSavedRuns = combinedRuns;
-      finalSavedRun = finalSavedRuns[0] ?? null;
-
-      const hasValidCreatedAt = cloudData.createdAt instanceof Timestamp;
-      const fullRepairedDoc = {
-        uid: profile.uid,
-        displayName: cleanDisplayName,
-        usernameKey: cleanUsernameKey,
-        stats: finalStats,
-        camos: finalCamos,
-        savedRun: finalSavedRun,
-        savedRuns: finalSavedRuns,
-        createdAt: hasValidCreatedAt ? cloudData.createdAt : serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      };
-
-      const profilePatch: Record<string, unknown> = {
-        stats: finalStats,
-        camos: finalCamos,
-        updatedAt: serverTimestamp(),
-      };
-      if (hasSavedRunUpsert || 'savedRun' in cloudData || 'savedRuns' in cloudData) {
-        profilePatch.savedRun = finalSavedRun;
-        profilePatch.savedRuns = finalSavedRuns;
-      }
-      try {
-        await updateDoc(profileRef, profilePatch);
-        parentSavedOk = true;
-      } catch {
-        await setDoc(profileRef, fullRepairedDoc);
-        parentSavedOk = true;
-      }
-    } else {
-      await setDoc(profileRef, {
-        uid: profile.uid,
-        displayName: cleanDisplayName,
-        usernameKey: cleanUsernameKey,
-        stats: finalStats,
-        camos: finalCamos,
-        savedRun: finalSavedRun,
-        savedRuns: finalSavedRuns,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      parentSavedOk = true;
-    }
-  } catch (err) {
-    profileErr = err;
-    console.warn('Firestore parent profile sync skipped:', err);
-  }
-
-  // 3. Verified Firebase-authenticated server cloud backup (/api/firebase-sync/profile)
-  let serverSavedOk = false;
-  const serverRes = await firebaseServerSyncFetch<FirebaseServerSyncResponse>('/api/firebase-sync/profile', {
-    method: 'PUT',
-    body: JSON.stringify({
-      displayName: cleanDisplayName,
-      usernameKey: cleanUsernameKey,
-      stats: finalStats,
-      camos: finalCamos,
-      savedRuns: finalSavedRuns,
-      savedRunUpsert: cleanUpsert,
-      deletedSaveIds: Array.from(deletedIds),
-      resetBestStats: forceClearFromAdminReset,
-    }),
-  });
-  if (serverRes && serverRes.ok) {
-    serverSavedOk = true;
-    if (serverRes.stats) {
-      const srvStats = forceClearFromAdminReset
-        ? { ...sanitizeStats(serverRes.stats), bestScore: 0, bestWave: 1, bestKills: 0 }
-        : sanitizeStats(serverRes.stats);
-      finalStats = mergeStats(finalStats, srvStats);
-      if (forceClearFromAdminReset) {
-        finalStats = { ...finalStats, bestScore: 0, bestWave: 1, bestKills: 0 };
-      }
-    }
-    if (serverRes.camos) finalCamos = mergeCamosData(finalCamos, sanitizeCamos(serverRes.camos));
-    if (Array.isArray(serverRes.savedRuns)) {
-      finalSavedRuns = sanitizeSavedRunsList(serverRes.savedRuns, serverRes.savedRun);
-      finalSavedRun = finalSavedRuns[0] ?? null;
-    }
-  }
-
-  // 4. Per-UID local gameplay mirror (instant resilience on standalone popout / offline)
-  const mirrorSavedOk = writeCloudMirror(profile.uid, {
+  // 0. Write local gameplay mirror IMMEDIATELY so progress is safely persisted even if cloud is slow/offline
+  let mirrorSavedOk = writeCloudMirror(profile.uid, {
     stats: finalStats,
     camos: finalCamos,
+    equippedTitle,
+    equippedTitles,
     savedRuns: finalSavedRuns,
     deletedSaveIds: Array.from(deletedIds),
     ackedResetAtMs,
     updatedAtMs: Date.now(),
   });
 
-  // 5. Public leaderboard sync (best-effort so a leaderboard hiccup never blocks saving your game)
-  try {
-    const lbSnap = existingLeaderboardSnapData ? null : await getDoc(leaderboardRef);
-    const lbExists = existingLeaderboardSnapData !== null || Boolean(lbSnap?.exists());
-    const lbData = existingLeaderboardSnapData ?? (lbSnap?.exists() ? lbSnap.data() : null);
-    const fullLeaderboardDoc: Record<string, unknown> = {
-      uid: profile.uid,
-      displayName: cleanDisplayName,
-      usernameKey: cleanUsernameKey,
-      bestScore: finalStats.bestScore,
-      bestWave: finalStats.bestWave,
-      bestKills: finalStats.bestKills,
-      totalKills: finalStats.totalKills,
-      gamesPlayed: finalStats.gamesPlayed,
-      updatedAt: serverTimestamp(),
-    };
-    if (lbExists) {
-      if (lbData?.resetAt instanceof Timestamp) {
-        fullLeaderboardDoc.resetAt = lbData.resetAt;
-      }
-      try {
-        await updateDoc(leaderboardRef, {
-          bestScore: finalStats.bestScore,
-          bestWave: finalStats.bestWave,
-          bestKills: finalStats.bestKills,
-          totalKills: finalStats.totalKills,
-          gamesPlayed: finalStats.gamesPlayed,
+  // 1-3. Run Firestore subcollections, parent profile doc, and server backup concurrently with strict timeouts
+  const CLOUD_WRITE_TIMEOUT_MS = 4500;
+  let subcollectionSavedOk = false;
+  let subcollectionErr: unknown = null;
+  let parentSavedOk = false;
+  let profileErr: unknown = null;
+  let serverSavedOk = false;
+
+  const subcollectionTask = (async () => {
+    try {
+      const progressRef = doc(db, 'profiles', profile.uid, 'progress', 'current');
+      const writes: Promise<unknown>[] = [
+        setDoc(progressRef, {
+          uid: profile.uid,
+          stats: finalStats,
+          camos: finalCamos,
+          equippedTitle,
+          equippedTitles,
           updatedAt: serverTimestamp(),
-        });
-      } catch {
-        await setDoc(leaderboardRef, fullLeaderboardDoc);
+        }),
+      ];
+      if (cleanUpsert) {
+        const saveSlotRef = doc(db, 'profiles', profile.uid, 'saves', cleanUpsert.id);
+        writes.push(
+          setDoc(saveSlotRef, {
+            uid: profile.uid,
+            saveId: cleanUpsert.id,
+            wave: cleanUpsert.wave,
+            mapStage: cleanUpsert.mapStage,
+            mode: cleanUpsert.mode,
+            score: cleanUpsert.score,
+            savedAt: cleanUpsert.savedAt,
+            snapshot: cleanUpsert,
+            updatedAt: serverTimestamp(),
+          })
+        );
       }
-    } else {
-      await setDoc(leaderboardRef, fullLeaderboardDoc);
+      await withRejectTimeout(Promise.all(writes), CLOUD_WRITE_TIMEOUT_MS, 'Cloud subcollection save');
+      subcollectionSavedOk = true;
+    } catch (err) {
+      subcollectionErr = err;
+      console.warn('Firestore subcollection sync fell back:', err);
     }
-  } catch (err) {
-    console.warn('Firestore leaderboard sync skipped:', err);
-  }
+  })();
+
+  const parentProfileTask = (async () => {
+    try {
+      const profSnap = await withRejectTimeout(getDoc(profileRef), 2800, 'Cloud profile read');
+      if (profSnap.exists()) {
+        const cloudData = profSnap.data();
+        const cloudStatsBase = forceClearFromAdminReset
+          ? { ...sanitizeStats(cloudData.stats as Partial<PersistentStats>), bestScore: 0, bestWave: 1, bestKills: 0 }
+          : sanitizeStats(cloudData.stats as Partial<PersistentStats>);
+        finalStats = mergeStats(cloudStatsBase, finalStats);
+        if (forceClearFromAdminReset) {
+          finalStats = { ...finalStats, bestScore: 0, bestWave: 1, bestKills: 0 };
+        }
+        const cloudCamos = sanitizeCamos(cloudData.camos as Partial<PlayerCamosData>);
+        finalCamos = mergeCamosData(cloudCamos, finalCamos);
+
+        const cloudRuns = sanitizeSavedRunsList(
+          cloudData.savedRuns,
+          cloudData.savedRun as SavedRunSnapshot | null | undefined
+        );
+        const combinedRuns = sanitizeSavedRunsList(
+          cleanUpsert ? [cleanUpsert, ...finalSavedRuns, ...cloudRuns] : [...finalSavedRuns, ...cloudRuns]
+        )
+          .filter((r) => !deletedIds.has(r.id))
+          .slice(0, MAX_SAVED_RUNS);
+        finalSavedRuns = combinedRuns;
+        finalSavedRun = finalSavedRuns[0] ?? null;
+
+        const hasValidCreatedAt = cloudData.createdAt instanceof Timestamp;
+        const fullRepairedDoc = {
+          uid: profile.uid,
+          displayName: cleanDisplayName,
+          usernameKey: cleanUsernameKey,
+          stats: finalStats,
+          camos: finalCamos,
+          equippedTitle,
+          equippedTitles,
+          savedRun: finalSavedRun,
+          savedRuns: finalSavedRuns,
+          createdAt: hasValidCreatedAt ? cloudData.createdAt : serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        };
+
+        const profilePatch: Record<string, unknown> = {
+          stats: finalStats,
+          camos: finalCamos,
+          equippedTitle,
+          equippedTitles,
+          updatedAt: serverTimestamp(),
+        };
+        if (hasSavedRunUpsert || 'savedRun' in cloudData || 'savedRuns' in cloudData) {
+          profilePatch.savedRun = finalSavedRun;
+          profilePatch.savedRuns = finalSavedRuns;
+        }
+        try {
+          await withRejectTimeout(updateDoc(profileRef, profilePatch), CLOUD_WRITE_TIMEOUT_MS, 'Cloud profile update');
+          parentSavedOk = true;
+        } catch {
+          await withRejectTimeout(setDoc(profileRef, fullRepairedDoc), CLOUD_WRITE_TIMEOUT_MS, 'Cloud profile write');
+          parentSavedOk = true;
+        }
+      } else {
+        await withRejectTimeout(
+          setDoc(profileRef, {
+            uid: profile.uid,
+            displayName: cleanDisplayName,
+            usernameKey: cleanUsernameKey,
+            stats: finalStats,
+            camos: finalCamos,
+            equippedTitle,
+            equippedTitles,
+            savedRun: finalSavedRun,
+            savedRuns: finalSavedRuns,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }),
+          CLOUD_WRITE_TIMEOUT_MS,
+          'Cloud profile create'
+        );
+        parentSavedOk = true;
+      }
+    } catch (err) {
+      profileErr = err;
+      console.warn('Firestore parent profile sync skipped:', err);
+    }
+  })();
+
+  const serverBackupTask = (async () => {
+    const serverRes = await firebaseServerSyncFetch<FirebaseServerSyncResponse>('/api/firebase-sync/profile', {
+      method: 'PUT',
+      body: JSON.stringify({
+        displayName: cleanDisplayName,
+        usernameKey: cleanUsernameKey,
+        stats: finalStats,
+        camos: finalCamos,
+        equippedTitle,
+        equippedTitles,
+        savedRuns: finalSavedRuns,
+        savedRunUpsert: cleanUpsert,
+        deletedSaveIds: Array.from(deletedIds),
+        resetBestStats: forceClearFromAdminReset,
+      }),
+    });
+    if (serverRes && serverRes.ok) {
+      serverSavedOk = true;
+      if (serverRes.stats) {
+        const srvStats = forceClearFromAdminReset
+          ? { ...sanitizeStats(serverRes.stats), bestScore: 0, bestWave: 1, bestKills: 0 }
+          : sanitizeStats(serverRes.stats);
+        finalStats = mergeStats(finalStats, srvStats);
+        if (forceClearFromAdminReset) {
+          finalStats = { ...finalStats, bestScore: 0, bestWave: 1, bestKills: 0 };
+        }
+      }
+      if (serverRes.camos) finalCamos = mergeCamosData(finalCamos, sanitizeCamos(serverRes.camos));
+      if (Array.isArray(serverRes.savedRuns)) {
+        finalSavedRuns = sanitizeSavedRunsList(serverRes.savedRuns, serverRes.savedRun);
+        finalSavedRun = finalSavedRuns[0] ?? null;
+      }
+    }
+  })();
+
+  await Promise.all([subcollectionTask, parentProfileTask, serverBackupTask]);
+
+  // 4. Refresh per-UID local mirror with any merged cloud/server data
+  mirrorSavedOk =
+    writeCloudMirror(profile.uid, {
+      stats: finalStats,
+      camos: finalCamos,
+      equippedTitle,
+      equippedTitles,
+      savedRuns: finalSavedRuns,
+      deletedSaveIds: Array.from(deletedIds),
+      ackedResetAtMs,
+      updatedAtMs: Date.now(),
+    }) || mirrorSavedOk;
+
+  // 5. Public leaderboard sync (non-blocking best-effort with bounded timeout so it never stalls saving)
+  void (async () => {
+    try {
+      const lbSnap = existingLeaderboardSnapData ? null : await withTimeout(getDoc(leaderboardRef), 2000, null);
+      const lbExists = existingLeaderboardSnapData !== null || Boolean(lbSnap?.exists());
+      const lbData = existingLeaderboardSnapData ?? (lbSnap?.exists() ? lbSnap.data() : null);
+      const fullLeaderboardDoc: Record<string, unknown> = {
+        uid: profile.uid,
+        displayName: cleanDisplayName,
+        usernameKey: cleanUsernameKey,
+        equippedTitle,
+        equippedTitles,
+        bestScore: finalStats.bestScore,
+        bestWave: finalStats.bestWave,
+        bestKills: finalStats.bestKills,
+        totalKills: finalStats.totalKills,
+        gamesPlayed: finalStats.gamesPlayed,
+        updatedAt: serverTimestamp(),
+      };
+      if (lbExists) {
+        if (lbData?.resetAt instanceof Timestamp) {
+          fullLeaderboardDoc.resetAt = lbData.resetAt;
+        }
+        try {
+          await withRejectTimeout(
+            updateDoc(leaderboardRef, {
+              equippedTitle,
+              equippedTitles,
+              bestScore: finalStats.bestScore,
+              bestWave: finalStats.bestWave,
+              bestKills: finalStats.bestKills,
+              totalKills: finalStats.totalKills,
+              gamesPlayed: finalStats.gamesPlayed,
+              updatedAt: serverTimestamp(),
+            }),
+            3000,
+            'Leaderboard update'
+          );
+        } catch {
+          await withRejectTimeout(setDoc(leaderboardRef, fullLeaderboardDoc), 3000, 'Leaderboard write');
+        }
+      } else {
+        await withRejectTimeout(setDoc(leaderboardRef, fullLeaderboardDoc), 3000, 'Leaderboard create');
+      }
+    } catch (err) {
+      console.warn('Firestore leaderboard sync skipped:', err);
+    }
+  })();
 
   const anyCloudSaved = subcollectionSavedOk || parentSavedOk || serverSavedOk;
-  const standaloneMirrorOnly = !canUseLocalExpressBackend() && mirrorSavedOk;
 
-  if (!anyCloudSaved && !standaloneMirrorOnly) {
+  if (anyCloudSaved) {
+    lastSaveStorageMode = 'cloud';
+  } else if (mirrorSavedOk) {
+    // Cloud was unreachable/timed out, but local device vault saved safely so the player never loses progress or gets stuck
+    lastSaveStorageMode = 'local-fallback';
+  } else {
     const rootErr = subcollectionErr || profileErr || new Error('Could not save progress to cloud storage.');
     handleFirestoreError(rootErr, OperationType.WRITE, `profiles/${profile.uid}/saves`);
   }
@@ -1662,6 +2000,8 @@ export async function syncProfileAndLeaderboard(
     ...profile,
     stats: finalStats,
     camos: finalCamos,
+    equippedTitle,
+    equippedTitles,
     savedRun: finalSavedRun,
     savedRuns: finalSavedRuns,
   };
@@ -1858,6 +2198,8 @@ export async function removePlayerFromLeaderboardScore(
         'uid',
         'displayName',
         'usernameKey',
+        'equippedTitle',
+        'equippedTitles',
         'bestScore',
         'bestWave',
         'bestKills',
@@ -1873,18 +2215,34 @@ export async function removePlayerFromLeaderboardScore(
         lbData.displayName.length < 3 ||
         typeof lbData.usernameKey !== 'string' ||
         lbData.usernameKey.length < 3 ||
+        typeof lbData.bestScore !== 'number' ||
+        typeof lbData.bestWave !== 'number' ||
+        lbData.bestWave < 1 ||
         typeof lbData.totalKills !== 'number' ||
         typeof lbData.gamesPlayed !== 'number' ||
         typeof lbData.bestKills !== 'number' ||
+        !(lbData.updatedAt instanceof Timestamp) ||
+        ('resetAt' in lbData && !(lbData.resetAt instanceof Timestamp)) ||
         Object.keys(lbData).some((k) => !allowedKeys.has(k));
 
-      if (hasLegacyOrMissingFields) {
-        const safeDisplayName = sanitizeDisplayName(String(lbData.displayName || 'OPERATOR')) || 'OPERATOR';
-        const safeUsernameKey = normalizeUsernameKey(String(lbData.usernameKey || safeDisplayName)) || 'operator';
-        await setDoc(leaderboardRef, {
+      const buildLegacyResetDoc = () => {
+        const rawDisplay = typeof lbData.displayName === 'string' ? lbData.displayName : '';
+        const safeDisplayName =
+          rawDisplay.length >= 3 && rawDisplay.length <= 18 && /^[a-zA-Z0-9 _-]+$/.test(rawDisplay)
+            ? rawDisplay
+            : sanitizeDisplayName(String(lbData.displayName || currentProfile?.displayName || 'OPERATOR')) || 'OPERATOR';
+        const rawUserKey = typeof lbData.usernameKey === 'string' ? lbData.usernameKey : '';
+        const safeUsernameKey =
+          rawUserKey.length >= 3 && rawUserKey.length <= 20 && /^[a-z0-9_-]+$/.test(rawUserKey)
+            ? rawUserKey
+            : normalizeUsernameKey(String(lbData.usernameKey || safeDisplayName)) || 'operator';
+        const safeTitles = sanitizePlayerTitles(lbData.equippedTitles, lbData.equippedTitle);
+        return {
           uid: cleanTargetUid,
           displayName: safeDisplayName,
           usernameKey: safeUsernameKey,
+          equippedTitle: safeTitles[0] ?? null,
+          equippedTitles: safeTitles,
           bestScore: 0,
           bestWave: 1,
           bestKills: 0,
@@ -1892,15 +2250,31 @@ export async function removePlayerFromLeaderboardScore(
           gamesPlayed: clampInt(lbData.gamesPlayed, 0, 1000000, 0),
           resetAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
-        });
+        };
+      };
+
+      if (hasLegacyOrMissingFields) {
+        try {
+          await setDoc(leaderboardRef, buildLegacyResetDoc());
+        } catch {
+          await deleteDoc(leaderboardRef);
+        }
       } else {
-        await updateDoc(leaderboardRef, {
-          bestScore: 0,
-          bestWave: 1,
-          bestKills: 0,
-          resetAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+        try {
+          await updateDoc(leaderboardRef, {
+            bestScore: 0,
+            bestWave: 1,
+            bestKills: 0,
+            resetAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } catch {
+          try {
+            await setDoc(leaderboardRef, buildLegacyResetDoc());
+          } catch {
+            await deleteDoc(leaderboardRef);
+          }
+        }
       }
     }
   } catch (err) {
@@ -1983,23 +2357,365 @@ export function subscribeLeaderboard(
         const bestScore = clampInt(d.bestScore, 0, 1000000000, 0);
         if (bestScore <= 0) return;
         const ts = d.updatedAt instanceof Timestamp ? d.updatedAt.toMillis() : 0;
-        entries.push({
-          uid: String(d.uid || docSnap.id),
-          displayName: String(d.displayName || 'OPERATOR'),
-          usernameKey: String(d.usernameKey || ''),
-          bestScore,
-          bestWave: clampInt(d.bestWave, 1, 10000, 1),
-          bestKills: clampInt(d.bestKills, 0, 10000000, 0),
-          totalKills: clampInt(d.totalKills, 0, 100000000, 0),
-          gamesPlayed: clampInt(d.gamesPlayed, 0, 1000000, 0),
+          const equippedTitles = sanitizePlayerTitles(d.equippedTitles, d.equippedTitle);
+          entries.push({
+            uid: String(d.uid || docSnap.id),
+            displayName: String(d.displayName || 'OPERATOR'),
+            usernameKey: String(d.usernameKey || ''),
+            equippedTitle: equippedTitles[0] ?? null,
+            equippedTitles,
+            bestScore,
+            bestWave: clampInt(d.bestWave, 1, 10000, 1),
+            bestKills: clampInt(d.bestKills, 0, 10000000, 0),
+            totalKills: clampInt(d.totalKills, 0, 100000000, 0),
+            gamesPlayed: clampInt(d.gamesPlayed, 0, 1000000, 0),
+            updatedAtMs: ts,
+          });
+        });
+        onData(entries);
+      },
+      (err) => {
+        try {
+          handleFirestoreError(err, OperationType.LIST, 'leaderboard');
+        } catch (wrapped) {
+          onError?.(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+        }
+      }
+    );
+  }
+
+// =========================================================================
+// CO-OP SQUAD LEADERBOARD (SEPARATE MULTI-PLAYER MATCH RECORDS)
+// =========================================================================
+
+const LOCAL_COOP_LEADERBOARD_KEY = 'deadzone3d_coop_leaderboard_v1';
+
+export function sanitizeCoopLeaderboardEntry(
+  raw: Partial<CoopLeaderboardEntry> | null | undefined
+): CoopLeaderboardEntry | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = typeof raw.id === 'string' ? raw.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128) : '';
+  const hostUid = typeof raw.hostUid === 'string' ? raw.hostUid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128) : '';
+  if (!id || !hostUid) return null;
+  const hostName = sanitizeDisplayName(String(raw.hostName || 'OPERATOR')) || 'OPERATOR';
+  const rawPlayers = Array.isArray(raw.players) ? raw.players : [];
+  const players: CoopLeaderboardPlayer[] = [];
+  const seen = new Set<string>();
+  for (const p of rawPlayers) {
+    if (!p || typeof p !== 'object') continue;
+    const pr = p as Partial<CoopLeaderboardPlayer>;
+    const name = sanitizeDisplayName(String(pr.name || '')) || 'SWAT';
+    const usernameKey = normalizeUsernameKey(String(pr.usernameKey || name)) || 'swat';
+    if (seen.has(usernameKey)) continue;
+    seen.add(usernameKey);
+    players.push({
+      name,
+      usernameKey,
+      isHost: Boolean(pr.isHost),
+      score: clampInt(pr.score, 0, 1000000000, 0),
+      kills: clampInt(pr.kills, 0, 10000000, 0),
+      headshots: clampInt(pr.headshots, 0, 10000000, 0),
+      credits: clampInt(pr.credits, 0, 100000000, 0),
+      titleIds: sanitizePlayerTitles(pr.titleIds),
+    });
+    if (players.length >= 4) break;
+  }
+  if (players.length < 2) return null;
+  const combinedScore = Math.min(4000000000, players.reduce((sum, p) => sum + p.score, 0));
+  const combinedKills = Math.min(40000000, players.reduce((sum, p) => sum + p.kills, 0));
+  const combinedHeadshots = Math.min(40000000, players.reduce((sum, p) => sum + p.headshots, 0));
+  const wave = clampInt(raw.wave, 1, 10000, 1);
+  const mapStage: 1 | 2 | 3 = raw.mapStage === 3 || wave >= 21 ? 3 : raw.mapStage === 2 || wave >= 11 ? 2 : 1;
+  return {
+    id,
+    hostUid,
+    hostName,
+    playerCount: players.length,
+    wave,
+    mapStage,
+    combinedScore,
+    combinedKills,
+    combinedHeadshots,
+    players,
+    updatedAtMs: typeof raw.updatedAtMs === 'number' && Number.isFinite(raw.updatedAtMs) ? raw.updatedAtMs : Date.now(),
+  };
+}
+
+function sortCoopLeaderboardList(list: CoopLeaderboardEntry[]): CoopLeaderboardEntry[] {
+  return [...list]
+    .filter((e) => e.combinedScore > 0 && e.playerCount >= 2)
+    .sort((a, b) => {
+      if (b.combinedScore !== a.combinedScore) return b.combinedScore - a.combinedScore;
+      if (b.wave !== a.wave) return b.wave - a.wave;
+      return b.combinedKills - a.combinedKills;
+    })
+    .slice(0, 50);
+}
+
+let memoryCoopLeaderboardFallback: CoopLeaderboardEntry[] = [];
+
+function readLocalCoopLeaderboard(): CoopLeaderboardEntry[] {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_COOP_LEADERBOARD_KEY);
+    if (!raw) return [...memoryCoopLeaderboardFallback];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [...memoryCoopLeaderboardFallback];
+    const cleaned = parsed
+      .map((item) => sanitizeCoopLeaderboardEntry(item as Partial<CoopLeaderboardEntry>))
+      .filter((item): item is CoopLeaderboardEntry => item !== null && item.combinedScore > 0);
+    const sorted = sortCoopLeaderboardList(cleaned);
+    memoryCoopLeaderboardFallback = sorted;
+    return sorted;
+  } catch {
+    return [...memoryCoopLeaderboardFallback];
+  }
+}
+
+function writeLocalCoopLeaderboard(entries: CoopLeaderboardEntry[]): void {
+  const sorted = sortCoopLeaderboardList(entries);
+  memoryCoopLeaderboardFallback = sorted;
+  try {
+    window.localStorage.setItem(LOCAL_COOP_LEADERBOARD_KEY, JSON.stringify(sorted));
+  } catch {
+    // Storage restricted — kept in memory for current session
+  }
+}
+
+function broadcastLocalCoopLeaderboard(): void {
+  if (localCoopLeaderboardListeners.size === 0) return;
+  const entries = readLocalCoopLeaderboard();
+  for (const cb of localCoopLeaderboardListeners) {
+    cb(entries);
+  }
+}
+
+async function fetchAndBroadcastServerCoopLeaderboard(): Promise<void> {
+  if (serverCoopLeaderboardListeners.size === 0) return;
+  try {
+    const res = await serverApiFetch<{ entries: CoopLeaderboardEntry[] }>('/api/coop-leaderboard');
+    const entries = Array.isArray(res.entries)
+      ? res.entries
+          .map((e) => sanitizeCoopLeaderboardEntry(e))
+          .filter((e): e is CoopLeaderboardEntry => e !== null && e.combinedScore > 0)
+      : [];
+    for (const cb of serverCoopLeaderboardListeners) {
+      cb(sortCoopLeaderboardList(entries));
+    }
+  } catch {
+    const localEntries = readLocalCoopLeaderboard();
+    for (const cb of serverCoopLeaderboardListeners) {
+      cb(localEntries);
+    }
+  }
+}
+
+export function upsertCoopLeaderboardList(
+  existing: CoopLeaderboardEntry[],
+  incoming: CoopLeaderboardEntry
+): CoopLeaderboardEntry[] {
+  const clean = sanitizeCoopLeaderboardEntry(incoming);
+  if (!clean || clean.combinedScore <= 0) return existing;
+  const next = existing.filter((e) => e.id !== clean.id);
+  next.push(clean);
+  return sortCoopLeaderboardList(next);
+}
+
+export async function syncCoopLeaderboardEntry(
+  entry: CoopLeaderboardEntry,
+  currentProfile: PlayerProfileData | null
+): Promise<CoopLeaderboardEntry | null> {
+  const clean = sanitizeCoopLeaderboardEntry({
+    ...entry,
+    hostUid: auth.currentUser?.uid || currentProfile?.uid || entry.hostUid,
+  });
+  if (!clean || clean.combinedScore <= 0 || clean.playerCount < 2) return null;
+
+  // Always update local cache so standalone/offline tabs reflect the run immediately
+  const existingLocal = readLocalCoopLeaderboard();
+  writeLocalCoopLeaderboard(upsertCoopLeaderboardList(existingLocal, clean));
+  broadcastLocalCoopLeaderboard();
+
+  // 1. Standalone Local Vault or Guest without Firestore/Express
+  if (localVaultSessionKey || (!auth.currentUser && !serverSessionToken && !canUseLocalExpressBackend())) {
+    return clean;
+  }
+
+  // 2. Express Server session
+  if (serverSessionToken || (!auth.currentUser && canUseLocalExpressBackend())) {
+    try {
+      const res = await serverApiFetch<{ ok: boolean; entry?: CoopLeaderboardEntry }>('/api/coop-leaderboard', {
+        method: 'POST',
+        body: JSON.stringify({ entry: clean }),
+      });
+      await fetchAndBroadcastServerCoopLeaderboard();
+      return res.entry ? sanitizeCoopLeaderboardEntry(res.entry) ?? clean : clean;
+    } catch {
+      return clean;
+    }
+  }
+
+  // 3. Cloud Firestore (plus best-effort Express mirror)
+  if (!auth.currentUser) return clean;
+  const hostUid = auth.currentUser.uid;
+  const firestoreEntry: CoopLeaderboardEntry = { ...clean, hostUid };
+  try {
+    await withRejectTimeout(
+      setDoc(doc(db, 'coopLeaderboard', firestoreEntry.id), {
+        id: firestoreEntry.id,
+        hostUid,
+        hostName: firestoreEntry.hostName,
+        playerCount: firestoreEntry.playerCount,
+        wave: firestoreEntry.wave,
+        mapStage: firestoreEntry.mapStage,
+        combinedScore: firestoreEntry.combinedScore,
+        combinedKills: firestoreEntry.combinedKills,
+        combinedHeadshots: firestoreEntry.combinedHeadshots,
+        players: firestoreEntry.players,
+        updatedAt: serverTimestamp(),
+      }),
+      3500,
+      'Co-op leaderboard write'
+    );
+  } catch (err) {
+    console.warn('Firestore co-op leaderboard sync skipped:', err);
+  }
+
+  if (canUseLocalExpressBackend()) {
+    void serverApiFetch('/api/coop-leaderboard', {
+      method: 'POST',
+      body: JSON.stringify({ entry: firestoreEntry }),
+    }).catch(() => {
+      // ignore Express mirror errors
+    });
+  }
+
+  return firestoreEntry;
+}
+
+export async function removeCoopLeaderboardEntry(
+  runId: string,
+  currentProfile: PlayerProfileData | null
+): Promise<CoopLeaderboardEntry[] | undefined> {
+  const cleanId = runId.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  if (!cleanId) {
+    throw new Error('Invalid co-op match ID.');
+  }
+
+  const nextLocal = readLocalCoopLeaderboard().filter((e) => e.id !== cleanId);
+  writeLocalCoopLeaderboard(nextLocal);
+  broadcastLocalCoopLeaderboard();
+
+  if (localVaultSessionKey) {
+    return nextLocal;
+  }
+
+  if (serverSessionToken) {
+    const res = await serverApiFetch<{ ok: boolean; entries: CoopLeaderboardEntry[] }>(
+      `/api/coop-leaderboard/${encodeURIComponent(cleanId)}`,
+      { method: 'DELETE' }
+    );
+    await fetchAndBroadcastServerCoopLeaderboard();
+    return Array.isArray(res.entries) ? res.entries : nextLocal;
+  }
+
+  if (!auth.currentUser) {
+    if (canUseLocalExpressBackend()) {
+      await serverApiFetch(`/api/coop-leaderboard/${encodeURIComponent(cleanId)}`, { method: 'DELETE' });
+      await fetchAndBroadcastServerCoopLeaderboard();
+      return nextLocal;
+    }
+    return nextLocal;
+  }
+
+  const isCallerAdmin =
+    isAdminDeveloper(currentProfile?.usernameKey || currentProfile?.displayName) ||
+    auth.currentUser.uid === 'l8JSUfU70Ken9S3fsEXCFxseqhB3' ||
+    (auth.currentUser.email?.toLowerCase() === 'b4gu3ttehkhyd@gmail.com' && auth.currentUser.emailVerified === true);
+
+  const ref = doc(db, 'coopLeaderboard', cleanId);
+  try {
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      const data = snap.data() as Record<string, unknown>;
+      if (data.hostUid !== auth.currentUser.uid && !isCallerAdmin) {
+        throw new Error('Only the match Host or Admin Developer can remove this co-op entry.');
+      }
+      await deleteDoc(ref);
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `coopLeaderboard/${cleanId}`);
+  }
+
+  if (canUseLocalExpressBackend()) {
+    void serverApiFetch(`/api/coop-leaderboard/${encodeURIComponent(cleanId)}`, {
+      method: 'DELETE',
+    }).catch(() => {
+      // ignore Express cleanup errors
+    });
+  }
+
+  return undefined;
+}
+
+export function subscribeCoopLeaderboard(
+  onData: (entries: CoopLeaderboardEntry[]) => void,
+  onError?: (err: Error) => void,
+  preferNonFirestore = false
+): Unsubscribe {
+  if (localVaultSessionKey || (preferNonFirestore && !serverSessionToken && !canUseLocalExpressBackend())) {
+    localCoopLeaderboardListeners.add(onData);
+    onData(readLocalCoopLeaderboard());
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === LOCAL_COOP_LEADERBOARD_KEY || e.key === null) {
+        onData(readLocalCoopLeaderboard());
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      localCoopLeaderboardListeners.delete(onData);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }
+
+  if (serverSessionToken || preferNonFirestore) {
+    serverCoopLeaderboardListeners.add(onData);
+    void fetchAndBroadcastServerCoopLeaderboard();
+    const timer = window.setInterval(() => {
+      void fetchAndBroadcastServerCoopLeaderboard();
+    }, 10000);
+    return () => {
+      serverCoopLeaderboardListeners.delete(onData);
+      window.clearInterval(timer);
+    };
+  }
+
+  const q = query(
+    collection(db, 'coopLeaderboard'),
+    where('combinedScore', '>', 0),
+    orderBy('combinedScore', 'desc'),
+    limit(50)
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const entries: CoopLeaderboardEntry[] = [];
+      snapshot.forEach((docSnap) => {
+        const d = docSnap.data() as Partial<CoopLeaderboardEntry> & { updatedAt?: unknown };
+        const ts = d.updatedAt instanceof Timestamp ? d.updatedAt.toMillis() : Date.now();
+        const clean = sanitizeCoopLeaderboardEntry({
+          ...d,
+          id: docSnap.id,
           updatedAtMs: ts,
         });
+        if (clean && clean.combinedScore > 0) {
+          entries.push(clean);
+        }
       });
-      onData(entries);
+      onData(sortCoopLeaderboardList(entries));
     },
     (err) => {
       try {
-        handleFirestoreError(err, OperationType.LIST, 'leaderboard');
+        handleFirestoreError(err, OperationType.LIST, 'coopLeaderboard');
       } catch (wrapped) {
         onError?.(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
       }
@@ -2007,60 +2723,67 @@ export function subscribeLeaderboard(
   );
 }
 
-// =========================================================================
-// LIVE ONLINE PRESENCE & ONE-CLICK CO-OP DISCOVERY
-// =========================================================================
+  // =========================================================================
+  // LIVE ONLINE PRESENCE & ONE-CLICK CO-OP DISCOVERY
+  // =========================================================================
 
-export interface OnlinePresencePayload {
-  uid: string;
-  displayName: string;
-  status: OnlinePlayerStatus;
-  wave: number;
-  mapStage: 1 | 2 | 3;
-  coopRoomCode: string | null;
-  coopPlayers: number;
-  coopMaxPlayers: number;
-  coopIsHost: boolean;
-}
+  export interface OnlinePresencePayload {
+    uid: string;
+    displayName: string;
+    equippedTitle?: PlayerTitleId | null;
+    equippedTitles?: PlayerTitleId[];
+    status: OnlinePlayerStatus;
+    wave: number;
+    mapStage: 1 | 2 | 3;
+    coopRoomCode: string | null;
+    coopPlayers: number;
+    coopMaxPlayers: number;
+    coopIsHost: boolean;
+  }
 
-const ONLINE_STALE_MS = 75_000;
+  const ONLINE_STALE_MS = 75_000;
 
-function sanitizePresencePayload(raw: OnlinePresencePayload): {
-  uid: string;
-  displayName: string;
-  status: OnlinePlayerStatus;
-  wave: number;
-  mapStage: 1 | 2 | 3;
-  coopRoomCode: string | null;
-  coopPlayers: number;
-  coopMaxPlayers: number;
-  coopIsHost: boolean;
-} | null {
-  const cleanUid = raw.uid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
-  if (!cleanUid) return null;
-  let cleanName = sanitizeDisplayName(raw.displayName);
-  if (cleanName.length < 3) cleanName = 'OPERATOR';
-  const wave = clampInt(raw.wave, 1, 10000, 1);
-  const mapStage: 1 | 2 | 3 = raw.mapStage === 2 ? 2 : raw.mapStage === 3 ? 3 : 1;
-  const rawCode =
-    typeof raw.coopRoomCode === 'string'
-      ? raw.coopRoomCode.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8)
-      : '';
-  const coopRoomCode = rawCode.length >= 4 ? rawCode : null;
-  const isCoop = (raw.status === 'coop_lobby' || raw.status === 'coop_playing') && coopRoomCode !== null;
+  function sanitizePresencePayload(raw: OnlinePresencePayload): {
+    uid: string;
+    displayName: string;
+    equippedTitle: PlayerTitleId | null;
+    equippedTitles: PlayerTitleId[];
+    status: OnlinePlayerStatus;
+    wave: number;
+    mapStage: 1 | 2 | 3;
+    coopRoomCode: string | null;
+    coopPlayers: number;
+    coopMaxPlayers: number;
+    coopIsHost: boolean;
+  } | null {
+    const cleanUid = raw.uid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+    if (!cleanUid) return null;
+    let cleanName = sanitizeDisplayName(raw.displayName);
+    if (cleanName.length < 3) cleanName = 'OPERATOR';
+    const wave = clampInt(raw.wave, 1, 10000, 1);
+    const mapStage: 1 | 2 | 3 = raw.mapStage === 2 ? 2 : raw.mapStage === 3 ? 3 : 1;
+    const rawCode =
+      typeof raw.coopRoomCode === 'string'
+        ? raw.coopRoomCode.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8)
+        : '';
+    const coopRoomCode = rawCode.length >= 4 ? rawCode : null;
+    const isCoop = (raw.status === 'coop_lobby' || raw.status === 'coop_playing') && coopRoomCode !== null;
+    const equippedTitles = sanitizePlayerTitles(raw.equippedTitles, raw.equippedTitle);
 
-  return {
-    uid: cleanUid,
-    displayName: cleanName,
-    status: isCoop ? raw.status : raw.status === 'solo' ? 'solo' : 'menu',
-    wave,
-    mapStage,
-    coopRoomCode: isCoop ? coopRoomCode : null,
-    coopPlayers: isCoop ? clampInt(raw.coopPlayers, 1, 4, 1) : 0,
-    coopMaxPlayers: 4,
-    coopIsHost: isCoop ? Boolean(raw.coopIsHost) : false,
-  };
-}
+    return {
+      uid: cleanUid,
+      displayName: cleanName,
+      equippedTitle: equippedTitles[0] ?? null,
+      equippedTitles,
+      status: isCoop ? raw.status : raw.status === 'solo' ? 'solo' : 'menu',
+      wave,
+      mapStage,
+      coopRoomCode: isCoop ? coopRoomCode : null,
+      coopPlayers: isCoop ? clampInt(raw.coopPlayers, 1, 4, 1) : 0,
+      coopMaxPlayers: 4,
+      coopIsHost: isCoop ? Boolean(raw.coopIsHost) : false,
+    };
+  }
 
 function sortOnlinePlayers(list: OnlinePlayerEntry[]): OnlinePlayerEntry[] {
   const rank = (s: OnlinePlayerStatus): number => {
@@ -2202,9 +2925,12 @@ export function subscribeOnlinePlayers(
               ? d.coopRoomCode.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8)
               : '';
           const coopRoomCode = rawCode.length >= 4 ? rawCode : null;
+          const equippedTitles = sanitizePlayerTitles(d.equippedTitles, d.equippedTitle);
           firestoreRows.set(docSnap.id, {
             uid: String(d.uid || docSnap.id),
             displayName: sanitizeDisplayName(String(d.displayName || 'OPERATOR')) || 'OPERATOR',
+            equippedTitle: equippedTitles[0] ?? null,
+            equippedTitles,
             status,
             wave: clampInt(d.wave, 1, 10000, 1),
             mapStage: d.mapStage === 2 ? 2 : d.mapStage === 3 ? 3 : 1,

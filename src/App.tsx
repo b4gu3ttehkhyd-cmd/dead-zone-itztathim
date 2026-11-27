@@ -8,21 +8,28 @@ import { FullScreenGate } from './components/FullScreenGate';
 import { HudOverlay } from './components/HudOverlay';
 import { Modals } from './components/Modals';
 import { ProfileAuthGate } from './components/ProfileAuthGate';
+import { SaveFeedbackToast, SaveToastState } from './components/SaveFeedbackToast';
 import { WelcomeSplash } from './components/WelcomeSplash';
 import { auth, testConnection } from './firebase';
 import {
   clampUiScaleSettings,
+  CoopLeaderboardEntry,
   HudSnapshot,
   isAdminDeveloper,
+  isPlayerTitleUnlocked,
   LeaderboardEntry,
   loadMobileHudLayout,
   loadUiScaleSettings,
+  MAP_NAMES,
   MobileHudLayout,
   OnlinePlayerEntry,
   OnlinePlayerStatus,
   PersistentStats,
+  PLAYER_TITLES,
   PlayerCamosData,
   PlayerProfileData,
+  PlayerTitleId,
+  sanitizePlayerTitles,
   SavedRunSnapshot,
   saveMobileHudLayout,
   saveUiScaleSettings,
@@ -31,16 +38,21 @@ import {
 import { DeadZoneEngine } from './game/engine';
 import {
   deleteSavedRunFromProfile,
+  getLastSaveStorageMode,
   isCustomSessionActive,
   isPasswordAuthInFlight,
   loadUserProfile,
   OnlinePresencePayload,
+  removeCoopLeaderboardEntry,
   removeOnlinePresence,
   removePlayerFromLeaderboardScore,
   signOutProfile,
+  subscribeCoopLeaderboard,
   subscribeLeaderboard,
   subscribeOnlinePlayers,
+  syncCoopLeaderboardEntry,
   syncProfileAndLeaderboard,
+  upsertCoopLeaderboardList,
   upsertLeaderboardEntry,
   upsertOnlinePresence,
 } from './game/profileService';
@@ -68,13 +80,24 @@ function DeadZoneAppInner() {
   const [profile, setProfile] = useState<PlayerProfileData | null>(null);
   const [isGuest, setIsGuest] = useState(false);
   const [needsProfileSetup, setNeedsProfileSetup] = useState(false);
-  const [welcomeBanner, setWelcomeBanner] = useState<{ username: string; isNew: boolean } | null>(null);
+  const [welcomeBanner, setWelcomeBanner] = useState<{
+    username: string;
+    isNew: boolean;
+    equippedTitle?: PlayerTitleId | null;
+    equippedTitles?: PlayerTitleId[];
+  } | null>(null);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [leaderboardLoading, setLeaderboardLoading] = useState(false);
+  const [coopLeaderboard, setCoopLeaderboard] = useState<CoopLeaderboardEntry[]>([]);
+  const [coopLeaderboardLoading, setCoopLeaderboardLoading] = useState(false);
   const [onlinePlayers, setOnlinePlayers] = useState<OnlinePlayerEntry[]>([]);
   const [adminJoinedBanner, setAdminJoinedBanner] = useState<{ key: number; name: string } | null>(null);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveToast, setSaveToast] = useState<SaveToastState | null>(null);
+  const saveToastTimerRef = useRef<number | null>(null);
+  const saveSeqRef = useRef<number>(0);
+  const lastManualSaveRef = useRef<{ includeSavedRun: boolean; contextLabel?: string } | null>(null);
   const guestSessionUid = useMemo(() => `guest_${Math.random().toString(36).slice(2, 10)}`, []);
   const lastPresenceKeyRef = useRef<string>('');
   const latestPresencePayloadRef = useRef<OnlinePresencePayload | null>(null);
@@ -82,14 +105,62 @@ function DeadZoneAppInner() {
   const pendingAdminBannerRef = useRef<{ name: string } | null>(null);
   const lastAdminJoinedAtRef = useRef<number>(0);
 
+  const clearSaveToastTimer = useCallback(() => {
+    if (saveToastTimerRef.current !== null) {
+      window.clearTimeout(saveToastTimerRef.current);
+      saveToastTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleSaveToastDismiss = useCallback(
+    (toastId: number, durationMs: number) => {
+      clearSaveToastTimer();
+      saveToastTimerRef.current = window.setTimeout(() => {
+        saveToastTimerRef.current = null;
+        setSaveToast((curr) => (curr && curr.id === toastId ? null : curr));
+      }, durationMs);
+    },
+    [clearSaveToastTimer]
+  );
+
+  const handleDismissSaveToast = useCallback(() => {
+    clearSaveToastTimer();
+    setSaveToast(null);
+  }, [clearSaveToastTimer]);
+
+  useEffect(() => {
+    return () => {
+      clearSaveToastTimer();
+    };
+  }, [clearSaveToastTimer]);
+
   const applyLoadedProfile = useCallback((loaded: PlayerProfileData, showWelcome = false, isNewAccount = false) => {
-    profileRef.current = loaded;
-    setProfile(loaded);
+    const cleanTitles = sanitizePlayerTitles(loaded.equippedTitles, loaded.equippedTitle);
+    const primaryTitle = cleanTitles[0] ?? null;
+    const normalized: PlayerProfileData = {
+      ...loaded,
+      equippedTitle: primaryTitle,
+      equippedTitles: cleanTitles,
+    };
+    profileRef.current = normalized;
+    setProfile(normalized);
     setIsGuest(false);
     setNeedsProfileSetup(false);
-    engineRef.current?.applyCloudProfile(loaded.uid, loaded.displayName, loaded.stats, loaded.camos);
+    engineRef.current?.applyCloudProfile(
+      normalized.uid,
+      normalized.displayName,
+      normalized.stats,
+      normalized.camos,
+      primaryTitle,
+      cleanTitles
+    );
     if (showWelcome) {
-      setWelcomeBanner({ username: loaded.displayName, isNew: isNewAccount });
+      setWelcomeBanner({
+        username: normalized.displayName,
+        isNew: isNewAccount,
+        equippedTitle: primaryTitle,
+        equippedTitles: cleanTitles,
+      });
     }
   }, []);
 
@@ -97,22 +168,97 @@ function DeadZoneAppInner() {
     async (
       stats: PersistentStats,
       camos: PlayerCamosData,
-      savedRunUpdate?: SavedRunSnapshot | null
+      savedRunUpdate?: SavedRunSnapshot | null,
+      toastMeta?: {
+        showToast?: boolean;
+        savingTitle?: string;
+        savedTitle?: string;
+        subtitle?: string;
+        compact?: boolean;
+        canRetry?: boolean;
+      },
+      syncOptions?: {
+        equippedTitle?: PlayerTitleId | null;
+        equippedTitles?: PlayerTitleId[];
+      }
     ): Promise<boolean> => {
       const current = profileRef.current;
       if (!current) return false;
+      const seq = ++saveSeqRef.current;
+      const startedAt = Date.now();
       setSaveStatus('saving');
       setSaveError(null);
+
+      if (toastMeta?.showToast) {
+        clearSaveToastTimer();
+        setSaveToast({
+          id: seq,
+          phase: 'saving',
+          title: toastMeta.savingTitle || 'SAVING MISSION...',
+          subtitle: toastMeta.subtitle || 'Syncing progress to Cloud & Local Vault...',
+          compact: toastMeta.compact,
+        });
+      }
+
+      let outerTimeoutId: number | null = null;
       try {
-        const updated = await syncProfileAndLeaderboard(current, stats, camos, savedRunUpdate);
+        const updated = await Promise.race<PlayerProfileData>([
+          syncProfileAndLeaderboard(current, stats, camos, savedRunUpdate, syncOptions),
+          new Promise<never>((_, reject) => {
+            outerTimeoutId = window.setTimeout(() => {
+              reject(new Error('Save request timed out. Please try again.'));
+            }, 9000);
+          }),
+        ]);
+        if (outerTimeoutId !== null) {
+          window.clearTimeout(outerTimeoutId);
+          outerTimeoutId = null;
+        }
+
         profileRef.current = updated;
         setProfile(updated);
         engineRef.current?.syncCareerStats(updated.stats);
         setLeaderboard((prev) => upsertLeaderboardEntry(prev, updated));
-        setSaveStatus('saved');
-        setSaveError(null);
+
+        // Ensure manual saves show at least a brief visual transition so the player sees the confirmation animation
+        if (toastMeta?.showToast && !toastMeta.compact) {
+          const elapsed = Date.now() - startedAt;
+          if (elapsed < 240) {
+            await new Promise((r) => window.setTimeout(r, 240 - elapsed));
+          }
+        }
+
+        if (seq === saveSeqRef.current) {
+          setSaveStatus('saved');
+          setSaveError(null);
+          if (toastMeta?.showToast) {
+            const storageMode = getLastSaveStorageMode();
+            const isLocalFallback = storageMode === 'local-fallback';
+            const durationMs = isLocalFallback ? 3600 : toastMeta.compact ? 2200 : 2800;
+            const targetHint =
+              storageMode === 'local-vault'
+                ? 'Saved to Local Profile Vault'
+                : isLocalFallback
+                  ? 'Cloud unreachable — safely stored on this device'
+                  : 'Synced to Cloud & Local Vault';
+            const detailPrefix = toastMeta.subtitle ? `${toastMeta.subtitle} • ` : '';
+            setSaveToast({
+              id: seq,
+              phase: isLocalFallback ? 'local' : 'saved',
+              title: isLocalFallback ? 'SAVED LOCALLY' : toastMeta.savedTitle || 'MISSION SAVED',
+              subtitle: isLocalFallback ? targetHint : `${detailPrefix}${targetHint}`,
+              compact: toastMeta.compact,
+              durationMs,
+            });
+            scheduleSaveToastDismiss(seq, durationMs);
+          }
+        }
         return true;
       } catch (err) {
+        if (outerTimeoutId !== null) {
+          window.clearTimeout(outerTimeoutId);
+          outerTimeoutId = null;
+        }
         console.error('Failed to sync profile progress:', err);
         let msg = 'Could not reach cloud save service.';
         if (err instanceof Error && err.message) {
@@ -125,12 +271,28 @@ function DeadZoneAppInner() {
             msg = err.message;
           }
         }
-        setSaveError(msg.slice(0, 260));
-        setSaveStatus('error');
+        const trimmedMsg = msg.slice(0, 260);
+        if (seq === saveSeqRef.current) {
+          setSaveError(trimmedMsg);
+          setSaveStatus('error');
+          if (toastMeta?.showToast) {
+            const durationMs = 5200;
+            setSaveToast({
+              id: seq,
+              phase: 'error',
+              title: 'SAVE FAILED',
+              subtitle: trimmedMsg,
+              compact: toastMeta.compact,
+              canRetry: toastMeta.canRetry,
+              durationMs,
+            });
+            scheduleSaveToastDismiss(seq, durationMs);
+          }
+        }
         return false;
       }
     },
-    []
+    [clearSaveToastTimer, scheduleSaveToastDismiss]
   );
 
   // Startup Firebase connectivity check
@@ -168,7 +330,14 @@ function DeadZoneAppInner() {
         }
         pendingProgressRef.current = null;
         const exported = engine.exportProfileProgress();
-        void flushCloudSync(exported.stats, exported.camos, snapshot);
+        const sectorLabel = MAP_NAMES[snapshot.mapStage] ?? `Sector ${snapshot.mapStage}`;
+        void flushCloudSync(exported.stats, exported.camos, snapshot, {
+          showToast: true,
+          compact: true,
+          savingTitle: snapshot.mode === 'coop' ? 'AUTO-SAVING CO-OP...' : 'AUTO-SAVING WAVE...',
+          savedTitle: snapshot.mode === 'coop' ? `CO-OP WAVE ${snapshot.wave} SAVED` : `WAVE ${snapshot.wave} SAVED`,
+          subtitle: `${sectorLabel}`,
+        });
       },
       onRunEnded: (stats, camos) => {
         if (!profileRef.current) return;
@@ -179,15 +348,29 @@ function DeadZoneAppInner() {
         pendingProgressRef.current = null;
         void flushCloudSync(stats, camos);
       },
+      onCoopLeaderboardSync: (entry) => {
+        const currentProfile = profileRef.current;
+        if (!currentProfile && !isCustomSessionActive() && !auth.currentUser) return;
+        void syncCoopLeaderboardEntry(entry, currentProfile)
+          .then((savedEntry) => {
+            if (savedEntry) {
+              setCoopLeaderboard((prev) => upsertCoopLeaderboardList(prev, savedEntry));
+            }
+          })
+          .catch((err) => console.warn('Co-op leaderboard sync skipped:', err));
+      },
     });
     engineRef.current = engine;
 
     if (profileRef.current) {
+      const cleanTitles = sanitizePlayerTitles(profileRef.current.equippedTitles, profileRef.current.equippedTitle);
       engine.applyCloudProfile(
         profileRef.current.uid,
         profileRef.current.displayName,
         profileRef.current.stats,
-        profileRef.current.camos
+        profileRef.current.camos,
+        cleanTitles[0] ?? null,
+        cleanTitles
       );
     }
 
@@ -283,6 +466,34 @@ function DeadZoneAppInner() {
       (err) => {
         console.error('Leaderboard listener error:', err);
         setLeaderboardLoading(false);
+      },
+      preferNonFirestore
+    );
+    return () => unsub();
+  }, [showFullScreenGate, showAuthGate, authUser, profile?.uid, isGuest]);
+
+  // Live Co-op Squad Leaderboard subscription
+  useEffect(() => {
+    if (showFullScreenGate || showAuthGate) {
+      setCoopLeaderboard([]);
+      setCoopLeaderboardLoading(false);
+      return;
+    }
+    const preferNonFirestore = isGuest || isCustomSessionActive();
+    if (!preferNonFirestore && !authUser && !auth.currentUser) {
+      setCoopLeaderboard([]);
+      setCoopLeaderboardLoading(false);
+      return;
+    }
+    setCoopLeaderboardLoading(true);
+    const unsub = subscribeCoopLeaderboard(
+      (entries) => {
+        setCoopLeaderboard(entries);
+        setCoopLeaderboardLoading(false);
+      },
+      (err) => {
+        console.error('Co-op leaderboard listener error:', err);
+        setCoopLeaderboardLoading(false);
       },
       preferNonFirestore
     );
@@ -410,9 +621,12 @@ function DeadZoneAppInner() {
       status = 'solo';
     }
     const rawName = profile?.displayName || hud?.coop.selfName || (isGuest ? 'GUEST' : 'OPERATOR');
+    const cleanTitles = sanitizePlayerTitles(profile?.equippedTitles, profile?.equippedTitle);
     return {
       uid: activeOnlineUid,
       displayName: rawName,
+      equippedTitle: cleanTitles[0] ?? null,
+      equippedTitles: cleanTitles,
       status,
       wave: Math.max(1, Math.floor(hud?.wave ?? 1)),
       mapStage: hud?.mapStage === 2 ? 2 : hud?.mapStage === 3 ? 3 : 1,
@@ -426,6 +640,8 @@ function DeadZoneAppInner() {
     showAuthGate,
     activeOnlineUid,
     profile?.displayName,
+    profile?.equippedTitle,
+    profile?.equippedTitles,
     isGuest,
     hud?.screen,
     hud?.wave,
@@ -446,6 +662,7 @@ function DeadZoneAppInner() {
     const key = [
       presencePayload.uid,
       presencePayload.displayName,
+      (presencePayload.equippedTitles ?? []).join(','),
       presencePayload.status,
       presencePayload.wave,
       presencePayload.mapStage,
@@ -489,6 +706,10 @@ function DeadZoneAppInner() {
   useEffect(() => {
     engineRef.current?.setDocsCoverActive(docsCoverVisible);
   }, [docsCoverVisible]);
+
+  useEffect(() => {
+    engineRef.current?.setExternalGateActive(showFullScreenGate || showAuthGate);
+  }, [showFullScreenGate, showAuthGate]);
 
   useEffect(() => {
     const rootPx = docsCoverVisible ? 16 : Number((16 * uiScale.overallScale).toFixed(2));
@@ -568,9 +789,10 @@ function DeadZoneAppInner() {
   }, []);
 
   const handleSaveProgressNow = useCallback(
-    async (includeSavedRun = true): Promise<boolean> => {
+    async (includeSavedRun = true, contextLabel?: string): Promise<boolean> => {
       const eng = engineRef.current;
       if (!eng || !profileRef.current) return false;
+      lastManualSaveRef.current = { includeSavedRun, contextLabel };
       if (syncTimerRef.current !== null) {
         window.clearTimeout(syncTimerRef.current);
         syncTimerRef.current = null;
@@ -578,7 +800,125 @@ function DeadZoneAppInner() {
       pendingProgressRef.current = null;
       const exported = eng.exportProfileProgress();
       const savedRun = includeSavedRun ? eng.exportSavedRun() : null;
-      return flushCloudSync(exported.stats, exported.camos, savedRun ?? undefined);
+      if (includeSavedRun && !savedRun) {
+        const errMsg = 'Only the match Host can save an active Co-op mission.';
+        const seq = ++saveSeqRef.current;
+        setSaveError(errMsg);
+        setSaveStatus('error');
+        setSaveToast({
+          id: seq,
+          phase: 'error',
+          title: 'HOST REQUIRED TO SAVE',
+          subtitle: errMsg,
+          durationMs: 4200,
+        });
+        scheduleSaveToastDismiss(seq, 4200);
+        return false;
+      }
+      const isCoopRun = savedRun?.mode === 'coop';
+      const sectorName = savedRun ? MAP_NAMES[savedRun.mapStage] ?? `Sector ${savedRun.mapStage}` : null;
+      const mateCount = isCoopRun ? savedRun?.coopPlayers?.length ?? 0 : 0;
+      const subtitle = savedRun
+        ? `Wave ${savedRun.wave}${sectorName ? ` • ${sectorName}` : ''}${
+            mateCount > 0 ? ` • +${mateCount} squad mate${mateCount === 1 ? '' : 's'} saved` : ''
+          }`
+        : 'Operator career stats & camos';
+      const savingTitle = contextLabel
+        ? `${contextLabel}...`
+        : isCoopRun
+          ? 'SAVING CO-OP MISSION...'
+          : includeSavedRun
+            ? 'SAVING MISSION...'
+            : 'SAVING PROFILE...';
+      const savedTitle = isCoopRun
+        ? 'CO-OP MISSION SAVED'
+        : includeSavedRun
+          ? 'MISSION SAVED'
+          : 'PROFILE SAVED';
+      return flushCloudSync(exported.stats, exported.camos, savedRun ?? undefined, {
+        showToast: true,
+        savingTitle,
+        savedTitle,
+        subtitle,
+        canRetry: true,
+      });
+    },
+    [flushCloudSync, scheduleSaveToastDismiss]
+  );
+
+  const handleRetryLastSave = useCallback(() => {
+    const last = lastManualSaveRef.current;
+    if (!last) return;
+    void handleSaveProgressNow(last.includeSavedRun, last.contextLabel);
+  }, [handleSaveProgressNow]);
+
+  const handleEquipTitles = useCallback(
+    async (nextTitles: PlayerTitleId[]): Promise<boolean> => {
+      const current = profileRef.current;
+      if (!current) return false;
+      const cleanTitles = sanitizePlayerTitles(nextTitles);
+      const exported = engineRef.current?.exportProfileProgress();
+      const effectiveStats: PersistentStats = exported
+        ? {
+            bestScore: Math.max(current.stats.bestScore, exported.stats.bestScore),
+            bestWave: Math.max(current.stats.bestWave, exported.stats.bestWave),
+            bestKills: Math.max(current.stats.bestKills, exported.stats.bestKills),
+            totalKills: Math.max(current.stats.totalKills, exported.stats.totalKills),
+            gamesPlayed: Math.max(current.stats.gamesPlayed, exported.stats.gamesPlayed),
+            weaponKills: { ...current.stats.weaponKills, ...exported.stats.weaponKills },
+            weaponHeadshots: { ...current.stats.weaponHeadshots, ...exported.stats.weaponHeadshots },
+          }
+        : current.stats;
+      const effectiveCamos: PlayerCamosData = exported?.camos ?? current.camos;
+
+      for (const id of cleanTitles) {
+        if (!isPlayerTitleUnlocked(id, effectiveStats, effectiveCamos)) {
+          return false;
+        }
+      }
+
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+      pendingProgressRef.current = null;
+
+      const primaryTitle = cleanTitles[0] ?? null;
+      const optimistic: PlayerProfileData = {
+        ...current,
+        stats: effectiveStats,
+        camos: effectiveCamos,
+        equippedTitle: primaryTitle,
+        equippedTitles: cleanTitles,
+      };
+      profileRef.current = optimistic;
+      setProfile(optimistic);
+      engineRef.current?.setEquippedTitles(cleanTitles);
+      setLeaderboard((prev) => upsertLeaderboardEntry(prev, optimistic));
+
+      const equippedNames = cleanTitles.map((id) => PLAYER_TITLES[id].name);
+      const joinedNames = equippedNames.join(' • ');
+      return flushCloudSync(
+        effectiveStats,
+        effectiveCamos,
+        undefined,
+        {
+          showToast: true,
+          compact: true,
+          savingTitle: cleanTitles.length > 0 ? 'UPDATING TITLES...' : 'CLEARING TITLES...',
+          savedTitle:
+            cleanTitles.length === 2
+              ? `2 TITLES EQUIPPED`
+              : cleanTitles.length === 1
+                ? `TITLE EQUIPPED: ${equippedNames[0].toUpperCase()}`
+                : 'TITLES CLEARED',
+          subtitle:
+            cleanTitles.length > 0
+              ? `${current.displayName} • ${joinedNames}`
+              : `No custom titles on ${current.displayName}`,
+        },
+        { equippedTitle: primaryTitle, equippedTitles: cleanTitles }
+      );
     },
     [flushCloudSync]
   );
@@ -641,6 +981,15 @@ function DeadZoneAppInner() {
     }
   }, []);
 
+  const handleRemoveCoopLeaderboardEntry = useCallback(async (runId: string): Promise<void> => {
+    const entries = await removeCoopLeaderboardEntry(runId, profileRef.current);
+    if (entries) {
+      setCoopLeaderboard(entries);
+    } else {
+      setCoopLeaderboard((prev) => prev.filter((e) => e.id !== runId));
+    }
+  }, []);
+
   const handleStartFreshSoloRun = useCallback(() => {
     const eng = engineRef.current;
     if (!eng) return;
@@ -688,6 +1037,7 @@ function DeadZoneAppInner() {
     setNeedsProfileSetup(false);
     setWelcomeBanner(null);
     setLeaderboard([]);
+    setCoopLeaderboard([]);
     setOnlinePlayers([]);
     setAdminJoinedBanner(null);
     knownCoopAdminIdsRef.current.clear();
@@ -752,6 +1102,8 @@ function DeadZoneAppInner() {
             isGuest={isGuest}
             leaderboard={leaderboard}
             leaderboardLoading={leaderboardLoading}
+            coopLeaderboard={coopLeaderboard}
+            coopLeaderboardLoading={coopLeaderboardLoading}
             onlinePlayers={onlinePlayers}
             selfOnlineUid={activeOnlineUid}
             saveStatus={saveStatus}
@@ -766,6 +1118,8 @@ function DeadZoneAppInner() {
             onSignOut={handleSignOut}
             onOpenAuthGate={handleOpenAuthGateFromGuest}
             onRemoveLeaderboardScore={handleRemoveLeaderboardScore}
+            onRemoveCoopLeaderboardEntry={handleRemoveCoopLeaderboardEntry}
+            onEquipTitles={handleEquipTitles}
           />
         </>
       )}
@@ -777,6 +1131,8 @@ function DeadZoneAppInner() {
             key={welcomeBanner.username}
             username={welcomeBanner.username}
             isNewAccount={welcomeBanner.isNew}
+            equippedTitle={welcomeBanner.equippedTitle}
+            equippedTitles={welcomeBanner.equippedTitles}
             onComplete={handleWelcomeDone}
           />
         )}
@@ -793,6 +1149,14 @@ function DeadZoneAppInner() {
             adminName={adminJoinedBanner.name}
           />
         )}
+
+      {!docsCoverVisible && !showFullScreenGate && (
+        <SaveFeedbackToast
+          toast={saveToast}
+          onDismiss={handleDismissSaveToast}
+          onRetry={handleRetryLastSave}
+        />
+      )}
 
       <DocsCoverOverlay visible={docsCoverVisible} onClose={() => setDocsCoverVisible(false)} />
     </div>

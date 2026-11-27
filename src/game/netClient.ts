@@ -1,8 +1,17 @@
 import Peer, { type DataConnection } from 'peerjs';
-import { isAdminDeveloper, type CamoId, type WeaponId } from './config';
+import {
+  isAdminDeveloper,
+  sanitizePlayerTitles,
+  ZOMBIE_TYPES,
+  type CamoId,
+  type PlayerTitleId,
+  type WeaponId,
+  type ZombieTypeKey,
+} from './config';
 import {
   SWAT_BADGE_COLORS,
   type AdminPlayerGiftPayload,
+  type AdminWorldActionPayload,
   type ClientToServerMsg,
   type MultiplayerLobbyState,
   type MultiplayerPauseInfo,
@@ -157,6 +166,7 @@ export class CoopNetClient {
   private onLobbyChange: (state: MultiplayerLobbyState) => void;
   private onGameMsg: (msg: ServerToClientMsg) => void;
   private disposed = false;
+  private selfTitleIds: PlayerTitleId[] = [];
 
   public state: MultiplayerLobbyState = {
     connected: false,
@@ -192,6 +202,23 @@ export class CoopNetClient {
     this.state = { ...this.state, selfName: cleaned };
     if (cleaned.trim()) saveCallsign(cleaned.trim());
     this.emitLobby();
+  }
+
+  public setTitleIds(titleIds: PlayerTitleId[]): void {
+    const clean = sanitizePlayerTitles(titleIds);
+    this.selfTitleIds = clean;
+    const primary = clean[0] ?? null;
+    if (this.hostRoom) {
+      this.hostRoom.hostPlayer.titleIds = clean;
+      this.hostRoom.hostPlayer.titleId = primary;
+      this.hostBroadcastRoomState(this.hostRoom);
+    } else if (this.guestConn && this.guestConn.open) {
+      this.send({ type: 'room:title', titleId: primary, titleIds: clean });
+    }
+  }
+
+  public setTitleId(titleId: PlayerTitleId | null): void {
+    this.setTitleIds(titleId ? [titleId] : []);
   }
 
   public clearError(): void {
@@ -436,6 +463,14 @@ export class CoopNetClient {
       return;
     }
 
+    if (msg.type === 'room:title') {
+      const cleanTitles = sanitizePlayerTitles(msg.titleIds, msg.titleId);
+      senderPlayer.titleIds = cleanTitles;
+      senderPlayer.titleId = cleanTitles[0] ?? null;
+      this.hostBroadcastRoomState(room);
+      return;
+    }
+
     if (msg.type === 'match:start') {
       if (!isSenderHost) return;
       room.inGame = true;
@@ -449,6 +484,8 @@ export class CoopNetClient {
         p.hp = 100;
         p.maxHp = 100;
         p.kills = 0;
+        p.headshots = 0;
+        p.credits = 200;
         p.score = 0;
       };
       resetSummary(room.hostPlayer);
@@ -520,6 +557,8 @@ export class CoopNetClient {
       const maxHp = clampNum(s.maxHp, 1, 2000, 100);
       const downed = Boolean(s.downed);
       const kills = Math.floor(clampNum(s.kills, 0, 1_000_000, 0));
+      const headshots = Math.floor(clampNum(s.headshots, 0, 1_000_000, 0));
+      const credits = Math.floor(clampNum(s.credits, 0, 100_000_000, 0));
       const score = Math.floor(clampNum(s.score, 0, 100_000_000, 0));
 
       senderPlayer.hp = hp;
@@ -528,6 +567,8 @@ export class CoopNetClient {
       senderPlayer.alive = hp > 0 && !downed;
       senderPlayer.weapon = weapon;
       senderPlayer.kills = kills;
+      senderPlayer.headshots = headshots;
+      senderPlayer.credits = credits;
       senderPlayer.score = score;
 
       this.hostBroadcast(
@@ -550,6 +591,8 @@ export class CoopNetClient {
             walking: Boolean(s.walking),
             reloading: Boolean(s.reloading),
             kills,
+            headshots,
+            credits,
             score,
           },
         },
@@ -583,6 +626,7 @@ export class CoopNetClient {
             color: clampNum(fx.color, 0, 0xffffff, 0xfde047),
             radius: fx.radius !== undefined ? clampNum(fx.radius, 0.1, 30, 5) : undefined,
             charge: fx.charge !== undefined ? clampNum(fx.charge, 0, 1, 0.5) : undefined,
+            turretId: typeof fx.turretId === 'string' ? fx.turretId.slice(0, 48) : undefined,
           },
         },
         senderId
@@ -590,8 +634,29 @@ export class CoopNetClient {
       return;
     }
 
+    if (msg.type === 'combat:zombie_died') {
+      if (!isSenderHost) return;
+      this.hostBroadcast(
+        room,
+        {
+          type: 'combat:zombie_died',
+          zombieId: Math.floor(clampNum(msg.zombieId, 0, 1e9, 0)),
+          isHeadshot: Boolean(msg.isHeadshot),
+          isExplosion: Boolean(msg.isExplosion),
+          fromX: clampNum(msg.fromX, -120, 120, 0),
+          fromZ: clampNum(msg.fromZ, -120, 120, 0),
+        },
+        room.hostId
+      );
+      return;
+    }
+
     if (msg.type === 'combat:hit_zombie') {
       if (isSenderHost || !Array.isArray(msg.hitPt)) return;
+      const kb: [number, number] | undefined =
+        Array.isArray(msg.knockback) && msg.knockback.length >= 2
+          ? [clampNum(msg.knockback[0], -25, 25, 0), clampNum(msg.knockback[1], -25, 25, 0)]
+          : undefined;
       this.handleServerMessage({
         type: 'combat:hit_zombie',
         fromId: senderId,
@@ -604,6 +669,7 @@ export class CoopNetClient {
           clampNum(msg.hitPt[2], -120, 120, 0),
         ],
         ammoMod: msg.ammoMod,
+        knockback: kb,
       });
       return;
     }
@@ -621,6 +687,7 @@ export class CoopNetClient {
         radius: clampNum(msg.radius, 1, 30, 8),
         maxDamage: Math.round(clampNum(msg.maxDamage, 1, 5_000_000, 300)),
         colorHex: clampNum(msg.colorHex, 0, 0xffffff, 0xf97316),
+        empStun: Boolean(msg.empStun),
       });
       return;
     }
@@ -635,6 +702,7 @@ export class CoopNetClient {
         score: Math.round(clampNum(msg.score, 0, 500000, 0)),
         isKill: Boolean(msg.isKill),
         isHeadshot: Boolean(msg.isHeadshot),
+        isClose: Boolean(msg.isClose),
       });
       return;
     }
@@ -686,8 +754,8 @@ export class CoopNetClient {
       this.sendToConn(target.conn, {
         type: 'player:damage',
         dmg: Math.round(clampNum(msg.dmg, 1, 5000, 10)),
-        sx: clampNum(msg.sx, -80, 80, 0),
-        sz: clampNum(msg.sz, -80, 80, 0),
+        sx: clampNum(msg.sx, -120, 120, 0),
+        sz: clampNum(msg.sz, -120, 120, 0),
       });
       return;
     }
@@ -796,17 +864,85 @@ export class CoopNetClient {
       return;
     }
 
+    if (msg.type === 'admin:world_action' && msg.action && typeof msg.action === 'object') {
+      if (!isAdminDeveloper(senderPlayer.name)) return;
+      const a = msg.action;
+      let sanitizedAction: AdminWorldActionPayload | null = null;
+      if (a.kind === 'jump_wave') {
+        sanitizedAction = { kind: 'jump_wave', wave: Math.round(clampNum(a.wave, 1, 9999, 1)) };
+      } else if (a.kind === 'switch_map') {
+        sanitizedAction = { kind: 'switch_map', mapStage: a.mapStage === 2 ? 2 : a.mapStage === 3 ? 3 : 1 };
+      } else if (a.kind === 'repair_doors' || a.kind === 'nuke') {
+        sanitizedAction = { kind: a.kind };
+      } else if (a.kind === 'kill_all') {
+        sanitizedAction = { kind: 'kill_all', clearWaveQueue: Boolean(a.clearWaveQueue) };
+      } else if (a.kind === 'freeze_zombies') {
+        sanitizedAction = { kind: 'freeze_zombies', enabled: Boolean(a.enabled) };
+      } else if (a.kind === 'spawn_zombie' && typeof a.zombieType === 'string' && a.zombieType in ZOMBIE_TYPES) {
+        sanitizedAction = {
+          kind: 'spawn_zombie',
+          zombieType: a.zombieType as ZombieTypeKey,
+          count: Math.round(clampNum(a.count, 1, 20, 1)),
+        };
+      }
+      if (!sanitizedAction) return;
+      this.handleServerMessage({
+        type: 'admin:world_action',
+        fromName: senderPlayer.name,
+        action: sanitizedAction,
+      });
+      return;
+    }
+
+    if (msg.type === 'coop:time_freeze') {
+      if (!room.inGame || room.missionEnded) return;
+      const duration = clampNum(msg.duration, 0.5, 20, 5);
+      this.hostBroadcast(
+        room,
+        {
+          type: 'coop:time_freeze',
+          fromId: senderId,
+          fromName: senderPlayer.name,
+          duration,
+        },
+        senderId
+      );
+      return;
+    }
+
     if (msg.type === 'deploy:placed') {
       const stage = msg.mapStage === 2 ? 2 : msg.mapStage === 3 ? 3 : 1;
+      const cleanId =
+        typeof msg.id === 'string' && msg.id.trim().length > 0
+          ? msg.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48)
+          : undefined;
       this.hostBroadcast(
         room,
         {
           type: 'deploy:placed',
           fromId: senderId,
+          id: cleanId,
           kind: msg.kind === 'turret' ? 'turret' : 'mine',
-          x: clampNum(msg.x, -60, 60, 0),
-          z: clampNum(msg.z, -60, 60, 0),
+          x: clampNum(msg.x, -120, 120, 0),
+          z: clampNum(msg.z, -120, 120, 0),
           mapStage: stage,
+        },
+        senderId
+      );
+      return;
+    }
+
+    if (msg.type === 'deploy:removed') {
+      const cleanId =
+        typeof msg.id === 'string' ? msg.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48) : '';
+      if (!cleanId) return;
+      this.hostBroadcast(
+        room,
+        {
+          type: 'deploy:removed',
+          fromId: senderId,
+          id: cleanId,
+          kind: msg.kind === 'turret' ? 'turret' : 'mine',
         },
         senderId
       );
@@ -841,6 +977,28 @@ export class CoopNetClient {
         },
         senderId
       );
+      return;
+    }
+
+    if (msg.type === 'coop:player_loadout' && msg.loadout && typeof msg.loadout === 'object') {
+      if (isSenderHost) return;
+      this.handleServerMessage({
+        type: 'coop:player_loadout',
+        fromId: senderId,
+        loadout: msg.loadout,
+      });
+      return;
+    }
+
+    if (msg.type === 'coop:restore_player' && msg.loadout && typeof msg.loadout === 'object') {
+      if (!isSenderHost) return;
+      const target = room.guests.get(msg.targetId);
+      if (target) {
+        this.sendToConn(target.conn, {
+          type: 'coop:restore_player',
+          loadout: msg.loadout,
+        });
+      }
       return;
     }
 
@@ -1005,6 +1163,8 @@ export class CoopNetClient {
       const hostPlayer: MultiplayerPlayerSummary = {
         id,
         name: clean,
+        titleId: this.selfTitleIds[0] ?? null,
+        titleIds: [...this.selfTitleIds],
         slotIndex: 0,
         badgeColor: SWAT_BADGE_COLORS[0],
         isHost: true,
@@ -1090,9 +1250,12 @@ export class CoopNetClient {
           const existing = room.guests.get(guestId);
           const slot = existing ? existing.player.slotIndex : this.assignNextHostSlot(room);
           const guestName = sanitizeName(msg.name, slot);
+          const guestTitleIds = sanitizePlayerTitles(msg.titleIds, msg.titleId);
           const player: MultiplayerPlayerSummary = {
             id: guestId,
             name: guestName,
+            titleId: guestTitleIds[0] ?? null,
+            titleIds: guestTitleIds,
             slotIndex: slot,
             badgeColor: SWAT_BADGE_COLORS[slot % SWAT_BADGE_COLORS.length],
             isHost: false,
@@ -1285,6 +1448,8 @@ export class CoopNetClient {
           type: 'room:join',
           code: cleanCode,
           name: cleanName,
+          titleId: this.selfTitleIds[0] ?? null,
+          titleIds: [...this.selfTitleIds],
         });
       });
 

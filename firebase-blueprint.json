@@ -34,6 +34,17 @@
           "type": "object",
           "description": "Unlocked weapon camos and equipped camos per weapon."
         },
+        "equippedTitle": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-z0-9_]+$",
+          "description": "Primary unlocked operator title ID displayed beside the player's name."
+        },
+        "equippedTitles": {
+          "type": "array",
+          "description": "Up to 2 unlocked operator title IDs displayed beside the player's name."
+        },
         "savedRun": {
           "type": "object",
           "description": "Legacy single saved solo match progress snapshot kept for backwards compatibility."
@@ -80,6 +91,17 @@
           "maxLength": 20,
           "pattern": "^[a-z0-9_\\-]+$",
           "description": "Normalized username key."
+        },
+        "equippedTitle": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-z0-9_]+$",
+          "description": "Primary unlocked operator title ID shown beside the player's name on the leaderboard."
+        },
+        "equippedTitles": {
+          "type": "array",
+          "description": "Up to 2 unlocked operator title IDs shown beside the player's name on the leaderboard."
         },
         "bestScore": {
           "type": "number",
@@ -215,6 +237,17 @@
           "type": "object",
           "description": "Unlocked and equipped weapon camos."
         },
+        "equippedTitle": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-z0-9_]+$",
+          "description": "Primary unlocked operator title ID."
+        },
+        "equippedTitles": {
+          "type": "array",
+          "description": "Up to 2 unlocked operator title IDs."
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time",
@@ -241,6 +274,17 @@
           "maxLength": 18,
           "pattern": "^[a-zA-Z0-9 _\\-]+$",
           "description": "Player operator callsign displayed in the live online roster."
+        },
+        "equippedTitle": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-z0-9_]+$",
+          "description": "Primary unlocked operator title ID displayed beside the callsign in the live online roster."
+        },
+        "equippedTitles": {
+          "type": "array",
+          "description": "Up to 2 unlocked operator title IDs displayed beside the callsign in the live online roster."
         },
         "status": {
           "type": "string",
@@ -281,6 +325,67 @@
         }
       },
       "required": ["uid", "displayName", "status", "wave", "mapStage", "coopRoomCode", "coopPlayers", "coopMaxPlayers", "coopIsHost", "updatedAt"]
+    },
+    "CoopLeaderboardEntry": {
+      "title": "CoopLeaderboardEntry",
+      "description": "Public co-op squad match record storing squad size, wave achieved, combined squad totals, and each player's independent points, kills, headshots, and credits.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique identifier for the co-op run."
+        },
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the co-op host who recorded the match."
+        },
+        "hostName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20,
+          "description": "Display name of the co-op match host."
+        },
+        "playerCount": {
+          "type": "number",
+          "description": "Number of SWAT players in the co-op match (2 to 4)."
+        },
+        "wave": {
+          "type": "number",
+          "description": "Highest wave reached in this co-op match."
+        },
+        "mapStage": {
+          "type": "number",
+          "description": "Arena sector reached (1, 2, or 3)."
+        },
+        "combinedScore": {
+          "type": "number",
+          "description": "Total combined points scored by all squad members."
+        },
+        "combinedKills": {
+          "type": "number",
+          "description": "Total combined zombie kills by all squad members."
+        },
+        "combinedHeadshots": {
+          "type": "number",
+          "description": "Total combined headshots by all squad members."
+        },
+        "players": {
+          "type": "array",
+          "description": "Independent stats for each player in the co-op match (up to 4 players: name, usernameKey, isHost, score, kills, headshots, credits, titleIds)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last co-op leaderboard update."
+        }
+      },
+      "required": ["id", "hostUid", "hostName", "playerCount", "wave", "mapStage", "combinedScore", "combinedKills", "combinedHeadshots", "players", "updatedAt"]
     }
   },
   "firestore": {
@@ -298,7 +403,11 @@
     },
     "/leaderboard/{userId}": {
       "schema": { "$ref": "#/entities/LeaderboardEntry" },
-      "description": "Public leaderboard entries readable by signed-in players, writable by the owning player, and resettable to 0 by verified admins."
+      "description": "Public leaderboard entries readable by signed-in players, writable by the owning player, and resettable to 0 by the owning player or verified admins."
+    },
+    "/coopLeaderboard/{runId}": {
+      "schema": { "$ref": "#/entities/CoopLeaderboardEntry" },
+      "description": "Public co-op squad leaderboard entries readable by signed-in players, writable by the match host, and removable by the host or verified admins."
     },
     "/usernames/{usernameKey}": {
       "schema": { "$ref": "#/entities/UsernameReservation" },

@@ -52,6 +52,17 @@ service cloud.firestore {
       return name is string && name.size() >= 3 && name.size() <= 18 && name.matches('^[a-zA-Z0-9 _\\-]+$');
     }
 
+    function isValidTitleId(val) {
+      return val == null || (val is string && val.size() >= 1 && val.size() <= 32 && val.matches('^[a-z0-9_]+$'));
+    }
+
+    function isValidTitleList(val) {
+      return val is list
+        && val.size() <= 2
+        && (val.size() < 1 || (val[0] is string && val[0].size() >= 1 && val[0].size() <= 32 && val[0].matches('^[a-z0-9_]+$')))
+        && (val.size() < 2 || (val[1] is string && val[1].size() >= 1 && val[1].size() <= 32 && val[1].matches('^[a-z0-9_]+$')));
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -90,6 +101,7 @@ service cloud.firestore {
         && (!('mode' in run) || (run.mode is string && run.mode in ['solo', 'coop']))
         && (!('coopPlayerCount' in run) || (run.coopPlayerCount is number && run.coopPlayerCount >= 1 && run.coopPlayerCount <= 4))
         && (!('coopRoomCode' in run) || run.coopRoomCode == null || (run.coopRoomCode is string && run.coopRoomCode.size() <= 10))
+        && (!('coopPlayers' in run) || (run.coopPlayers is list && run.coopPlayers.size() <= 4))
         && run.wave is number && run.wave >= 1 && run.wave <= 10000
         && run.mapStage is number && run.mapStage >= 1 && run.mapStage <= 3
         && run.credits is number && run.credits >= 0 && run.credits <= 100000000
@@ -110,12 +122,14 @@ service cloud.firestore {
 
     function isValidPlayerProfile(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'usernameKey', 'stats', 'camos', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'usernameKey', 'stats', 'camos', 'savedRun', 'savedRuns', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'usernameKey', 'stats', 'camos', 'equippedTitle', 'equippedTitles', 'savedRun', 'savedRuns', 'createdAt', 'updatedAt'])
         && data.uid is string && data.uid == request.auth.uid && data.uid == userId
         && isValidDisplayName(data.displayName)
         && isValidUsernameKey(data.usernameKey)
         && isValidStatsMap(data.stats)
         && isValidCamosMap(data.camos)
+        && (!('equippedTitle' in data) || isValidTitleId(data.equippedTitle))
+        && (!('equippedTitles' in data) || isValidTitleList(data.equippedTitles))
         && (!('savedRun' in data) || isValidSavedRun(data.savedRun))
         && (!('savedRuns' in data) || isValidSavedRunsList(data.savedRuns))
         && data.createdAt is timestamp
@@ -124,16 +138,53 @@ service cloud.firestore {
 
     function isValidLeaderboardEntry(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'usernameKey', 'bestScore', 'bestWave', 'bestKills', 'totalKills', 'gamesPlayed', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'usernameKey', 'bestScore', 'bestWave', 'bestKills', 'totalKills', 'gamesPlayed', 'resetAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'usernameKey', 'equippedTitle', 'equippedTitles', 'bestScore', 'bestWave', 'bestKills', 'totalKills', 'gamesPlayed', 'resetAt', 'updatedAt'])
         && data.uid is string && data.uid == userId
         && isValidDisplayName(data.displayName)
         && isValidUsernameKey(data.usernameKey)
+        && (!('equippedTitle' in data) || isValidTitleId(data.equippedTitle))
+        && (!('equippedTitles' in data) || isValidTitleList(data.equippedTitles))
         && data.bestScore is number && data.bestScore >= 0 && data.bestScore <= 1000000000
         && data.bestWave is number && data.bestWave >= 1 && data.bestWave <= 10000
         && data.bestKills is number && data.bestKills >= 0 && data.bestKills <= 10000000
         && data.totalKills is number && data.totalKills >= 0 && data.totalKills <= 100000000
         && data.gamesPlayed is number && data.gamesPlayed >= 0 && data.gamesPlayed <= 1000000
         && (!('resetAt' in data) || data.resetAt is timestamp)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCoopLeaderboardPlayer(p) {
+      return p is map
+        && p.keys().hasAll(['name', 'usernameKey', 'isHost', 'score', 'kills', 'headshots', 'credits', 'titleIds'])
+        && p.keys().hasOnly(['name', 'usernameKey', 'isHost', 'score', 'kills', 'headshots', 'credits', 'titleIds'])
+        && p.name is string && p.name.size() >= 1 && p.name.size() <= 20
+        && p.usernameKey is string && p.usernameKey.size() >= 1 && p.usernameKey.size() <= 24 && p.usernameKey.matches('^[a-z0-9_\\-]+$')
+        && p.isHost is bool
+        && p.score is number && p.score >= 0 && p.score <= 1000000000
+        && p.kills is number && p.kills >= 0 && p.kills <= 10000000
+        && p.headshots is number && p.headshots >= 0 && p.headshots <= 10000000
+        && p.credits is number && p.credits >= 0 && p.credits <= 100000000
+        && isValidTitleList(p.titleIds);
+    }
+
+    function isValidCoopLeaderboardEntry(data, runId) {
+      return data.keys().hasAll(['id', 'hostUid', 'hostName', 'playerCount', 'wave', 'mapStage', 'combinedScore', 'combinedKills', 'combinedHeadshots', 'players', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'hostUid', 'hostName', 'playerCount', 'wave', 'mapStage', 'combinedScore', 'combinedKills', 'combinedHeadshots', 'players', 'updatedAt'])
+        && data.id is string && isValidId(data.id) && data.id == runId
+        && data.hostUid is string && isValidId(data.hostUid)
+        && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 20
+        && data.playerCount is number && data.playerCount >= 2 && data.playerCount <= 4
+        && data.wave is number && data.wave >= 1 && data.wave <= 10000
+        && data.mapStage is number && data.mapStage >= 1 && data.mapStage <= 3
+        && data.combinedScore is number && data.combinedScore >= 0 && data.combinedScore <= 4000000000
+        && data.combinedKills is number && data.combinedKills >= 0 && data.combinedKills <= 40000000
+        && data.combinedHeadshots is number && data.combinedHeadshots >= 0 && data.combinedHeadshots <= 40000000
+        && data.players is list && data.players.size() >= 2 && data.players.size() <= 4
+        && data.players.size() == data.playerCount
+        && isValidCoopLeaderboardPlayer(data.players[0])
+        && isValidCoopLeaderboardPlayer(data.players[1])
+        && (data.players.size() < 3 || isValidCoopLeaderboardPlayer(data.players[2]))
+        && (data.players.size() < 4 || isValidCoopLeaderboardPlayer(data.players[3]))
         && data.updatedAt is timestamp;
     }
 
@@ -162,18 +213,22 @@ service cloud.firestore {
 
     function isValidProgressState(data, userId) {
       return data.keys().hasAll(['uid', 'stats', 'camos', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'stats', 'camos', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'stats', 'camos', 'equippedTitle', 'equippedTitles', 'updatedAt'])
         && data.uid is string && data.uid == request.auth.uid && data.uid == userId
         && isValidStatsMap(data.stats)
         && isValidCamosMap(data.camos)
+        && (!('equippedTitle' in data) || isValidTitleId(data.equippedTitle))
+        && (!('equippedTitles' in data) || isValidTitleList(data.equippedTitles))
         && data.updatedAt is timestamp;
     }
 
     function isValidOnlinePresence(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'status', 'wave', 'mapStage', 'coopRoomCode', 'coopPlayers', 'coopMaxPlayers', 'coopIsHost', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'status', 'wave', 'mapStage', 'coopRoomCode', 'coopPlayers', 'coopMaxPlayers', 'coopIsHost', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'equippedTitle', 'equippedTitles', 'status', 'wave', 'mapStage', 'coopRoomCode', 'coopPlayers', 'coopMaxPlayers', 'coopIsHost', 'updatedAt'])
         && data.uid is string && data.uid == request.auth.uid && data.uid == userId
         && isValidDisplayName(data.displayName)
+        && (!('equippedTitle' in data) || isValidTitleId(data.equippedTitle))
+        && (!('equippedTitles' in data) || isValidTitleList(data.equippedTitles))
         && data.status is string && data.status in ['menu', 'solo', 'coop_lobby', 'coop_playing']
         && data.wave is number && data.wave >= 1 && data.wave <= 10000
         && data.mapStage is number && data.mapStage >= 1 && data.mapStage <= 3
@@ -211,7 +266,7 @@ service cloud.firestore {
             && incoming().uid == existing().uid
             && incoming().usernameKey == existing().usernameKey
             && incoming().createdAt == existing().createdAt
-            && incoming().diff(existing()).affectedKeys().hasOnly(['stats', 'camos', 'savedRun', 'savedRuns', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['stats', 'camos', 'equippedTitle', 'equippedTitles', 'savedRun', 'savedRuns', 'updatedAt'])
           ) || (
             // Action: Owner-only self-repair of legacy/drifted profile into strict PlayerProfile schema
             !isValidPlayerProfile(existing(), userId)
@@ -221,8 +276,8 @@ service cloud.firestore {
                 ? incoming().createdAt == request.time
                 : incoming().createdAt == existing().createdAt
             )
-            && incoming().diff(existing()).addedKeys().hasOnly(['uid', 'displayName', 'usernameKey', 'stats', 'camos', 'savedRun', 'savedRuns', 'createdAt', 'updatedAt'])
-            && incoming().diff(existing()).changedKeys().hasOnly(['uid', 'displayName', 'usernameKey', 'stats', 'camos', 'savedRun', 'savedRuns', 'createdAt', 'updatedAt'])
+            && incoming().diff(existing()).addedKeys().hasOnly(['uid', 'displayName', 'usernameKey', 'stats', 'camos', 'equippedTitle', 'equippedTitles', 'savedRun', 'savedRuns', 'createdAt', 'updatedAt'])
+            && incoming().diff(existing()).changedKeys().hasOnly(['uid', 'displayName', 'usernameKey', 'stats', 'camos', 'equippedTitle', 'equippedTitles', 'savedRun', 'savedRuns', 'createdAt', 'updatedAt'])
           )
         );
       allow delete: if false;
@@ -265,7 +320,7 @@ service cloud.firestore {
           && isValidProgressState(incoming(), userId)
           && incoming().uid == existing().uid
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['stats', 'camos', 'updatedAt'])
+          && incoming().diff(existing()).affectedKeys().hasOnly(['stats', 'camos', 'equippedTitle', 'equippedTitles', 'updatedAt'])
           && exists(/databases/$(database)/documents/profiles/$(userId));
         allow delete: if false;
       }
@@ -293,7 +348,7 @@ service cloud.firestore {
             && incoming().uid == existing().uid
             && incoming().usernameKey == existing().usernameKey
             && (!('resetAt' in existing()) ? !('resetAt' in incoming()) : ('resetAt' in incoming() && incoming().resetAt == existing().resetAt))
-            && incoming().diff(existing()).affectedKeys().hasOnly(['bestScore', 'bestWave', 'bestKills', 'totalKills', 'gamesPlayed', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['equippedTitle', 'equippedTitles', 'bestScore', 'bestWave', 'bestKills', 'totalKills', 'gamesPlayed', 'updatedAt'])
           ) || (
             // Action: Owner resets their own current leaderboard score
             isOwner(userId)
@@ -307,15 +362,15 @@ service cloud.firestore {
             && incoming().bestWave == 1
             && incoming().bestKills == 0
             && incoming().resetAt == request.time
-            && incoming().diff(existing()).affectedKeys().hasOnly(['bestScore', 'bestWave', 'bestKills', 'resetAt', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['equippedTitle', 'equippedTitles', 'bestScore', 'bestWave', 'bestKills', 'resetAt', 'updatedAt'])
           ) || (
             // Action: Owner repair of legacy leaderboard entry
             isOwner(userId)
             && !isValidLeaderboardEntry(existing(), userId)
             && (!('uid' in existing()) || !(existing().uid is string) || existing().uid == '' || incoming().uid == existing().uid)
             && (!('resetAt' in incoming()) || (incoming().resetAt == request.time && incoming().bestScore == 0 && incoming().bestWave == 1 && incoming().bestKills == 0))
-            && incoming().diff(existing()).addedKeys().hasOnly(['uid', 'displayName', 'usernameKey', 'bestScore', 'bestWave', 'bestKills', 'totalKills', 'gamesPlayed', 'resetAt', 'updatedAt'])
-            && incoming().diff(existing()).changedKeys().hasOnly(['uid', 'displayName', 'usernameKey', 'bestScore', 'bestWave', 'bestKills', 'totalKills', 'gamesPlayed', 'resetAt', 'updatedAt'])
+            && incoming().diff(existing()).addedKeys().hasOnly(['uid', 'displayName', 'usernameKey', 'equippedTitle', 'equippedTitles', 'bestScore', 'bestWave', 'bestKills', 'totalKills', 'gamesPlayed', 'resetAt', 'updatedAt'])
+            && incoming().diff(existing()).changedKeys().hasOnly(['uid', 'displayName', 'usernameKey', 'equippedTitle', 'equippedTitles', 'bestScore', 'bestWave', 'bestKills', 'totalKills', 'gamesPlayed', 'resetAt', 'updatedAt'])
           ) || (
             // Action: Admin resets a player's current leaderboard score (player remains able to re-enter on future runs)
             isAdmin()
@@ -329,7 +384,7 @@ service cloud.firestore {
             && incoming().bestWave == 1
             && incoming().bestKills == 0
             && incoming().resetAt == request.time
-            && incoming().diff(existing()).affectedKeys().hasOnly(['bestScore', 'bestWave', 'bestKills', 'resetAt', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['equippedTitle', 'equippedTitles', 'bestScore', 'bestWave', 'bestKills', 'resetAt', 'updatedAt'])
           ) || (
             // Action: Admin resets and repairs a legacy leaderboard entry to 0
             isAdmin()
@@ -339,11 +394,32 @@ service cloud.firestore {
             && incoming().bestWave == 1
             && incoming().bestKills == 0
             && incoming().resetAt == request.time
-            && incoming().diff(existing()).addedKeys().hasOnly(['uid', 'displayName', 'usernameKey', 'bestScore', 'bestWave', 'bestKills', 'totalKills', 'gamesPlayed', 'resetAt', 'updatedAt'])
-            && incoming().diff(existing()).changedKeys().hasOnly(['uid', 'displayName', 'usernameKey', 'bestScore', 'bestWave', 'bestKills', 'totalKills', 'gamesPlayed', 'resetAt', 'updatedAt'])
+            && incoming().diff(existing()).addedKeys().hasOnly(['uid', 'displayName', 'usernameKey', 'equippedTitle', 'equippedTitles', 'bestScore', 'bestWave', 'bestKills', 'totalKills', 'gamesPlayed', 'resetAt', 'updatedAt'])
+            && incoming().diff(existing()).changedKeys().hasOnly(['uid', 'displayName', 'usernameKey', 'equippedTitle', 'equippedTitles', 'bestScore', 'bestWave', 'bestKills', 'totalKills', 'gamesPlayed', 'resetAt', 'updatedAt'])
           )
         );
-      allow delete: if false;
+      allow delete: if (isOwner(userId) || isAdmin()) && isValidId(userId);
+    }
+
+    // 2b. Public Co-op Squad Leaderboard (multi-player squad runs; host writes, host or admin deletes)
+    match /coopLeaderboard/{runId} {
+      allow get: if isAuthenticatedPlayer() && isValidId(runId);
+      allow list: if isAuthenticatedPlayer() && resource.data.combinedScore >= 0;
+      allow create: if isAuthenticatedPlayer()
+        && isValidId(runId)
+        && isValidCoopLeaderboardEntry(incoming(), runId)
+        && incoming().hostUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isAuthenticatedPlayer()
+        && isValidId(runId)
+        && isValidCoopLeaderboardEntry(incoming(), runId)
+        && existing().hostUid == request.auth.uid
+        && incoming().hostUid == existing().hostUid
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['hostName', 'playerCount', 'wave', 'mapStage', 'combinedScore', 'combinedKills', 'combinedHeadshots', 'players', 'updatedAt']);
+      allow delete: if isValidId(runId)
+        && (isAdmin() || (isAuthenticatedPlayer() && existing().hostUid == request.auth.uid));
     }
 
     // 3. Unique Username Reservations (prevents duplicate names & hijacking)

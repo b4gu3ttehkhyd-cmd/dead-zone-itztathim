@@ -16,7 +16,9 @@ import {
   ExternalLink,
   Eye,
   Flame,
+  FlaskConical,
   HeartPulse,
+  Loader2,
   Lock,
   LogOut,
   Maximize2,
@@ -55,21 +57,34 @@ import {
   CamoRarity,
   CAMOS,
   ControlMode,
+  CoopLeaderboardEntry,
+  CoopLeaderboardSortKey,
   DEFAULT_UI_SCALE,
+  getPlayerTitleDef,
+  getUnlockedPlayerTitles,
   getWeaponMasteryProgress,
   getWeaponMasteryRank,
   HudSnapshot,
   isAdminDeveloper,
+  isPlayerTitleUnlocked,
+  isTesterPlayer,
   LeaderboardEntry,
   LeaderboardSortKey,
   MAP_NAMES,
+  MAX_EQUIPPED_TITLES,
   MAX_SAVED_RUNS,
   NPC_ARMOR_SHOP,
   NPC_UNLOCK_COST,
   NpcUpgradeStat,
   OnlinePlayerEntry,
   OnlinePlayerStatus,
+  PersistentStats,
+  PLAYER_TITLE_ORDER,
+  PLAYER_TITLES,
   PlayerProfileData,
+  PlayerTitleId,
+  PlayerTitleRarity,
+  sanitizePlayerTitles,
   SavedRunSnapshot,
   ShopTab,
   UiScaleSettings,
@@ -85,6 +100,9 @@ import { buildWeaponViewmodel, WeaponViewRig } from '../game/models';
 import { isEmbeddedIframe, launchFullScreenGame, preloadStandaloneBundle, getLastBlobUrl } from '../utils/fullscreenTab';
 import { AdminDevBadge } from './AdminDevBadge';
 import { AdminDevMenu } from './AdminDevMenu';
+import { PlayerTitleBadge, PlayerTitleBadges } from './PlayerTitleBadge';
+import { TesterBadge } from './TesterBadge';
+import { UpdateBanner, UpdateNotesModal } from './UpdateNotes';
 
 interface ModalsProps {
   hud: HudSnapshot;
@@ -95,6 +113,8 @@ interface ModalsProps {
   isGuest: boolean;
   leaderboard: LeaderboardEntry[];
   leaderboardLoading: boolean;
+  coopLeaderboard: CoopLeaderboardEntry[];
+  coopLeaderboardLoading: boolean;
   onlinePlayers: OnlinePlayerEntry[];
   selfOnlineUid: string | null;
   saveStatus: 'idle' | 'saving' | 'saved' | 'error';
@@ -102,13 +122,15 @@ interface ModalsProps {
   onUpdateUiScale: (next: UiScaleSettings) => void;
   onOpenCustomizer: () => void;
   onToggleDocsCover: () => void;
-  onSaveProgressNow: (includeSavedRun?: boolean) => Promise<boolean>;
+  onSaveProgressNow: (includeSavedRun?: boolean, contextLabel?: string) => Promise<boolean>;
   onContinueSavedRun: (saved: SavedRunSnapshot) => void;
   onDeleteSavedRun: (saveId: string) => Promise<void>;
   onStartFreshSoloRun: () => void;
   onSignOut: () => Promise<void>;
   onOpenAuthGate: () => void;
   onRemoveLeaderboardScore: (targetUid: string) => Promise<void>;
+  onRemoveCoopLeaderboardEntry: (runId: string) => Promise<void>;
+  onEquipTitles: (titleIds: PlayerTitleId[]) => Promise<boolean>;
 }
 
 
@@ -532,6 +554,8 @@ export const Modals: React.FC<ModalsProps> = ({
   isGuest,
   leaderboard,
   leaderboardLoading,
+  coopLeaderboard,
+  coopLeaderboardLoading,
   onlinePlayers,
   selfOnlineUid,
   saveStatus,
@@ -546,19 +570,97 @@ export const Modals: React.FC<ModalsProps> = ({
   onSignOut,
   onOpenAuthGate,
   onRemoveLeaderboardScore,
+  onRemoveCoopLeaderboardEntry,
+  onEquipTitles,
 }) => {
   const embedded = useMemo(() => isEmbeddedIframe(), []);
   const [launchStatus, setLaunchStatus] = useState<'idle' | 'opened' | 'blocked'>('idle');
   const [callsign, setCallsign] = useState(() => profile?.displayName || hud.coop.selfName || 'SWAT-1');
   const [joinCode, setJoinCode] = useState('');
   const [copiedCode, setCopiedCode] = useState(false);
+  const [leaderboardMode, setLeaderboardMode] = useState<'solo' | 'coop'>('solo');
   const [leaderboardSort, setLeaderboardSort] = useState<LeaderboardSortKey>('bestScore');
+  const [coopLeaderboardSort, setCoopLeaderboardSort] = useState<CoopLeaderboardSortKey>('combinedScore');
   const [removingLeaderboardUid, setRemovingLeaderboardUid] = useState<string | null>(null);
   const [confirmRemoveLeaderboardUid, setConfirmRemoveLeaderboardUid] = useState<string | null>(null);
+  const [removingCoopRunId, setRemovingCoopRunId] = useState<string | null>(null);
+  const [confirmRemoveCoopRunId, setConfirmRemoveCoopRunId] = useState<string | null>(null);
   const [leaderboardFeedback, setLeaderboardFeedback] = useState<string | null>(null);
   const [manualSaveFlash, setManualSaveFlash] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [savingAndLeaving, setSavingAndLeaving] = useState(false);
+  const manualSaveTimerRef = useRef<number | null>(null);
   const [confirmDeleteSaveId, setConfirmDeleteSaveId] = useState<string | null>(null);
+  const [titlePickerOpen, setTitlePickerOpen] = useState(false);
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [equippingTitleKey, setEquippingTitleKey] = useState<string | null>(null);
+
+  const effectiveTitleStats = useMemo<PersistentStats>(() => {
+    const pStats = profile?.stats;
+    const hStats = hud.stats;
+    const weaponKills = { ...(pStats?.weaponKills || {}), ...(hStats.weaponKills || {}) };
+    const weaponHeadshots = { ...(pStats?.weaponHeadshots || {}), ...(hStats.weaponHeadshots || {}) };
+    for (const wid of WEAPON_ORDER) {
+      weaponKills[wid] = Math.max(pStats?.weaponKills?.[wid] ?? 0, hStats.weaponKills?.[wid] ?? 0);
+      weaponHeadshots[wid] = Math.max(pStats?.weaponHeadshots?.[wid] ?? 0, hStats.weaponHeadshots?.[wid] ?? 0);
+    }
+    return {
+      bestScore: Math.max(pStats?.bestScore ?? 0, hStats.bestScore ?? 0),
+      bestWave: Math.max(pStats?.bestWave ?? 1, hStats.bestWave ?? 1),
+      bestKills: Math.max(pStats?.bestKills ?? 0, hStats.bestKills ?? 0),
+      totalKills: Math.max(pStats?.totalKills ?? 0, hStats.totalKills ?? 0),
+      gamesPlayed: Math.max(pStats?.gamesPlayed ?? 0, hStats.gamesPlayed ?? 0),
+      weaponKills,
+      weaponHeadshots,
+    };
+  }, [profile?.stats, hud.stats]);
+
+  const unlockedTitleIds = useMemo(
+    () => getUnlockedPlayerTitles(effectiveTitleStats, profile?.camos),
+    [effectiveTitleStats, profile?.camos]
+  );
+
+  const equippedTitleIds = useMemo(
+    () => sanitizePlayerTitles(profile?.equippedTitles, profile?.equippedTitle),
+    [profile?.equippedTitles, profile?.equippedTitle]
+  );
+
+  const handleUpdateTitles = async (nextTitles: PlayerTitleId[], busyKey: string) => {
+    if (!profile || equippingTitleKey !== null) return;
+    setEquippingTitleKey(busyKey);
+    try {
+      await onEquipTitles(sanitizePlayerTitles(nextTitles));
+    } finally {
+      setEquippingTitleKey(null);
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (manualSaveTimerRef.current !== null) {
+        window.clearTimeout(manualSaveTimerRef.current);
+        manualSaveTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const triggerManualSave = async (includeSavedRun = true, contextLabel?: string) => {
+    if (manualSaveTimerRef.current !== null) {
+      window.clearTimeout(manualSaveTimerRef.current);
+      manualSaveTimerRef.current = null;
+    }
+    setManualSaveFlash('saving');
+    let ok = false;
+    try {
+      ok = await onSaveProgressNow(includeSavedRun, contextLabel);
+    } catch {
+      ok = false;
+    }
+    setManualSaveFlash(ok ? 'saved' : 'error');
+    manualSaveTimerRef.current = window.setTimeout(() => {
+      manualSaveTimerRef.current = null;
+      setManualSaveFlash('idle');
+    }, ok ? 2400 : 3400);
+  };
   const [deletingSaveId, setDeletingSaveId] = useState<string | null>(null);
   const [camoWeaponId, setCamoWeaponId] = useState<WeaponId>(hud.currentWeapon);
   const [previewCamoId, setPreviewCamoId] = useState<CamoId>(() => hud.weaponCamos[hud.currentWeapon] ?? 'default');
@@ -595,14 +697,33 @@ export const Modals: React.FC<ModalsProps> = ({
     setLeaderboardFeedback(null);
     try {
       await onRemoveLeaderboardScore(entry.uid);
+      const isSelf = profile?.uid === entry.uid;
       setLeaderboardFeedback(
-        `Removed ${entry.displayName}'s current score from the leaderboard. They can re-enter anytime by scoring points again.`
+        isSelf
+          ? 'Your leaderboard record was cleared. Play again anytime to set a new rank!'
+          : `Removed ${entry.displayName}'s current score from the leaderboard. They can re-enter anytime by scoring points again.`
       );
       setConfirmRemoveLeaderboardUid(null);
     } catch (err) {
       setLeaderboardFeedback(err instanceof Error ? err.message : 'Could not clear leaderboard score.');
     } finally {
       setRemovingLeaderboardUid(null);
+    }
+  };
+
+  const handleConfirmRemoveCoopEntry = async (entry: CoopLeaderboardEntry) => {
+    setRemovingCoopRunId(entry.id);
+    setLeaderboardFeedback(null);
+    try {
+      await onRemoveCoopLeaderboardEntry(entry.id);
+      setLeaderboardFeedback(
+        `Removed ${entry.hostName}'s ${entry.playerCount}-player Co-op squad record from the Co-op Leaderboard.`
+      );
+      setConfirmRemoveCoopRunId(null);
+    } catch (err) {
+      setLeaderboardFeedback(err instanceof Error ? err.message : 'Could not remove Co-op squad record.');
+    } finally {
+      setRemovingCoopRunId(null);
     }
   };
 
@@ -632,9 +753,24 @@ export const Modals: React.FC<ModalsProps> = ({
     return [...leaderboard].sort((a, b) => {
       if (b[leaderboardSort] !== a[leaderboardSort]) return b[leaderboardSort] - a[leaderboardSort];
       if (b.bestScore !== a.bestScore) return b.bestScore - a.bestScore;
-      return b.bestWave - a.bestWave;
+      if (b.bestWave !== a.bestWave) return b.bestWave - a.bestWave;
+      return b.bestKills - a.bestKills;
     });
   }, [leaderboard, leaderboardSort]);
+
+  const sortedCoopLeaderboard = useMemo(() => {
+    return [...coopLeaderboard].sort((a, b) => {
+      if (b[coopLeaderboardSort] !== a[coopLeaderboardSort]) return b[coopLeaderboardSort] - a[coopLeaderboardSort];
+      if (b.combinedScore !== a.combinedScore) return b.combinedScore - a.combinedScore;
+      if (b.wave !== a.wave) return b.wave - a.wave;
+      return b.combinedKills - a.combinedKills;
+    });
+  }, [coopLeaderboard, coopLeaderboardSort]);
+
+  const showSoloActionCol = useMemo(
+    () => viewerIsAdminDev || Boolean(profile && sortedLeaderboard.some((e) => e.uid === profile.uid)),
+    [viewerIsAdminDev, profile, sortedLeaderboard]
+  );
 
   useEffect(() => {
     setCamoWeaponId(hud.currentWeapon);
@@ -720,6 +856,13 @@ export const Modals: React.FC<ModalsProps> = ({
                 </button>
                 <button
                   type="button"
+                  onClick={() => setUpdateModalOpen(true)}
+                  className="cursor-pointer rounded-lg border border-amber-400/65 bg-amber-500/15 px-3 py-1.5 text-xs font-bold text-amber-200 transition hover:bg-amber-500/25"
+                >
+                  UPDATES
+                </button>
+                <button
+                  type="button"
                   onClick={onToggleDocsCover}
                   className="cursor-pointer rounded-lg border border-blue-400/70 bg-blue-500/15 px-3 py-1.5 text-xs font-bold text-blue-200 hover:bg-blue-500/25"
                 >
@@ -732,12 +875,15 @@ export const Modals: React.FC<ModalsProps> = ({
             {profile ? (
               (() => {
                 const profileIsAdminDev = isAdminDeveloper(profile.usernameKey || profile.displayName);
+                const profileIsTester = !profileIsAdminDev && isTesterPlayer(profile.usernameKey || profile.displayName);
                 return (
                   <div
                     className={`mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 ${
                       profileIsAdminDev
                         ? 'admin-dev-row border-amber-400/75 shadow-[0_0_24px_rgba(250,204,21,0.18)]'
-                        : 'border-emerald-500/40 bg-emerald-950/20'
+                        : profileIsTester
+                          ? 'tester-row border-purple-400/75 shadow-[0_0_24px_rgba(168,85,247,0.22)]'
+                          : 'border-emerald-500/40 bg-emerald-950/20'
                     }`}
                   >
                     <div className="flex items-center gap-2.5">
@@ -745,16 +891,24 @@ export const Modals: React.FC<ModalsProps> = ({
                         className={`flex h-8 w-8 items-center justify-center rounded-lg border ${
                           profileIsAdminDev
                             ? 'border-amber-300/80 bg-amber-500/20 text-amber-300 shadow-[0_0_12px_rgba(251,191,36,0.45)]'
-                            : 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
+                            : profileIsTester
+                              ? 'border-purple-400/80 bg-purple-500/20 text-purple-300 shadow-[0_0_12px_rgba(192,132,252,0.5)]'
+                              : 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
                         }`}
                       >
-                        {profileIsAdminDev ? <Crown className="h-4 w-4" /> : <UserRound className="h-4 w-4" />}
+                        {profileIsAdminDev ? (
+                          <Crown className="h-4 w-4" />
+                        ) : profileIsTester ? (
+                          <FlaskConical className="h-4 w-4" />
+                        ) : (
+                          <UserRound className="h-4 w-4" />
+                        )}
                       </div>
                       <div>
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span
                             className={`font-display text-sm font-black tracking-wide ${
-                              profileIsAdminDev ? 'text-amber-200' : 'text-white'
+                              profileIsAdminDev ? 'text-amber-200' : profileIsTester ? 'text-purple-200' : 'text-white'
                             }`}
                           >
                             {profile.displayName}
@@ -765,6 +919,20 @@ export const Modals: React.FC<ModalsProps> = ({
                               <AdminDevBadge size="xs" />
                             </>
                           )}
+                          {profileIsTester && (
+                            <>
+                              <span className="text-xs text-slate-400">•</span>
+                              <TesterBadge size="xs" />
+                            </>
+                          )}
+                          <PlayerTitleBadges
+                            titleIds={profile.equippedTitles}
+                            legacyTitleId={profile.equippedTitle}
+                            size="xs"
+                            dotClassName="text-xs text-slate-400"
+                            onClick={() => setTitlePickerOpen(true)}
+                            buttonTitle="Click to change your Operator Titles (up to 2)"
+                          />
                           <span
                             className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10px] font-bold ${
                               saveStatus === 'error'
@@ -774,8 +942,8 @@ export const Modals: React.FC<ModalsProps> = ({
                           >
                             {saveStatus === 'saving' ? (
                               <>
-                                <Cloud className="h-3 w-3 animate-pulse" />
-                                <span>SYNCING</span>
+                                <Loader2 className="h-3 w-3 animate-spin text-sky-300" />
+                                <span className="text-sky-200">SYNCING</span>
                               </>
                             ) : saveStatus === 'error' ? (
                               <>
@@ -805,6 +973,16 @@ export const Modals: React.FC<ModalsProps> = ({
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setTitlePickerOpen(true)}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-cyan-400/65 bg-cyan-500/15 px-2.5 py-1.5 font-display text-[10px] font-black text-cyan-200 shadow-[0_0_10px_rgba(34,211,238,0.18)] transition hover:border-cyan-300 hover:bg-cyan-500/25 hover:text-white"
+                      >
+                        <Award className="h-3.5 w-3.5 text-cyan-300" />
+                        <span>
+                          TITLES ({unlockedTitleIds.length}/{PLAYER_TITLE_ORDER.length})
+                        </span>
+                      </button>
                       {profileIsAdminDev && hud.isAdminDev && (
                         <button
                           type="button"
@@ -858,6 +1036,12 @@ export const Modals: React.FC<ModalsProps> = ({
               </div>
             ) : null}
 
+            {/* Latest Update Summary */}
+            <UpdateBanner
+              onOpenFullNotes={() => setUpdateModalOpen(true)}
+              className="mt-3"
+            />
+
             {/* Persistent Records */}
             <div className="mt-3 grid grid-cols-2 gap-2 text-center sm:mt-3.5 sm:grid-cols-4">
               {[
@@ -873,8 +1057,8 @@ export const Modals: React.FC<ModalsProps> = ({
               ))}
             </div>
 
-            {/* MY SAVED MISSIONS (Always Visible Near Top for Signed-In Operators) */}
-            {!hud.coop.roomCode && profile && (
+            {/* MY SAVED MISSIONS (Always Visible Near Top for Signed-In Operators & Co-op Host) */}
+            {(!hud.coop.roomCode || hud.coop.isHost) && profile && (
               <div className="mt-3 rounded-xl border border-emerald-400/60 bg-emerald-950/25 p-3 shadow-lg sm:mt-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-500/25 pb-2">
                   <div className="flex items-center gap-2">
@@ -900,6 +1084,8 @@ export const Modals: React.FC<ModalsProps> = ({
                   <div className="custom-scroll mt-2.5 max-h-52 space-y-2 overflow-y-auto pr-0.5">
                     {savedRunsList.map((save, idx) => {
                       const isCoopSave = save.mode === 'coop';
+                      const coopMateCount = save.coopPlayers?.length ?? 0;
+                      const coopTotalPlayers = save.coopPlayerCount || (coopMateCount > 0 ? coopMateCount + 1 : 1);
                       const isConfirming = confirmDeleteSaveId === save.id;
                       const isDeleting = deletingSaveId === save.id;
                       const timeLabel = formatSavedTimestamp(save.savedAt);
@@ -926,6 +1112,11 @@ export const Modals: React.FC<ModalsProps> = ({
                               >
                                 {isCoopSave ? 'CO-OP HOST' : 'SOLO'}
                               </span>
+                              {isCoopSave && coopTotalPlayers > 1 && (
+                                <span className="rounded border border-cyan-400/50 bg-cyan-500/15 px-1.5 py-0.5 font-display text-[9px] font-black tracking-wider text-cyan-200">
+                                  {coopTotalPlayers} PLAYERS
+                                </span>
+                              )}
                               <span className="font-display text-[11px] font-black text-amber-300">
                                 WAVE {save.wave}
                               </span>
@@ -948,7 +1139,9 @@ export const Modals: React.FC<ModalsProps> = ({
                             </div>
                             {isCoopSave && (
                               <div className="mt-0.5 text-[10px] text-sky-300/90">
-                                Resumes paused with a live Room Code so friends can rejoin before combat starts.
+                                {coopMateCount > 0
+                                  ? `Includes Host + ${coopMateCount} squad mate${coopMateCount === 1 ? "'s" : "s'"} points, credits, kills & weapons — resumes paused with a Room Code.`
+                                  : 'Resumes paused with a live Room Code so friends can rejoin before combat starts.'}
                               </div>
                             )}
                           </div>
@@ -1013,145 +1206,344 @@ export const Modals: React.FC<ModalsProps> = ({
 
             {/* GLOBAL LEADERBOARD */}
             <div className="mt-3 rounded-xl border border-amber-500/40 bg-slate-950/90 p-3 sm:mt-4 sm:p-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
                 <div className="flex items-center gap-2">
-                  <Trophy className="h-4 w-4 text-amber-400" />
+                  {leaderboardMode === 'coop' ? (
+                    <Users className="h-4 w-4 text-sky-400" />
+                  ) : (
+                    <Trophy className="h-4 w-4 text-amber-400" />
+                  )}
                   <div>
-                    <div className="font-display text-xs font-black tracking-wider text-amber-300">
-                      GLOBAL LEADERBOARD
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`font-display text-xs font-black tracking-wider ${
+                          leaderboardMode === 'coop' ? 'text-sky-300' : 'text-amber-300'
+                        }`}
+                      >
+                        {leaderboardMode === 'coop' ? 'CO-OP SQUADS LEADERBOARD' : 'GLOBAL LEADERBOARD'}
+                      </span>
+                      <div className="inline-flex items-center rounded-md border border-slate-700 bg-slate-900 p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLeaderboardMode('solo');
+                            setLeaderboardFeedback(null);
+                          }}
+                          className={`cursor-pointer rounded px-2 py-0.5 font-display text-[9px] font-black transition ${
+                            leaderboardMode === 'solo'
+                              ? 'bg-amber-400 text-slate-950'
+                              : 'text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          SOLO ({sortedLeaderboard.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLeaderboardMode('coop');
+                            setLeaderboardFeedback(null);
+                          }}
+                          className={`cursor-pointer rounded px-2 py-0.5 font-display text-[9px] font-black transition ${
+                            leaderboardMode === 'coop'
+                              ? 'bg-sky-400 text-slate-950'
+                              : 'text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          CO-OP SQUADS ({sortedCoopLeaderboard.length})
+                        </button>
+                      </div>
                     </div>
-                    <div className="text-[10px] text-slate-400">
-                      {viewerIsAdminDev
-                        ? 'Admin: Removing an entry clears only their current score — players can rejoin by scoring again'
-                        : 'Top ranked operators across all profiles'}
+                    <div className="mt-0.5 text-[10px] text-slate-400">
+                      {leaderboardMode === 'coop'
+                        ? 'Multi-player Co-op runs ranked by combined squad points, wave reached & every member’s independent stats'
+                        : viewerIsAdminDev
+                          ? 'Admin: Remove any entry or clear your own score — players can rejoin by scoring again'
+                          : 'Best single-game records — clear your own entry anytime'}
                     </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-1">
-                  {(
-                    [
-                      ['bestScore', 'SCORE'],
-                      ['bestWave', 'WAVE'],
-                      ['totalKills', 'KILLS'],
-                    ] as Array<[LeaderboardSortKey, string]>
-                  ).map(([key, label]) => (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setLeaderboardSort(key)}
-                      className={`cursor-pointer rounded-md border px-2 py-1 font-display text-[10px] font-black transition ${
-                        leaderboardSort === key
-                          ? 'border-amber-400 bg-amber-400 text-slate-950'
-                          : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
+                {leaderboardMode === 'solo' ? (
+                  <div className="flex items-center gap-1">
+                    {(
+                      [
+                        ['bestScore', 'MAX PTS'],
+                        ['bestWave', 'WAVE'],
+                        ['bestKills', 'MAX KILLS'],
+                      ] as Array<[LeaderboardSortKey, string]>
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setLeaderboardSort(key)}
+                        className={`cursor-pointer rounded-md border px-2 py-1 font-display text-[10px] font-black transition ${
+                          leaderboardSort === key
+                            ? 'border-amber-400 bg-amber-400 text-slate-950'
+                            : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-1">
+                    {(
+                      [
+                        ['combinedScore', 'COMBINED PTS'],
+                        ['wave', 'WAVE'],
+                        ['combinedKills', 'COMBINED KILLS'],
+                      ] as Array<[CoopLeaderboardSortKey, string]>
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setCoopLeaderboardSort(key)}
+                        className={`cursor-pointer rounded-md border px-2 py-1 font-display text-[10px] font-black transition ${
+                          coopLeaderboardSort === key
+                            ? 'border-sky-400 bg-sky-400 text-slate-950'
+                            : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
-              {viewerIsAdminDev && leaderboardFeedback && (
+              {leaderboardFeedback && (
                 <div className="mt-2 rounded-lg border border-amber-400/50 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-amber-200">
                   {leaderboardFeedback}
                 </div>
               )}
 
-              <div className="custom-scroll mt-2 max-h-48 overflow-y-auto">
-                {leaderboardLoading ? (
-                  <div className="py-5 text-center text-xs text-slate-400">Loading leaderboard rankings...</div>
-                ) : sortedLeaderboard.length === 0 ? (
-                  <div className="py-5 text-center text-xs text-slate-400">
-                    No operators ranked yet. Deploy and set the first record!
-                  </div>
-                ) : (
-                  <table className="w-full text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-slate-800/80 text-[10px] font-bold tracking-wider text-slate-500">
-                        <th className="py-1.5 pr-2 pl-1.5">RANK</th>
-                        <th className="py-1.5 pr-2">OPERATOR</th>
-                        <th className="py-1.5 pr-2 text-right">WAVE</th>
-                        <th className="py-1.5 pr-2 text-right">HIGH SCORE</th>
-                        <th className="py-1.5 pr-1.5 text-right">TOTAL KILLS</th>
-                        {viewerIsAdminDev && <th className="py-1.5 pr-1.5 text-right">ADMIN</th>}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-800/60">
-                      {sortedLeaderboard.slice(0, 25).map((entry, idx) => {
-                        const isSelf = profile?.uid === entry.uid;
-                        const entryIsAdminDev = isAdminDeveloper(entry.usernameKey || entry.displayName);
-                        const rank = idx + 1;
-                        const isConfirmingRemove = confirmRemoveLeaderboardUid === entry.uid;
-                        const isRemovingEntry = removingLeaderboardUid === entry.uid;
-                        return (
-                          <tr
-                            key={entry.uid}
-                            className={
-                              entryIsAdminDev
-                                ? 'admin-dev-row text-amber-50'
-                                : isSelf
-                                  ? 'bg-emerald-500/15 text-emerald-100'
-                                  : rank <= 3
-                                    ? 'bg-amber-500/5 text-slate-100'
-                                    : 'text-slate-300'
-                            }
-                          >
-                            <td className="py-1.5 pr-2 pl-1.5 font-mono font-black">
-                              {rank === 1 ? (
-                                <span className="inline-flex items-center gap-1 text-amber-300">
-                                  <Crown className="h-3.5 w-3.5" />1
-                                </span>
-                              ) : rank === 2 ? (
-                                <span className="text-slate-200">#2</span>
-                              ) : rank === 3 ? (
-                                <span className="text-orange-300">#3</span>
-                              ) : (
-                                <span className="text-slate-500">#{rank}</span>
-                              )}
-                            </td>
-                            <td className="py-1.5 pr-2 font-display font-bold">
-                              <div className="flex flex-wrap items-center gap-1">
-                                <span className={`max-w-[130px] truncate ${entryIsAdminDev ? 'font-bold text-amber-200' : ''}`}>
-                                  {entry.displayName}
-                                </span>
-                                {entryIsAdminDev && (
-                                  <>
-                                    <span className="text-slate-400">•</span>
-                                    <AdminDevBadge size="xs" />
-                                  </>
-                                )}
-                                {isSelf && (
-                                  <span className="rounded bg-emerald-500/25 px-1 py-0.5 font-mono text-[9px] font-black text-emerald-300">
-                                    YOU
+              {leaderboardMode === 'solo' ? (
+                <div className="custom-scroll mt-2 max-h-52 overflow-y-auto">
+                  {leaderboardLoading ? (
+                    <div className="py-5 text-center text-xs text-slate-400">Loading leaderboard rankings...</div>
+                  ) : sortedLeaderboard.length === 0 ? (
+                    <div className="py-5 text-center text-xs text-slate-400">
+                      No operators ranked yet. Deploy and set the first record!
+                    </div>
+                  ) : (
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-800/80 text-[10px] font-bold tracking-wider text-slate-500">
+                          <th className="py-1.5 pr-2 pl-1.5">RANK</th>
+                          <th className="py-1.5 pr-2">OPERATOR</th>
+                          <th className="py-1.5 pr-2 text-right">BEST WAVE</th>
+                          <th className="py-1.5 pr-2 text-right">MAX POINTS</th>
+                          <th className="py-1.5 pr-1.5 text-right">MAX KILLS</th>
+                          {showSoloActionCol && (
+                            <th className="py-1.5 pr-1.5 text-right">{viewerIsAdminDev ? 'ADMIN' : 'ACTION'}</th>
+                          )}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800/60">
+                        {sortedLeaderboard.slice(0, 25).map((entry, idx) => {
+                          const isSelf = profile?.uid === entry.uid;
+                          const canRemove = viewerIsAdminDev || isSelf;
+                          const entryIsAdminDev = isAdminDeveloper(entry.usernameKey || entry.displayName);
+                          const entryIsTester = !entryIsAdminDev && isTesterPlayer(entry.usernameKey || entry.displayName);
+                          const rank = idx + 1;
+                          const isConfirmingRemove = confirmRemoveLeaderboardUid === entry.uid;
+                          const isRemovingEntry = removingLeaderboardUid === entry.uid;
+                          return (
+                            <tr
+                              key={entry.uid}
+                              className={
+                                entryIsAdminDev
+                                  ? 'admin-dev-row text-amber-50'
+                                  : entryIsTester
+                                    ? 'tester-row text-purple-50'
+                                    : isSelf
+                                      ? 'bg-emerald-500/15 text-emerald-100'
+                                      : rank <= 3
+                                        ? 'bg-amber-500/5 text-slate-100'
+                                        : 'text-slate-300'
+                              }
+                            >
+                              <td className="py-1.5 pr-2 pl-1.5 font-mono font-black">
+                                {rank === 1 ? (
+                                  <span className="inline-flex items-center gap-1 text-amber-300">
+                                    <Crown className="h-3.5 w-3.5" />1
                                   </span>
+                                ) : rank === 2 ? (
+                                  <span className="text-slate-200">#2</span>
+                                ) : rank === 3 ? (
+                                  <span className="text-orange-300">#3</span>
+                                ) : (
+                                  <span className="text-slate-500">#{rank}</span>
                                 )}
-                              </div>
-                            </td>
-                            <td className="py-1.5 pr-2 text-right font-mono font-bold text-sky-300">
-                              W{entry.bestWave}
-                            </td>
-                            <td className="py-1.5 pr-2 text-right font-mono font-bold text-amber-300">
-                              {entry.bestScore.toLocaleString()}
-                            </td>
-                            <td className="py-1.5 pr-1.5 text-right font-mono text-slate-300">
-                              {entry.totalKills.toLocaleString()}
-                            </td>
-                            {viewerIsAdminDev && (
-                              <td className="py-1.5 pr-1.5 text-right">
-                                {isConfirmingRemove ? (
+                              </td>
+                              <td className="py-1.5 pr-2 font-display font-bold">
+                                <div className="flex flex-wrap items-center gap-1">
+                                  <span
+                                    className={`max-w-[130px] truncate ${
+                                      entryIsAdminDev
+                                        ? 'font-bold text-amber-200'
+                                        : entryIsTester
+                                          ? 'font-bold text-purple-200'
+                                          : ''
+                                    }`}
+                                  >
+                                    {entry.displayName}
+                                  </span>
+                                  {entryIsAdminDev && (
+                                    <>
+                                      <span className="text-slate-400">•</span>
+                                      <AdminDevBadge size="xs" />
+                                    </>
+                                  )}
+                                  {entryIsTester && (
+                                    <>
+                                      <span className="text-slate-400">•</span>
+                                      <TesterBadge size="xs" />
+                                    </>
+                                  )}
+                                  <PlayerTitleBadges
+                                    titleIds={entry.equippedTitles}
+                                    legacyTitleId={entry.equippedTitle}
+                                    size="xs"
+                                  />
+                                  {isSelf && (
+                                    <span className="rounded bg-emerald-500/25 px-1 py-0.5 font-mono text-[9px] font-black text-emerald-300">
+                                      YOU
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="py-1.5 pr-2 text-right font-mono font-bold text-sky-300">
+                                W{entry.bestWave}
+                              </td>
+                              <td className="py-1.5 pr-2 text-right font-mono font-bold text-amber-300">
+                                {entry.bestScore.toLocaleString()}
+                              </td>
+                              <td className="py-1.5 pr-1.5 text-right font-mono font-bold text-emerald-300">
+                                {entry.bestKills.toLocaleString()}
+                              </td>
+                              {showSoloActionCol && (
+                                <td className="py-1.5 pr-1.5 text-right">
+                                  {canRemove ? (
+                                    isConfirmingRemove ? (
+                                      <div className="inline-flex items-center gap-1">
+                                        <button
+                                          type="button"
+                                          disabled={isRemovingEntry}
+                                          onClick={() => void handleConfirmRemoveLeaderboardScore(entry)}
+                                          className="cursor-pointer rounded bg-rose-600 px-1.5 py-0.5 font-display text-[9px] font-black text-white hover:bg-rose-500 disabled:opacity-60"
+                                        >
+                                          {isRemovingEntry ? '...' : 'CONFIRM'}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={isRemovingEntry}
+                                          onClick={() => setConfirmRemoveLeaderboardUid(null)}
+                                          className="cursor-pointer rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 font-display text-[9px] font-bold text-slate-300 hover:bg-slate-700"
+                                        >
+                                          NO
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        title={`Clear ${entry.displayName}'s current score from leaderboard`}
+                                        onClick={() => setConfirmRemoveLeaderboardUid(entry.uid)}
+                                        className="inline-flex cursor-pointer items-center gap-1 rounded border border-rose-500/50 bg-rose-950/60 px-1.5 py-0.5 font-display text-[9px] font-black text-rose-200 transition hover:border-rose-400 hover:bg-rose-900/70 hover:text-white"
+                                      >
+                                        <Trash2 className="h-2.5 w-2.5" />
+                                        <span>{isSelf ? 'CLEAR MINE' : 'REMOVE'}</span>
+                                      </button>
+                                    )
+                                  ) : null}
+                                </td>
+                              )}
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              ) : (
+                <div className="custom-scroll mt-2 max-h-64 space-y-2 overflow-y-auto pr-0.5">
+                  {coopLeaderboardLoading ? (
+                    <div className="py-5 text-center text-xs text-slate-400">Loading Co-op Squad records...</div>
+                  ) : sortedCoopLeaderboard.length === 0 ? (
+                    <div className="py-5 text-center text-xs text-slate-400">
+                      No Co-op Squad runs recorded yet. Host a 2–4 player Co-op match and clear waves or save to rank your squad!
+                    </div>
+                  ) : (
+                    sortedCoopLeaderboard.slice(0, 20).map((entry, idx) => {
+                      const rank = idx + 1;
+                      const isHostOwner = Boolean(profile && profile.uid === entry.hostUid);
+                      const canRemoveCoop = viewerIsAdminDev || isHostOwner;
+                      const isConfirmingCoop = confirmRemoveCoopRunId === entry.id;
+                      const isRemovingCoop = removingCoopRunId === entry.id;
+                      return (
+                        <div
+                          key={entry.id}
+                          className={`rounded-lg border px-2.5 py-2 ${
+                            rank === 1
+                              ? 'border-amber-400/50 bg-amber-500/5'
+                              : isHostOwner
+                                ? 'border-sky-400/45 bg-sky-950/25'
+                                : 'border-slate-800 bg-slate-900/65'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-mono text-xs font-black">
+                                {rank === 1 ? (
+                                  <span className="inline-flex items-center gap-1 text-amber-300">
+                                    <Crown className="h-3.5 w-3.5" />#1
+                                  </span>
+                                ) : rank === 2 ? (
+                                  <span className="text-slate-200">#2</span>
+                                ) : rank === 3 ? (
+                                  <span className="text-orange-300">#3</span>
+                                ) : (
+                                  <span className="text-slate-500">#{rank}</span>
+                                )}
+                              </span>
+                              <span className="rounded border border-sky-400/50 bg-sky-500/15 px-1.5 py-0.5 font-display text-[9px] font-black text-sky-200">
+                                {entry.playerCount} PLAYERS
+                              </span>
+                              <span className="font-mono text-[11px] font-black text-sky-300">
+                                WAVE {entry.wave}
+                              </span>
+                              <span className="text-[10px] text-slate-400">
+                                ({MAP_NAMES[entry.mapStage]})
+                              </span>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                              <span className="font-mono font-black text-amber-300">
+                                {entry.combinedScore.toLocaleString()} COMBINED PTS
+                              </span>
+                              <span className="text-slate-600">•</span>
+                              <span className="font-mono font-bold text-emerald-300">
+                                {entry.combinedKills.toLocaleString()} KILLS
+                              </span>
+                              <span className="text-slate-600">•</span>
+                              <span className="font-mono font-bold text-cyan-300">
+                                {entry.combinedHeadshots.toLocaleString()} HS
+                              </span>
+                              {canRemoveCoop && (
+                                isConfirmingCoop ? (
                                   <div className="inline-flex items-center gap-1">
                                     <button
                                       type="button"
-                                      disabled={isRemovingEntry}
-                                      onClick={() => void handleConfirmRemoveLeaderboardScore(entry)}
+                                      disabled={isRemovingCoop}
+                                      onClick={() => void handleConfirmRemoveCoopEntry(entry)}
                                       className="cursor-pointer rounded bg-rose-600 px-1.5 py-0.5 font-display text-[9px] font-black text-white hover:bg-rose-500 disabled:opacity-60"
                                     >
-                                      {isRemovingEntry ? '...' : 'CONFIRM'}
+                                      {isRemovingCoop ? '...' : 'CONFIRM'}
                                     </button>
                                     <button
                                       type="button"
-                                      disabled={isRemovingEntry}
-                                      onClick={() => setConfirmRemoveLeaderboardUid(null)}
+                                      disabled={isRemovingCoop}
+                                      onClick={() => setConfirmRemoveCoopRunId(null)}
                                       className="cursor-pointer rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 font-display text-[9px] font-bold text-slate-300 hover:bg-slate-700"
                                     >
                                       NO
@@ -1160,23 +1552,70 @@ export const Modals: React.FC<ModalsProps> = ({
                                 ) : (
                                   <button
                                     type="button"
-                                    title={`Clear ${entry.displayName}'s current score from leaderboard`}
-                                    onClick={() => setConfirmRemoveLeaderboardUid(entry.uid)}
+                                    title="Remove Co-op squad record"
+                                    onClick={() => setConfirmRemoveCoopRunId(entry.id)}
                                     className="inline-flex cursor-pointer items-center gap-1 rounded border border-rose-500/50 bg-rose-950/60 px-1.5 py-0.5 font-display text-[9px] font-black text-rose-200 transition hover:border-rose-400 hover:bg-rose-900/70 hover:text-white"
                                   >
                                     <Trash2 className="h-2.5 w-2.5" />
-                                    <span>{isSelf ? 'CLEAR MINE' : 'REMOVE'}</span>
+                                    <span>REMOVE</span>
                                   </button>
-                                )}
-                              </td>
-                            )}
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                )}
-              </div>
+                                )
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                            {entry.players.map((p) => {
+                              const pIsAdmin = isAdminDeveloper(p.usernameKey || p.name);
+                              const pIsTester = !pIsAdmin && isTesterPlayer(p.usernameKey || p.name);
+                              return (
+                                <div
+                                  key={`${entry.id}-${p.usernameKey}`}
+                                  className="flex items-center justify-between gap-2 rounded border border-slate-800/80 bg-slate-950/75 px-2 py-1"
+                                >
+                                  <div className="flex min-w-0 flex-wrap items-center gap-1">
+                                    <span
+                                      className={`truncate font-display text-[10px] font-bold ${
+                                        pIsAdmin
+                                          ? 'text-amber-200'
+                                          : pIsTester
+                                            ? 'text-purple-200'
+                                            : 'text-slate-100'
+                                      }`}
+                                    >
+                                      {p.name}
+                                    </span>
+                                    {p.isHost && (
+                                      <span className="rounded bg-sky-500/20 px-1 py-0.5 font-mono text-[8px] font-black text-sky-300">
+                                        HOST
+                                      </span>
+                                    )}
+                                    {pIsAdmin && <AdminDevBadge size="xs" />}
+                                    {pIsTester && <TesterBadge size="xs" />}
+                                    <PlayerTitleBadges titleIds={p.titleIds} size="xs" />
+                                  </div>
+                                  <div className="shrink-0 font-mono text-[10px] text-slate-300">
+                                    <span className="font-bold text-amber-300">{p.score.toLocaleString()}</span>
+                                    <span className="text-slate-500"> pts</span>
+                                    <span className="mx-1 text-slate-600">|</span>
+                                    <span className="font-bold text-emerald-300">{p.kills}</span>
+                                    <span className="text-slate-500"> k</span>
+                                    <span className="mx-1 text-slate-600">|</span>
+                                    <span className="font-bold text-cyan-300">{p.headshots}</span>
+                                    <span className="text-slate-500"> hs</span>
+                                    <span className="mx-1 text-slate-600">|</span>
+                                    <span className="text-yellow-300">${p.credits.toLocaleString()}</span>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Device & Controls Mode Auto-Switch Bar */}
@@ -1452,15 +1891,18 @@ export const Modals: React.FC<ModalsProps> = ({
                       }
                       const isSelf = p.id === hud.coop.selfId;
                       const playerIsAdminDev = isAdminDeveloper(p.name);
+                      const playerIsTester = !playerIsAdminDev && isTesterPlayer(p.name);
                       return (
                         <div
                           key={p.id}
                           className={`flex items-center justify-between gap-1.5 rounded-lg border px-2.5 py-2 ${
                             playerIsAdminDev
                               ? 'admin-dev-row border-amber-400/75'
-                              : isSelf
-                                ? 'border-sky-400/70 bg-sky-500/15'
-                                : 'border-slate-700/80 bg-slate-900'
+                              : playerIsTester
+                                ? 'tester-row border-purple-400/75'
+                                : isSelf
+                                  ? 'border-sky-400/70 bg-sky-500/15'
+                                  : 'border-slate-700/80 bg-slate-900'
                           }`}
                         >
                           <div className="flex min-w-0 items-center gap-1.5 overflow-hidden">
@@ -1470,7 +1912,7 @@ export const Modals: React.FC<ModalsProps> = ({
                             />
                             <span
                               className={`truncate font-display text-xs font-bold ${
-                                playerIsAdminDev ? 'text-amber-200' : 'text-white'
+                                playerIsAdminDev ? 'text-amber-200' : playerIsTester ? 'text-purple-200' : 'text-white'
                               }`}
                             >
                               {p.name}
@@ -1482,6 +1924,17 @@ export const Modals: React.FC<ModalsProps> = ({
                                 <AdminDevBadge size="xs" />
                               </>
                             )}
+                            {playerIsTester && (
+                              <>
+                                <span className="text-slate-400">•</span>
+                                <TesterBadge size="xs" />
+                              </>
+                            )}
+                            <PlayerTitleBadges
+                              titleIds={p.titleIds}
+                              legacyTitleId={p.titleId}
+                              size="xs"
+                            />
                           </div>
                           <div className="flex shrink-0 items-center gap-1">
                             {p.isHost && (
@@ -1576,6 +2029,7 @@ export const Modals: React.FC<ModalsProps> = ({
                     {onlinePlayers.map((op) => {
                       const isSelf = op.uid === selfOnlineUid;
                       const opIsAdminDev = isAdminDeveloper(op.displayName);
+                      const opIsTester = !opIsAdminDev && isTesterPlayer(op.displayName);
                       const isCoop = (op.status === 'coop_lobby' || op.status === 'coop_playing');
                       const inSameSquad = Boolean(hud.coop.roomCode && op.coopRoomCode && hud.coop.roomCode === op.coopRoomCode);
                       const squadFull = op.coopPlayers >= op.coopMaxPlayers;
@@ -1586,11 +2040,13 @@ export const Modals: React.FC<ModalsProps> = ({
                           className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-2.5 py-2 ${
                             opIsAdminDev
                               ? 'admin-dev-row border-amber-400/70'
-                              : isSelf
-                                ? 'border-sky-400/50 bg-sky-950/35'
-                                : isCoop
-                                  ? 'border-emerald-500/45 bg-slate-950/90'
-                                  : 'border-slate-800 bg-slate-950/75'
+                              : opIsTester
+                                ? 'tester-row border-purple-400/70'
+                                : isSelf
+                                  ? 'border-sky-400/50 bg-sky-950/35'
+                                  : isCoop
+                                    ? 'border-emerald-500/45 bg-slate-950/90'
+                                    : 'border-slate-800 bg-slate-950/75'
                           }`}
                         >
                           <div className="min-w-0 flex-1">
@@ -1598,7 +2054,7 @@ export const Modals: React.FC<ModalsProps> = ({
                               {op.coopIsHost && <Crown className="h-3 w-3 shrink-0 text-amber-300" />}
                               <span
                                 className={`truncate font-display text-xs font-black ${
-                                  opIsAdminDev ? 'text-amber-200' : 'text-white'
+                                  opIsAdminDev ? 'text-amber-200' : opIsTester ? 'text-purple-200' : 'text-white'
                                 }`}
                               >
                                 {op.displayName}
@@ -1609,6 +2065,18 @@ export const Modals: React.FC<ModalsProps> = ({
                                   <AdminDevBadge size="xs" />
                                 </>
                               )}
+                              {opIsTester && (
+                                <>
+                                  <span className="text-[10px] text-slate-400">•</span>
+                                  <TesterBadge size="xs" />
+                                </>
+                              )}
+                              <PlayerTitleBadges
+                                titleIds={op.equippedTitles}
+                                legacyTitleId={op.equippedTitle}
+                                size="xs"
+                                dotClassName="text-[10px] text-slate-400"
+                              />
                               {isSelf && (
                                 <span className="rounded bg-sky-500/20 px-1.5 py-0.5 font-display text-[9px] font-black text-sky-300">
                                   YOU
@@ -1805,28 +2273,45 @@ export const Modals: React.FC<ModalsProps> = ({
                       </button>
                     </div>
                     <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5">
-                      {hud.coop.players.map((p) => (
-                        <span
-                          key={p.id}
-                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-display text-[10px] font-black ${
-                            isAdminDeveloper(p.name)
-                              ? 'admin-dev-row border-amber-400/75 text-amber-100'
-                              : p.isHost
-                                ? 'border-amber-400/60 bg-amber-500/15 text-amber-200'
-                                : 'border-sky-400/40 bg-slate-900/90 text-sky-100'
-                          }`}
-                        >
-                          {p.isHost && <Crown className="h-3 w-3 text-amber-300" />}
-                          <span>{p.name}</span>
-                          {isAdminDeveloper(p.name) && (
-                            <>
-                              <span className="text-slate-400">•</span>
-                              <AdminDevBadge size="xs" />
-                            </>
-                          )}
-                          {p.id === hud.coop.selfId && <span className="text-slate-400">(YOU)</span>}
-                        </span>
-                      ))}
+                      {hud.coop.players.map((p) => {
+                        const pAdmin = isAdminDeveloper(p.name);
+                        const pTester = !pAdmin && isTesterPlayer(p.name);
+                        return (
+                          <span
+                            key={p.id}
+                            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-display text-[10px] font-black ${
+                              pAdmin
+                                ? 'admin-dev-row border-amber-400/75 text-amber-100'
+                                : pTester
+                                  ? 'tester-row border-purple-400/75 text-purple-100'
+                                  : p.isHost
+                                    ? 'border-amber-400/60 bg-amber-500/15 text-amber-200'
+                                    : 'border-sky-400/40 bg-slate-900/90 text-sky-100'
+                            }`}
+                          >
+                            {p.isHost && <Crown className="h-3 w-3 text-amber-300" />}
+                            <span>{p.name}</span>
+                            {pAdmin && (
+                              <>
+                                <span className="text-slate-400">•</span>
+                                <AdminDevBadge size="xs" />
+                              </>
+                            )}
+                            {pTester && (
+                              <>
+                                <span className="text-slate-400">•</span>
+                                <TesterBadge size="xs" />
+                              </>
+                            )}
+                            <PlayerTitleBadges
+                              titleIds={p.titleIds}
+                              legacyTitleId={p.titleId}
+                              size="xs"
+                            />
+                            {p.id === hud.coop.selfId && <span className="text-slate-400">(YOU)</span>}
+                          </span>
+                        );
+                      })}
                       <span className="text-[10px] font-bold text-slate-400">
                         ({hud.coop.players.length}/4 SWAT)
                       </span>
@@ -1880,9 +2365,27 @@ export const Modals: React.FC<ModalsProps> = ({
                             className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-900/90 px-2.5 py-1.5"
                           >
                             <div className="min-w-0">
-                              <div className="flex items-center gap-1 truncate font-display text-[11px] font-black text-white">
+                              <div className="flex flex-wrap items-center gap-1 truncate font-display text-[11px] font-black text-white">
                                 {op.coopIsHost && <Crown className="h-3 w-3 shrink-0 text-amber-300" />}
                                 <span className="truncate">{op.displayName}</span>
+                                {isAdminDeveloper(op.displayName) && (
+                                  <>
+                                    <span className="text-[10px] text-slate-400">•</span>
+                                    <AdminDevBadge size="xs" />
+                                  </>
+                                )}
+                                {!isAdminDeveloper(op.displayName) && isTesterPlayer(op.displayName) && (
+                                  <>
+                                    <span className="text-[10px] text-slate-400">•</span>
+                                    <TesterBadge size="xs" />
+                                  </>
+                                )}
+                                <PlayerTitleBadges
+                                  titleIds={op.equippedTitles}
+                                  legacyTitleId={op.equippedTitle}
+                                  size="xs"
+                                  dotClassName="text-[10px] text-slate-400"
+                                />
                               </div>
                               <div className="text-[10px] text-slate-400">
                                 {op.status === 'coop_playing' ? `In-Game • Wave ${op.wave}` : 'In Lobby'} • {op.coopPlayers}/{op.coopMaxPlayers} SWAT
@@ -2078,24 +2581,27 @@ export const Modals: React.FC<ModalsProps> = ({
               {(!hud.coop.roomCode || hud.coop.isHost) && profile && (
                 <button
                   type="button"
-                  disabled={manualSaveFlash === 'saving'}
-                  onClick={async () => {
-                    setManualSaveFlash('saving');
-                    const ok = await onSaveProgressNow();
-                    setManualSaveFlash(ok ? 'saved' : 'error');
-                    setTimeout(() => setManualSaveFlash('idle'), 2400);
-                  }}
-                  className={`flex cursor-pointer items-center justify-center gap-2 rounded-xl border py-2.5 font-display text-sm font-black transition ${
-                    manualSaveFlash === 'saved'
-                      ? 'border-emerald-400 bg-emerald-500/25 text-emerald-200'
-                      : manualSaveFlash === 'error'
-                        ? 'border-rose-400 bg-rose-500/20 text-rose-200'
-                        : hud.coop.roomCode
-                          ? 'border-sky-400/75 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25'
-                          : 'border-emerald-400/70 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                  disabled={manualSaveFlash === 'saving' || savingAndLeaving}
+                  onClick={() => void triggerManualSave(true)}
+                  className={`flex cursor-pointer items-center justify-center gap-2 rounded-xl border py-2.5 font-display text-sm font-black transition disabled:cursor-not-allowed ${
+                    manualSaveFlash === 'saving'
+                      ? 'border-sky-400 bg-sky-500/25 text-sky-100 animate-pulse'
+                      : manualSaveFlash === 'saved'
+                        ? 'border-emerald-400 bg-emerald-500/25 text-emerald-200'
+                        : manualSaveFlash === 'error'
+                          ? 'border-rose-400 bg-rose-500/20 text-rose-200'
+                          : hud.coop.roomCode
+                            ? 'border-sky-400/75 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25'
+                            : 'border-emerald-400/70 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
                   }`}
                 >
-                  {manualSaveFlash === 'saved' ? <Check className="h-4 w-4" /> : <Save className="h-4 w-4" />}
+                  {manualSaveFlash === 'saving' ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : manualSaveFlash === 'saved' ? (
+                    <Check className="h-4 w-4" />
+                  ) : (
+                    <Save className="h-4 w-4" />
+                  )}
                   <span>
                     {manualSaveFlash === 'saving'
                       ? 'SAVING MISSION...'
@@ -2108,6 +2614,11 @@ export const Modals: React.FC<ModalsProps> = ({
                             : 'SAVE PROGRESS'}
                   </span>
                 </button>
+              )}
+              {(!hud.coop.roomCode || hud.coop.isHost) && !profile && (
+                <div className="rounded-xl border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-[11px] font-semibold text-amber-200">
+                  Playing as Guest — sign in to an Operator Profile on the Main Menu to save Solo &amp; Co-op missions.
+                </div>
               )}
               {manualSaveFlash === 'error' && saveError && (
                 <div className="rounded-lg border border-rose-500/50 bg-rose-950/60 px-3 py-1.5 text-[11px] font-semibold text-rose-200">
@@ -2124,16 +2635,23 @@ export const Modals: React.FC<ModalsProps> = ({
                         setSavingAndLeaving(true);
                         try {
                           if (profile) {
-                            await onSaveProgressNow(false);
+                            await onSaveProgressNow(true, 'SAVING & RETURNING TO LOBBY');
                           }
                         } finally {
                           setSavingAndLeaving(false);
                         }
                         engine.returnCoopToLobby();
                       }}
-                      className="cursor-pointer rounded-xl border border-sky-400/70 bg-sky-500/15 py-2.5 font-display text-sm font-black text-sky-200 hover:bg-sky-500/25 disabled:cursor-not-allowed disabled:opacity-60"
+                      className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-sky-400/70 bg-sky-500/15 py-2.5 font-display text-sm font-black text-sky-200 hover:bg-sky-500/25 disabled:cursor-not-allowed disabled:opacity-75"
                     >
-                      RETURN SQUAD TO LOBBY
+                      {savingAndLeaving && <Loader2 className="h-4 w-4 animate-spin" />}
+                      <span>
+                        {savingAndLeaving
+                          ? 'SAVING & RETURNING...'
+                          : profile
+                            ? 'SAVE & RETURN SQUAD TO LOBBY'
+                            : 'RETURN SQUAD TO LOBBY'}
+                      </span>
                     </button>
                   )}
                   <button
@@ -2143,20 +2661,23 @@ export const Modals: React.FC<ModalsProps> = ({
                       setSavingAndLeaving(true);
                       try {
                         if (profile) {
-                          await onSaveProgressNow(hud.coop.isHost);
+                          await onSaveProgressNow(hud.coop.isHost, 'SAVING & LEAVING CO-OP');
                         }
                       } finally {
                         setSavingAndLeaving(false);
                       }
                       engine.leaveCoopRoom();
                     }}
-                    className="cursor-pointer rounded-xl border border-rose-500/60 bg-rose-950/60 py-2.5 font-display text-sm font-bold text-rose-200 hover:bg-rose-900/70 disabled:cursor-not-allowed disabled:opacity-60"
+                    className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-rose-500/60 bg-rose-950/60 py-2.5 font-display text-sm font-bold text-rose-200 hover:bg-rose-900/70 disabled:cursor-not-allowed disabled:opacity-75"
                   >
-                    {savingAndLeaving
-                      ? 'SAVING & LEAVING...'
-                      : hud.coop.isHost && profile
-                        ? 'SAVE & LEAVE CO-OP TO MAIN MENU'
-                        : 'LEAVE CO-OP & MAIN MENU'}
+                    {savingAndLeaving && <Loader2 className="h-4 w-4 animate-spin" />}
+                    <span>
+                      {savingAndLeaving
+                        ? 'SAVING & LEAVING...'
+                        : hud.coop.isHost && profile
+                          ? 'SAVE & LEAVE CO-OP TO MAIN MENU'
+                          : 'LEAVE CO-OP & MAIN MENU'}
+                    </span>
                   </button>
                 </>
               ) : (
@@ -2167,20 +2688,23 @@ export const Modals: React.FC<ModalsProps> = ({
                     setSavingAndLeaving(true);
                     try {
                       if (profile) {
-                        await onSaveProgressNow(true);
+                        await onSaveProgressNow(true, 'SAVING & QUITTING');
                       }
                     } finally {
                       setSavingAndLeaving(false);
                     }
                     engine.returnToMenu();
                   }}
-                  className="cursor-pointer rounded-xl border border-slate-700 bg-slate-800 py-2.5 font-display text-sm font-bold text-slate-300 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-60"
+                  className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-800 py-2.5 font-display text-sm font-bold text-slate-300 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-75"
                 >
-                  {savingAndLeaving
-                    ? 'SAVING & QUITTING...'
-                    : profile
-                      ? 'SAVE & QUIT TO MAIN MENU'
-                      : 'QUIT TO MAIN MENU'}
+                  {savingAndLeaving && <Loader2 className="h-4 w-4 animate-spin" />}
+                  <span>
+                    {savingAndLeaving
+                      ? 'SAVING & QUITTING...'
+                      : profile
+                        ? 'SAVE & QUIT TO MAIN MENU'
+                        : 'QUIT TO MAIN MENU'}
+                  </span>
                 </button>
               )}
             </div>
@@ -2212,27 +2736,44 @@ export const Modals: React.FC<ModalsProps> = ({
                 {MAP_NAMES[hud.mapStage]} • Squad Ready ({hud.coop.players.length}/4 SWAT)
               </p>
               <div className="mt-2.5 flex flex-wrap justify-center gap-1.5">
-                {hud.coop.players.map((p) => (
-                  <span
-                    key={p.id}
-                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-display text-[10px] font-black ${
-                      isAdminDeveloper(p.name)
-                        ? 'admin-dev-row border-amber-400/75 text-amber-100'
-                        : p.isHost
-                          ? 'border-amber-400/60 bg-amber-500/15 text-amber-200'
-                          : 'border-sky-400/40 bg-slate-950 text-sky-100'
-                    }`}
-                  >
-                    {p.isHost && <Crown className="h-3 w-3 text-amber-300" />}
-                    <span>{p.name}</span>
-                    {isAdminDeveloper(p.name) && (
-                      <>
-                        <span className="text-slate-400">•</span>
-                        <AdminDevBadge size="xs" />
-                      </>
-                    )}
-                  </span>
-                ))}
+                {hud.coop.players.map((p) => {
+                  const pAdmin = isAdminDeveloper(p.name);
+                  const pTester = !pAdmin && isTesterPlayer(p.name);
+                  return (
+                    <span
+                      key={p.id}
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-display text-[10px] font-black ${
+                        pAdmin
+                          ? 'admin-dev-row border-amber-400/75 text-amber-100'
+                          : pTester
+                            ? 'tester-row border-purple-400/75 text-purple-100'
+                            : p.isHost
+                              ? 'border-amber-400/60 bg-amber-500/15 text-amber-200'
+                              : 'border-sky-400/40 bg-slate-950 text-sky-100'
+                      }`}
+                    >
+                      {p.isHost && <Crown className="h-3 w-3 text-amber-300" />}
+                      <span>{p.name}</span>
+                      {pAdmin && (
+                        <>
+                          <span className="text-slate-400">•</span>
+                          <AdminDevBadge size="xs" />
+                        </>
+                      )}
+                      {pTester && (
+                        <>
+                          <span className="text-slate-400">•</span>
+                          <TesterBadge size="xs" />
+                        </>
+                      )}
+                      <PlayerTitleBadges
+                        titleIds={p.titleIds}
+                        legacyTitleId={p.titleId}
+                        size="xs"
+                      />
+                    </span>
+                  );
+                })}
               </div>
               <p className="mt-2.5 text-xs text-slate-400">
                 Combat is paused for all officers until {hud.coop.pausedBy.name} resumes.
@@ -2246,12 +2787,68 @@ export const Modals: React.FC<ModalsProps> = ({
                   RESUME SQUAD MATCH
                 </button>
               )}
+              {hud.coop.isHost && profile && (
+                <button
+                  type="button"
+                  disabled={manualSaveFlash === 'saving' || savingAndLeaving}
+                  onClick={() => void triggerManualSave(true)}
+                  className={`mt-2.5 flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border py-2.5 font-display text-xs font-black transition disabled:cursor-not-allowed ${
+                    manualSaveFlash === 'saving'
+                      ? 'border-sky-400 bg-sky-500/25 text-sky-100 animate-pulse'
+                      : manualSaveFlash === 'saved'
+                        ? 'border-emerald-400 bg-emerald-500/25 text-emerald-200'
+                        : manualSaveFlash === 'error'
+                          ? 'border-rose-400 bg-rose-500/20 text-rose-200'
+                          : 'border-sky-400/75 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25'
+                  }`}
+                >
+                  {manualSaveFlash === 'saving' ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : manualSaveFlash === 'saved' ? (
+                    <Check className="h-4 w-4" />
+                  ) : (
+                    <Save className="h-4 w-4" />
+                  )}
+                  <span>
+                    {manualSaveFlash === 'saving'
+                      ? 'SAVING MISSION...'
+                      : manualSaveFlash === 'saved'
+                        ? 'MISSION SAVED ✓'
+                        : manualSaveFlash === 'error'
+                          ? 'SAVE FAILED — RETRY'
+                          : 'SAVE CO-OP PROGRESS'}
+                  </span>
+                </button>
+              )}
+              {hud.coop.isHost && manualSaveFlash === 'error' && saveError && (
+                <div className="mt-2 rounded-lg border border-rose-500/50 bg-rose-950/60 px-3 py-1.5 text-[11px] font-semibold text-rose-200">
+                  {saveError}
+                </div>
+              )}
               <button
                 type="button"
-                onClick={() => engine.leaveCoopRoom()}
-                className="mt-2.5 w-full cursor-pointer rounded-xl border border-rose-500/50 bg-rose-950/60 py-2 font-display text-xs font-bold text-rose-200 transition hover:bg-rose-900/70"
+                disabled={savingAndLeaving}
+                onClick={async () => {
+                  if (hud.coop.isHost && profile) {
+                    setSavingAndLeaving(true);
+                    try {
+                      await onSaveProgressNow(true, 'SAVING & LEAVING CO-OP');
+                    } finally {
+                      setSavingAndLeaving(false);
+                    }
+                  }
+                  engine.leaveCoopRoom();
+                }}
+                className="mt-2.5 flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-rose-500/50 bg-rose-950/60 py-2 font-display text-xs font-bold text-rose-200 transition hover:bg-rose-900/70 disabled:cursor-not-allowed disabled:opacity-75"
               >
-                LEAVE CO-OP ROOM
+                {savingAndLeaving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                <span>
+                  {savingAndLeaving
+                    ? 'SAVING & LEAVING...'
+                    : hud.coop.isHost && profile
+                      ? 'SAVE & LEAVE CO-OP ROOM'
+                      : 'LEAVE CO-OP ROOM'}
+                </span>
               </button>
             </div>
           </div>
@@ -3762,6 +4359,349 @@ export const Modals: React.FC<ModalsProps> = ({
           </div>
         </div>
       )}
+
+      {/* OPERATOR TITLES PICKER MODAL */}
+      {titlePickerOpen && profile && (() => {
+        const equippedDefs = equippedTitleIds
+          .map((id) => getPlayerTitleDef(id))
+          .filter((d): d is NonNullable<typeof d> => d !== null);
+        const profileIsAdmin = isAdminDeveloper(profile.usernameKey || profile.displayName);
+        const profileIsTest = !profileIsAdmin && isTesterPlayer(profile.usernameKey || profile.displayName);
+        const rarityStyle: Record<PlayerTitleRarity, { label: string; cls: string }> = {
+          starter: { label: 'STARTER', cls: 'border-slate-600/80 bg-slate-800/80 text-slate-300' },
+          tactical: { label: 'TACTICAL', cls: 'border-sky-500/60 bg-sky-500/15 text-sky-300' },
+          veteran: { label: 'VETERAN', cls: 'border-amber-500/60 bg-amber-500/15 text-amber-300' },
+          elite: { label: 'ELITE', cls: 'border-violet-400/65 bg-violet-500/15 text-violet-200' },
+          legendary: { label: 'LEGENDARY', cls: 'border-amber-300/80 bg-amber-500/20 text-amber-200' },
+          mythic: { label: 'MYTHIC', cls: 'border-fuchsia-400/80 bg-fuchsia-500/20 text-fuchsia-200' },
+        };
+        const greetingTitles = equippedDefs.map((d) => d.name.toUpperCase()).join(' • ');
+
+        return (
+          <div
+            className="pointer-events-auto fixed inset-0 z-[75] flex items-center justify-center bg-slate-950/85 p-3 backdrop-blur-md sm:p-5"
+            onClick={() => setTitlePickerOpen(false)}
+          >
+            <div
+              className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-cyan-400/50 bg-slate-900/95 shadow-[0_0_50px_rgba(6,182,212,0.22)]"
+              style={{ transform: `scale(${uiScale.menuScale})` }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Header */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-950/80 px-4 py-3 sm:px-5">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-cyan-400/55 bg-cyan-500/15 text-cyan-300">
+                    <Award className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h2 className="font-display text-base font-black tracking-wider text-white sm:text-lg">
+                      OPERATOR TITLES
+                    </h2>
+                    <p className="text-[11px] text-slate-400">
+                      Equip up to {MAX_EQUIPPED_TITLES} titles at once • Displayed beside your name everywhere
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="rounded-lg border border-emerald-400/45 bg-emerald-500/15 px-2.5 py-1 font-mono text-[11px] font-black text-emerald-200">
+                    {equippedTitleIds.length}/{MAX_EQUIPPED_TITLES} EQUIPPED
+                  </span>
+                  <span className="rounded-lg border border-cyan-400/45 bg-cyan-500/15 px-2.5 py-1 font-mono text-[11px] font-black text-cyan-200">
+                    {unlockedTitleIds.length} / {PLAYER_TITLE_ORDER.length} UNLOCKED
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setTitlePickerOpen(false)}
+                    className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-300 transition hover:border-rose-400/70 hover:text-white"
+                    aria-label="Close Titles Modal"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Live Nameplate, Dual Slots & Welcome Preview */}
+              <div className="space-y-2.5 border-b border-slate-800 bg-slate-950/60 px-4 py-3 sm:px-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="font-display text-[9px] font-black tracking-[0.2em] text-slate-400">
+                      LIVE NAMEPLATE &amp; WELCOME PREVIEW
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`font-display text-sm font-black tracking-wide ${
+                          profileIsAdmin ? 'text-amber-200' : profileIsTest ? 'text-purple-200' : 'text-white'
+                        }`}
+                      >
+                        {profile.displayName}
+                      </span>
+                      {profileIsAdmin && (
+                        <>
+                          <span className="text-xs text-slate-400">•</span>
+                          <AdminDevBadge size="xs" />
+                        </>
+                      )}
+                      {profileIsTest && (
+                        <>
+                          <span className="text-xs text-slate-400">•</span>
+                          <TesterBadge size="xs" />
+                        </>
+                      )}
+                      {equippedDefs.length > 0 ? (
+                        <PlayerTitleBadges
+                          titleIds={equippedTitleIds}
+                          size="sm"
+                          dotClassName="text-xs text-slate-400"
+                        />
+                      ) : (
+                        <span className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
+                          No Custom Titles
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      Login greeting:{' '}
+                      <span className="font-display font-bold text-cyan-200">
+                        {greetingTitles
+                          ? `WELCOME BACK, ${greetingTitles} ${profile.displayName}`
+                          : `WELCOME BACK, ${profile.displayName}`}
+                      </span>
+                    </div>
+                  </div>
+
+                  {equippedTitleIds.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={equippingTitleKey !== null}
+                      onClick={() => void handleUpdateTitles([], '__clear_all__')}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-display text-[10px] font-black text-slate-300 transition hover:border-rose-400/70 hover:bg-rose-950/50 hover:text-rose-200 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {equippingTitleKey === '__clear_all__' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <X className="h-3.5 w-3.5" />
+                      )}
+                      <span>CLEAR ALL</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Equipped Dual Slot Strip */}
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {[0, 1].map((slotIdx) => {
+                    const slotTitleId = equippedTitleIds[slotIdx] ?? null;
+                    const slotDef = getPlayerTitleDef(slotTitleId);
+                    const removeKey = `__remove_slot_${slotIdx}__`;
+                    return (
+                      <div
+                        key={slotIdx}
+                        className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 ${
+                          slotDef
+                            ? 'border-emerald-400/50 bg-emerald-950/25'
+                            : 'border-dashed border-slate-700/80 bg-slate-900/60'
+                        }`}
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[9px] font-black text-slate-300">
+                            SLOT {slotIdx + 1}
+                          </span>
+                          {slotDef ? (
+                            <PlayerTitleBadge titleId={slotDef.id} size="xs" />
+                          ) : (
+                            <span className="truncate font-mono text-[10px] text-slate-500">
+                              Empty — pick a title below
+                            </span>
+                          )}
+                        </div>
+                        {slotDef && (
+                          <button
+                            type="button"
+                            disabled={equippingTitleKey !== null}
+                            onClick={() => {
+                              const next = equippedTitleIds.filter((t) => t !== slotDef.id);
+                              void handleUpdateTitles(next, removeKey);
+                            }}
+                            title={`Remove ${slotDef.name} from Slot ${slotIdx + 1}`}
+                            className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded border border-slate-700 bg-slate-900 text-slate-400 transition hover:border-rose-400/70 hover:bg-rose-950/60 hover:text-rose-200 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {equippingTitleKey === removeKey ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <X className="h-3 w-3" />
+                            )}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Titles Grid */}
+              <div className="custom-scroll flex-1 overflow-y-auto p-4 sm:p-5">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {PLAYER_TITLE_ORDER.map((id) => {
+                    const def = PLAYER_TITLES[id];
+                    const unlocked = isPlayerTitleUnlocked(id, effectiveTitleStats, profile.camos);
+                    const slotIndex = equippedTitleIds.indexOf(id);
+                    const equipped = slotIndex !== -1;
+                    const progress = def.getProgress(effectiveTitleStats, profile.camos);
+                    const rMeta = rarityStyle[def.rarity];
+                    const isBusyAny = equippingTitleKey !== null;
+
+                    return (
+                      <div
+                        key={id}
+                        className={`flex flex-col justify-between gap-2.5 rounded-xl border p-3 transition ${
+                          equipped
+                            ? 'border-emerald-400/80 bg-emerald-950/25 shadow-[0_0_18px_rgba(52,211,153,0.18)]'
+                            : unlocked
+                              ? 'border-slate-700/90 bg-slate-950/80 hover:border-cyan-400/60'
+                              : 'border-slate-800/90 bg-slate-950/50 opacity-75'
+                        }`}
+                      >
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <PlayerTitleBadge titleId={id} size="sm" />
+                            <span
+                              className={`rounded border px-1.5 py-0.5 font-mono text-[9px] font-black tracking-wider ${rMeta.cls}`}
+                            >
+                              {rMeta.label}
+                            </span>
+                          </div>
+
+                          <div className="text-[11px] font-medium text-slate-300">{def.unlockLabel}</div>
+
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between font-mono text-[10px]">
+                              <span className={unlocked ? 'font-bold text-emerald-300' : 'text-slate-400'}>
+                                {progress.label}
+                              </span>
+                              <span className={unlocked ? 'font-black text-emerald-300' : 'text-slate-400'}>
+                                {progress.pct}%
+                              </span>
+                            </div>
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                              <div
+                                className="h-full rounded-full transition-all duration-300"
+                                style={{
+                                  width: `${progress.pct}%`,
+                                  backgroundColor: unlocked ? '#34d399' : def.accentHex,
+                                }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-end gap-1.5 pt-0.5">
+                          {equipped ? (
+                            <>
+                              <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/70 bg-emerald-500/20 px-2.5 py-1 font-display text-[10px] font-black text-emerald-200">
+                                <Check className="h-3.5 w-3.5" />
+                                <span>SLOT {slotIndex + 1}</span>
+                              </span>
+                              <button
+                                type="button"
+                                disabled={isBusyAny}
+                                onClick={() => {
+                                  const next = equippedTitleIds.filter((t) => t !== id);
+                                  void handleUpdateTitles(next, `unequip:${id}`);
+                                }}
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 font-display text-[10px] font-black text-slate-300 transition hover:border-rose-400/70 hover:bg-rose-950/60 hover:text-rose-200 disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+                                {equippingTitleKey === `unequip:${id}` ? (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                ) : (
+                                  <X className="h-3 w-3" />
+                                )}
+                                <span>REMOVE</span>
+                              </button>
+                            </>
+                          ) : unlocked ? (
+                            equippedTitleIds.length < MAX_EQUIPPED_TITLES ? (
+                              <button
+                                type="button"
+                                disabled={isBusyAny}
+                                onClick={() => {
+                                  const next = [...equippedTitleIds, id];
+                                  void handleUpdateTitles(next, `equip:${id}`);
+                                }}
+                                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-cyan-400 px-3 py-1 font-display text-[10px] font-black text-slate-950 shadow transition hover:bg-cyan-300 disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+                                {equippingTitleKey === `equip:${id}` ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Sparkles className="h-3.5 w-3.5" />
+                                )}
+                                <span>
+                                  {equippingTitleKey === `equip:${id}`
+                                    ? 'EQUIPPING...'
+                                    : `EQUIP SLOT ${equippedTitleIds.length + 1}`}
+                                </span>
+                              </button>
+                            ) : (
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={isBusyAny}
+                                  onClick={() => {
+                                    const next: PlayerTitleId[] = [id, equippedTitleIds[1]].filter(
+                                      (x): x is PlayerTitleId => Boolean(x)
+                                    );
+                                    void handleUpdateTitles(next, `slot1:${id}`);
+                                  }}
+                                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-cyan-400/70 bg-cyan-500/20 px-2.5 py-1 font-display text-[10px] font-black text-cyan-200 transition hover:bg-cyan-400 hover:text-slate-950 disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                  {equippingTitleKey === `slot1:${id}` ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                  ) : (
+                                    <Sparkles className="h-3 w-3" />
+                                  )}
+                                  <span>SLOT 1</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusyAny}
+                                  onClick={() => {
+                                    const next: PlayerTitleId[] = [equippedTitleIds[0], id].filter(
+                                      (x): x is PlayerTitleId => Boolean(x)
+                                    );
+                                    void handleUpdateTitles(next, `slot2:${id}`);
+                                  }}
+                                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-sky-400/70 bg-sky-500/20 px-2.5 py-1 font-display text-[10px] font-black text-sky-200 transition hover:bg-sky-400 hover:text-slate-950 disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                  {equippingTitleKey === `slot2:${id}` ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                  ) : (
+                                    <Sparkles className="h-3 w-3" />
+                                  )}
+                                  <span>SLOT 2</span>
+                                </button>
+                              </div>
+                            )
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-900/90 px-2.5 py-1 font-display text-[10px] font-bold text-slate-500">
+                              <Lock className="h-3 w-3" />
+                              <span>LOCKED</span>
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* LATEST UPDATE NOTES MODAL */}
+      <UpdateNotesModal
+        open={updateModalOpen}
+        onClose={() => setUpdateModalOpen(false)}
+        menuScale={uiScale.menuScale}
+      />
 
       {/* EXCLUSIVE ADMIN DEVELOPER CONSOLE (Itztathim Account Only) */}
       <AdminDevMenu

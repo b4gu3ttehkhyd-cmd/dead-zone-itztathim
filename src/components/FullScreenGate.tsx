@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ExternalLink, Maximize2 } from 'lucide-react';
 import { UiScaleSettings } from '../game/config';
 import { getLastBlobUrl, launchFullScreenGame, preloadStandaloneBundle } from '../utils/fullscreenTab';
+import { UpdateBanner, UpdateNotesModal } from './UpdateNotes';
 
 interface FullScreenGateProps {
   uiScale: UiScaleSettings;
@@ -10,6 +11,7 @@ interface FullScreenGateProps {
 
 export const FullScreenGate: React.FC<FullScreenGateProps> = ({ uiScale, onDismiss }) => {
   const [launchStatus, setLaunchStatus] = useState<'idle' | 'opened' | 'blocked'>('idle');
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
 
   useEffect(() => {
     void preloadStandaloneBundle();
@@ -35,8 +37,8 @@ export const FullScreenGate: React.FC<FullScreenGateProps> = ({ uiScale, onDismi
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-slate-950 p-6 text-center">
-      <div style={menuCardStyle} className="w-full max-w-2xl space-y-5">
+    <div className="custom-scroll fixed inset-0 z-50 flex flex-col items-center justify-center overflow-y-auto bg-slate-950 p-6 text-center">
+      <div style={menuCardStyle} className="my-auto w-full max-w-2xl space-y-5">
         <div className="font-display text-xs font-bold tracking-[0.25em] text-amber-400/90 uppercase">
           DEAD ZONE 3D
         </div>
@@ -88,7 +90,7 @@ export const FullScreenGate: React.FC<FullScreenGateProps> = ({ uiScale, onDismi
           </div>
         )}
 
-        <div className="pt-3">
+        <div className="pt-1">
           <button
             type="button"
             onClick={onDismiss}
@@ -97,7 +99,19 @@ export const FullScreenGate: React.FC<FullScreenGateProps> = ({ uiScale, onDismi
             Continue inside embedded preview
           </button>
         </div>
+
+        <UpdateBanner
+          compact
+          onOpenFullNotes={() => setUpdateModalOpen(true)}
+          className="mx-auto max-w-xl"
+        />
       </div>
+
+      <UpdateNotesModal
+        open={updateModalOpen}
+        onClose={() => setUpdateModalOpen(false)}
+        menuScale={uiScale.menuScale}
+      />
     </div>
   );
 };

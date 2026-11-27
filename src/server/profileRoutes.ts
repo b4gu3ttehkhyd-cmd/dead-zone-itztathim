@@ -14,6 +14,8 @@ import {
   CAMO_ORDER,
   type CamoId,
   CAMOS,
+  type CoopLeaderboardEntry,
+  type CoopLeaderboardPlayer,
   createDefaultUnlockedCamos,
   createDefaultWeaponCamos,
   createDefaultWeaponHeadshots,
@@ -24,6 +26,10 @@ import {
   type PersistentStats,
   type PlayerCamosData,
   type PlayerProfileData,
+  type PlayerTitleId,
+  sanitizePlayerTitleId,
+  sanitizePlayerTitles,
+  type SavedCoopPlayerSnapshot,
   type SavedRunSnapshot,
   WEAPON_ORDER,
   type WeaponId,
@@ -39,6 +45,8 @@ interface StoredAccount {
   passwordHash: string;
   stats: PersistentStats;
   camos: PlayerCamosData;
+  equippedTitle?: PlayerTitleId | null;
+  equippedTitles?: PlayerTitleId[];
   savedRun: SavedRunSnapshot | null;
   savedRuns: SavedRunSnapshot[];
   createdAtMs: number;
@@ -67,6 +75,8 @@ interface StoredFirebaseCloudSave {
   usernameKey: string;
   stats: PersistentStats;
   camos: PlayerCamosData;
+  equippedTitle?: PlayerTitleId | null;
+  equippedTitles?: PlayerTitleId[];
   savedRun: SavedRunSnapshot | null;
   savedRuns: SavedRunSnapshot[];
   deletedSaveIds: string[];
@@ -81,6 +91,7 @@ interface StoredFirebaseCloudDatabase {
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const STORE_FILE = path.join(DATA_DIR, 'profiles.json');
 const FIREBASE_CLOUD_FILE = path.join(DATA_DIR, 'firebase_cloud_saves.json');
+const COOP_LEADERBOARD_FILE = path.join(DATA_DIR, 'coop_leaderboard.json');
 const SECRET_FILE = path.join(DATA_DIR, '.session_secret');
 const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const FIREBASE_CERTS_URL =
@@ -111,17 +122,29 @@ async function getFirebasePublicCerts(forceRefresh = false): Promise<Record<stri
   if (!forceRefresh && now < cachedFirebaseCertsExpiryMs && Object.keys(cachedFirebaseCerts).length > 0) {
     return cachedFirebaseCerts;
   }
-  const resp = await fetch(FIREBASE_CERTS_URL);
-  if (!resp.ok) {
-    throw new Error(`Failed to fetch Firebase auth certs (${resp.status})`);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3500);
+  try {
+    const resp = await fetch(FIREBASE_CERTS_URL, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!resp.ok) {
+      if (Object.keys(cachedFirebaseCerts).length > 0) return cachedFirebaseCerts;
+      throw new Error(`Failed to fetch Firebase auth certs (${resp.status})`);
+    }
+    const certs = (await resp.json()) as Record<string, string>;
+    const cc = resp.headers.get('cache-control') || '';
+    const maxAgeMatch = /max-age=(\d+)/i.exec(cc);
+    const maxAgeSec = maxAgeMatch ? Math.max(60, Math.min(86400, Number(maxAgeMatch[1]))) : 3600;
+    cachedFirebaseCerts = certs;
+    cachedFirebaseCertsExpiryMs = now + maxAgeSec * 1000;
+    return certs;
+  } catch (err) {
+    clearTimeout(timer);
+    if (Object.keys(cachedFirebaseCerts).length > 0) {
+      return cachedFirebaseCerts;
+    }
+    throw err;
   }
-  const certs = (await resp.json()) as Record<string, string>;
-  const cc = resp.headers.get('cache-control') || '';
-  const maxAgeMatch = /max-age=(\d+)/i.exec(cc);
-  const maxAgeSec = maxAgeMatch ? Math.max(60, Math.min(86400, Number(maxAgeMatch[1]))) : 3600;
-  cachedFirebaseCerts = certs;
-  cachedFirebaseCertsExpiryMs = now + maxAgeSec * 1000;
-  return certs;
 }
 
 interface VerifiedFirebaseToken {
@@ -216,12 +239,15 @@ function loadFirebaseCloudStoreFromDisk(): void {
       const deletedSaveIds = Array.isArray(item.deletedSaveIds)
         ? item.deletedSaveIds.filter((x): x is string => typeof x === 'string' && x.length > 0).slice(0, 50)
         : [];
+      const equippedTitles = sanitizePlayerTitles(item.equippedTitles, item.equippedTitle);
       firebaseCloudByUid.set(item.uid, {
         uid: item.uid,
         displayName: sanitizeDisplayName(String(item.displayName || 'OPERATOR')) || 'OPERATOR',
         usernameKey: normalizeUsernameKey(String(item.usernameKey || 'operator')) || 'operator',
         stats: sanitizeStats(item.stats),
         camos: sanitizeCamos(item.camos),
+        equippedTitle: equippedTitles[0] ?? null,
+        equippedTitles,
         savedRun: savedRuns[0] ?? null,
         savedRuns,
         deletedSaveIds,
@@ -249,16 +275,21 @@ function persistFirebaseCloudStoreToDisk(): void {
 }
 
 async function requireFirebaseAuth(req: FirebaseAuthedRequest, res: Response, next: NextFunction): Promise<void> {
-  const verified = await verifyFirebaseTokenPayload(req.headers.authorization);
-  if (!verified) {
+  try {
+    const verified = await verifyFirebaseTokenPayload(req.headers.authorization);
+    if (!verified) {
+      res.status(401).json({ error: 'Valid Firebase session required.' });
+      return;
+    }
+    req.firebaseUid = verified.uid;
+    req.firebaseEmail = verified.email;
+    req.firebaseEmailVerified = verified.emailVerified;
+    req.firebaseSignInProvider = verified.signInProvider;
+    next();
+  } catch (err) {
+    console.warn('requireFirebaseAuth error:', err);
     res.status(401).json({ error: 'Valid Firebase session required.' });
-    return;
   }
-  req.firebaseUid = verified.uid;
-  req.firebaseEmail = verified.email;
-  req.firebaseEmailVerified = verified.emailVerified;
-  req.firebaseSignInProvider = verified.signInProvider;
-  next();
 }
 
 function isVerifiedFirebaseAdmin(token: VerifiedFirebaseToken): boolean {
@@ -516,12 +547,14 @@ function sanitizeSavedRun(raw: SavedRunSnapshot | null | undefined): SavedRunSna
       ? raw.coopRoomCode.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8)
       : '';
   const coopRoomCode = rawCode.length >= 4 ? rawCode : null;
+  const coopPlayers = sanitizeSavedCoopPlayers(raw.coopPlayers);
 
   return {
     id,
     mode,
     coopPlayerCount,
     coopRoomCode,
+    ...(coopPlayers.length > 0 ? { coopPlayers } : {}),
     wave,
     mapStage,
     credits: clampInt(raw.credits, 0, 100000000, 200),
@@ -565,6 +598,105 @@ function sanitizeSavedRun(raw: SavedRunSnapshot | null | undefined): SavedRunSna
   };
 }
 
+function sanitizeSavedCoopPlayers(rawList: unknown): SavedCoopPlayerSnapshot[] {
+  if (!Array.isArray(rawList)) return [];
+  const out: SavedCoopPlayerSnapshot[] = [];
+  const seen = new Set<string>();
+  for (const item of rawList) {
+    if (!item || typeof item !== 'object') continue;
+    const raw = item as Partial<SavedCoopPlayerSnapshot>;
+    const cleanName = sanitizeDisplayName(String(raw.name || '')) || 'SWAT';
+    const cleanKey = normalizeUsernameKey(String(raw.usernameKey || cleanName)) || 'swat';
+    if (seen.has(cleanKey)) continue;
+    seen.add(cleanKey);
+
+    const ownedWeapons = {} as Record<WeaponId, boolean>;
+    const weaponAmmo = {} as Record<WeaponId, number>;
+    const weaponReserve = {} as Record<WeaponId, number>;
+    const weaponUpgrades = {} as Record<WeaponId, WeaponUpgradeState>;
+    for (const wid of WEAPON_ORDER) {
+      const w = WEAPONS[wid];
+      ownedWeapons[wid] = wid === 'p17' ? true : Boolean(raw.ownedWeapons?.[wid]);
+      weaponAmmo[wid] = clampInt(raw.weaponAmmo?.[wid], 0, 5000, w.magSize);
+      weaponReserve[wid] = clampInt(raw.weaponReserve?.[wid], 0, 20000, w.maxReserve);
+      const u = raw.weaponUpgrades?.[wid];
+      weaponUpgrades[wid] = {
+        damage: clampInt(u?.damage, 0, 20, 0),
+        fireRate: clampInt(u?.fireRate, 0, 20, 0),
+        magSize: clampInt(u?.magSize, 0, 20, 0),
+        reloadTime: clampInt(u?.reloadTime, 0, 20, 0),
+        recoil: clampInt(u?.recoil, 0, 20, 0),
+        range: clampInt(u?.range, 0, 20, 0),
+      };
+    }
+
+    const ownedArmors = {} as Record<ArmorId, boolean>;
+    for (const aid of ARMOR_ORDER) {
+      ownedArmors[aid] = aid === 'tier0' ? true : Boolean(raw.ownedArmors?.[aid]);
+    }
+    const armorId: ArmorId = raw.armorId && ownedArmors[raw.armorId] ? raw.armorId : 'tier0';
+    const currentWeapon: WeaponId =
+      raw.currentWeapon && raw.currentWeapon in WEAPONS && ownedWeapons[raw.currentWeapon] ? raw.currentWeapon : 'p17';
+    const bioPerks: Record<BioPerkId, number> = {
+      agility: clampInt(raw.bioPerks?.agility, 0, BIO_PERKS.agility.maxLv, 0),
+      stamina: clampInt(raw.bioPerks?.stamina, 0, BIO_PERKS.stamina.maxLv, 0),
+      regen: clampInt(raw.bioPerks?.regen, 0, BIO_PERKS.regen.maxLv, 0),
+      scavenger: clampInt(raw.bioPerks?.scavenger, 0, BIO_PERKS.scavenger.maxLv, 0),
+    };
+    const ownedAmmoMods: Record<AmmoModId, boolean> = {
+      none: true,
+      cryo: Boolean(raw.ownedAmmoMods?.cryo),
+      fire: Boolean(raw.ownedAmmoMods?.fire),
+      lightning: Boolean(raw.ownedAmmoMods?.lightning),
+    };
+    const ammoMod: AmmoModId =
+      raw.ammoMod && raw.ammoMod in AMMO_MODS && ownedAmmoMods[raw.ammoMod] ? raw.ammoMod : 'none';
+    const ownedAbilities: Partial<Record<AbilityId, boolean>> = {};
+    const abilityUpgrades: Record<AbilityId, number> = { freeze: 0, heal: 0, speed: 0, overdrive: 0 };
+    for (const abId of Object.keys(ABILITIES) as AbilityId[]) {
+      if (raw.ownedAbilities?.[abId]) ownedAbilities[abId] = true;
+      abilityUpgrades[abId] = clampInt(raw.abilityUpgrades?.[abId], 0, 10, 0);
+    }
+    const equippedAbility: AbilityId | null =
+      raw.equippedAbility && raw.equippedAbility in ABILITIES && ownedAbilities[raw.equippedAbility]
+        ? raw.equippedAbility
+        : null;
+    const maxHp = clampNum(raw.maxHp, 100, 10000, 100);
+    const hp = clampNum(raw.hp, 1, maxHp, maxHp);
+
+    out.push({
+      name: cleanName,
+      usernameKey: cleanKey,
+      credits: clampInt(raw.credits, 0, 100000000, 200),
+      score: clampInt(raw.score, 0, 1000000000, 0),
+      kills: clampInt(raw.kills, 0, 10000000, 0),
+      headshots: clampInt(raw.headshots, 0, 10000000, 0),
+      hp,
+      maxHp,
+      armorId,
+      ownedArmors,
+      currentWeapon,
+      ownedWeapons,
+      weaponAmmo,
+      weaponReserve,
+      weaponUpgrades,
+      bioPerks,
+      ammoMod,
+      ownedAmmoMods,
+      equippedAbility,
+      ownedAbilities,
+      abilityUpgrades,
+      grenades: clampInt(raw.grenades, 0, 30, 2),
+      maxGrenades: clampInt(raw.maxGrenades, 1, 30, 6),
+      minesOwned: clampInt(raw.minesOwned, 0, 30, 0),
+      turretsOwned: clampInt(raw.turretsOwned, 0, 20, 0),
+      empCharge: clampInt(raw.empCharge, 0, 100, 0),
+    });
+    if (out.length >= 4) break;
+  }
+  return out;
+}
+
 function sanitizeSavedRunsList(rawList: unknown, legacyRun?: SavedRunSnapshot | null): SavedRunSnapshot[] {
   const byId = new Map<string, SavedRunSnapshot>();
   if (Array.isArray(rawList)) {
@@ -596,6 +728,7 @@ function loadStoreFromDisk(): void {
       if (!acc || typeof acc.uid !== 'string' || typeof acc.usernameKey !== 'string') continue;
       if (typeof acc.passwordSalt !== 'string' || typeof acc.passwordHash !== 'string') continue;
       const savedRuns = sanitizeSavedRunsList(acc.savedRuns, acc.savedRun);
+      const equippedTitles = sanitizePlayerTitles(acc.equippedTitles, acc.equippedTitle);
       const clean: StoredAccount = {
         uid: acc.uid,
         displayName: sanitizeDisplayName(String(acc.displayName || 'OPERATOR')) || 'OPERATOR',
@@ -604,6 +737,8 @@ function loadStoreFromDisk(): void {
         passwordHash: acc.passwordHash,
         stats: sanitizeStats(acc.stats),
         camos: sanitizeCamos(acc.camos),
+        equippedTitle: equippedTitles[0] ?? null,
+        equippedTitles,
         savedRun: savedRuns[0] ?? null,
         savedRuns,
         createdAtMs: typeof acc.createdAtMs === 'number' ? acc.createdAtMs : Date.now(),
@@ -718,22 +853,28 @@ export async function isRequestFromAdmin(req: express.Request): Promise<boolean>
 
 function toPublicProfile(acc: StoredAccount): PlayerProfileData {
   const savedRuns = sanitizeSavedRunsList(acc.savedRuns, acc.savedRun);
+  const equippedTitles = sanitizePlayerTitles(acc.equippedTitles, acc.equippedTitle);
   return {
     uid: acc.uid,
     displayName: acc.displayName,
     usernameKey: acc.usernameKey,
     stats: sanitizeStats(acc.stats),
     camos: sanitizeCamos(acc.camos),
+    equippedTitle: equippedTitles[0] ?? null,
+    equippedTitles,
     savedRun: savedRuns[0] ?? null,
     savedRuns,
   };
 }
 
 function toLeaderboardEntry(acc: StoredAccount): LeaderboardEntry {
+  const equippedTitles = sanitizePlayerTitles(acc.equippedTitles, acc.equippedTitle);
   return {
     uid: acc.uid,
     displayName: acc.displayName,
     usernameKey: acc.usernameKey,
+    equippedTitle: equippedTitles[0] ?? null,
+    equippedTitles,
     bestScore: acc.stats.bestScore,
     bestWave: acc.stats.bestWave,
     bestKills: acc.stats.bestKills,
@@ -750,7 +891,7 @@ function getSortedLeaderboardEntries(): LeaderboardEntry[] {
     .sort((a, b) => {
       if (b.bestScore !== a.bestScore) return b.bestScore - a.bestScore;
       if (b.bestWave !== a.bestWave) return b.bestWave - a.bestWave;
-      return b.totalKills - a.totalKills;
+      return b.bestKills - a.bestKills;
     })
     .slice(0, 50);
 }
@@ -782,9 +923,102 @@ function requireAuth(req: AuthedRequest, res: Response, next: NextFunction): voi
   next();
 }
 
+const coopLeaderboardById = new Map<string, CoopLeaderboardEntry>();
+
+function sanitizeCoopLeaderboardEntry(raw: Partial<CoopLeaderboardEntry> | null | undefined): CoopLeaderboardEntry | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = typeof raw.id === 'string' ? raw.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128) : '';
+  const hostUid = typeof raw.hostUid === 'string' ? raw.hostUid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128) : '';
+  if (!id || !hostUid) return null;
+  const hostName = sanitizeDisplayName(String(raw.hostName || 'OPERATOR')) || 'OPERATOR';
+  const rawPlayers = Array.isArray(raw.players) ? raw.players : [];
+  const players: CoopLeaderboardPlayer[] = [];
+  const seen = new Set<string>();
+  for (const p of rawPlayers) {
+    if (!p || typeof p !== 'object') continue;
+    const pr = p as Partial<CoopLeaderboardPlayer>;
+    const name = sanitizeDisplayName(String(pr.name || '')) || 'SWAT';
+    const usernameKey = normalizeUsernameKey(String(pr.usernameKey || name)) || 'swat';
+    if (seen.has(usernameKey)) continue;
+    seen.add(usernameKey);
+    players.push({
+      name,
+      usernameKey,
+      isHost: Boolean(pr.isHost),
+      score: clampInt(pr.score, 0, 1000000000, 0),
+      kills: clampInt(pr.kills, 0, 10000000, 0),
+      headshots: clampInt(pr.headshots, 0, 10000000, 0),
+      credits: clampInt(pr.credits, 0, 100000000, 0),
+      titleIds: sanitizePlayerTitles(pr.titleIds),
+    });
+    if (players.length >= 4) break;
+  }
+  if (players.length < 2) return null;
+  const combinedScore = players.reduce((sum, p) => sum + p.score, 0);
+  const combinedKills = players.reduce((sum, p) => sum + p.kills, 0);
+  const combinedHeadshots = players.reduce((sum, p) => sum + p.headshots, 0);
+  const wave = clampInt(raw.wave, 1, 10000, 1);
+  const mapStage: 1 | 2 | 3 = raw.mapStage === 3 || wave >= 21 ? 3 : raw.mapStage === 2 || wave >= 11 ? 2 : 1;
+  return {
+    id,
+    hostUid,
+    hostName,
+    playerCount: players.length,
+    wave,
+    mapStage,
+    combinedScore: Math.min(4000000000, combinedScore),
+    combinedKills: Math.min(40000000, combinedKills),
+    combinedHeadshots: Math.min(40000000, combinedHeadshots),
+    players,
+    updatedAtMs: typeof raw.updatedAtMs === 'number' && Number.isFinite(raw.updatedAtMs) ? raw.updatedAtMs : Date.now(),
+  };
+}
+
+function loadCoopLeaderboardFromDisk(): void {
+  try {
+    if (!fs.existsSync(COOP_LEADERBOARD_FILE)) return;
+    const raw = fs.readFileSync(COOP_LEADERBOARD_FILE, 'utf8');
+    const parsed = JSON.parse(raw) as { entries?: unknown[] };
+    if (!Array.isArray(parsed.entries)) return;
+    coopLeaderboardById.clear();
+    for (const item of parsed.entries) {
+      const clean = sanitizeCoopLeaderboardEntry(item as Partial<CoopLeaderboardEntry>);
+      if (clean && clean.combinedScore > 0) {
+        coopLeaderboardById.set(clean.id, clean);
+      }
+    }
+  } catch (err) {
+    console.error('Failed to load co-op leaderboard from disk:', err);
+  }
+}
+
+function persistCoopLeaderboardToDisk(): void {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const payload = { version: 1, entries: Array.from(coopLeaderboardById.values()) };
+    const tmpFile = `${COOP_LEADERBOARD_FILE}.${process.pid}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(payload), { encoding: 'utf8', mode: 0o600 });
+    fs.renameSync(tmpFile, COOP_LEADERBOARD_FILE);
+  } catch (err) {
+    console.error('Failed to persist co-op leaderboard to disk:', err);
+  }
+}
+
+function getSortedCoopLeaderboardEntries(): CoopLeaderboardEntry[] {
+  return Array.from(coopLeaderboardById.values())
+    .filter((e) => e.combinedScore > 0 && e.playerCount >= 2)
+    .sort((a, b) => {
+      if (b.combinedScore !== a.combinedScore) return b.combinedScore - a.combinedScore;
+      if (b.wave !== a.wave) return b.wave - a.wave;
+      return b.combinedKills - a.combinedKills;
+    })
+    .slice(0, 50);
+}
+
 export function registerProfileRoutes(app: express.Express): void {
   loadStoreFromDisk();
   loadFirebaseCloudStoreFromDisk();
+  loadCoopLeaderboardFromDisk();
 
   const jsonParser = express.json({ limit: '512kb' });
 
@@ -901,6 +1135,15 @@ export function registerProfileRoutes(app: express.Express): void {
     }
     if (req.body?.camos && typeof req.body.camos === 'object') {
       account.camos = sanitizeCamos(req.body.camos as PlayerCamosData);
+    }
+    if (Object.prototype.hasOwnProperty.call(req.body || {}, 'equippedTitles')) {
+      const cleanTitles = sanitizePlayerTitles(req.body.equippedTitles);
+      account.equippedTitles = cleanTitles;
+      account.equippedTitle = cleanTitles[0] ?? null;
+    } else if (Object.prototype.hasOwnProperty.call(req.body || {}, 'equippedTitle')) {
+      const single = sanitizePlayerTitleId(req.body.equippedTitle);
+      account.equippedTitle = single;
+      account.equippedTitles = single ? [single] : [];
     }
     if (Object.prototype.hasOwnProperty.call(req.body || {}, 'savedRuns')) {
       account.savedRuns = sanitizeSavedRunsList(req.body.savedRuns, null);
@@ -1027,6 +1270,68 @@ export function registerProfileRoutes(app: express.Express): void {
   });
 
   // =========================================================================
+  // CO-OP SQUAD LEADERBOARD ROUTES
+  // =========================================================================
+
+  app.get('/api/coop-leaderboard', (_req: Request, res: Response) => {
+    res.json({ entries: getSortedCoopLeaderboardEntries() });
+  });
+
+  app.post('/api/coop-leaderboard', jsonParser, async (req: Request, res: Response) => {
+    const expressUid = verifySessionToken(req.headers.authorization);
+    const fbToken = expressUid ? null : await verifyFirebaseTokenPayload(req.headers.authorization);
+    const callerUid = expressUid || fbToken?.uid || '';
+    if (!callerUid) {
+      res.status(401).json({ error: 'Authentication required to record co-op leaderboard.' });
+      return;
+    }
+    const incoming = req.body?.entry as Partial<CoopLeaderboardEntry> | undefined;
+    const clean = sanitizeCoopLeaderboardEntry(incoming ? { ...incoming, hostUid: callerUid } : null);
+    if (!clean || clean.combinedScore <= 0) {
+      res.status(400).json({ error: 'Invalid co-op squad entry.' });
+      return;
+    }
+    const existing = coopLeaderboardById.get(clean.id);
+    if (existing && existing.hostUid !== callerUid) {
+      res.status(403).json({ error: 'Only the match host can update this co-op entry.' });
+      return;
+    }
+    clean.updatedAtMs = Date.now();
+    coopLeaderboardById.set(clean.id, clean);
+    persistCoopLeaderboardToDisk();
+    res.json({ ok: true, entry: clean, entries: getSortedCoopLeaderboardEntries() });
+  });
+
+  app.delete('/api/coop-leaderboard/:runId', async (req: Request, res: Response) => {
+    const expressUid = verifySessionToken(req.headers.authorization);
+    const fbToken = expressUid ? null : await verifyFirebaseTokenPayload(req.headers.authorization);
+    const callerUid = expressUid || fbToken?.uid || '';
+    if (!callerUid) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const runId = String(req.params.runId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+    if (!runId) {
+      res.status(400).json({ error: 'Invalid co-op run ID.' });
+      return;
+    }
+    const existing = coopLeaderboardById.get(runId);
+    const callerExpressAcc = expressUid ? accountsByUid.get(expressUid) : undefined;
+    const isCallerAdmin = callerExpressAcc
+      ? isAdminDeveloper(callerExpressAcc.usernameKey || callerExpressAcc.displayName)
+      : fbToken
+        ? isVerifiedFirebaseAdmin(fbToken)
+        : false;
+    if (existing && existing.hostUid !== callerUid && !isCallerAdmin) {
+      res.status(403).json({ error: 'Only the match host or Admin Developer can remove this co-op entry.' });
+      return;
+    }
+    coopLeaderboardById.delete(runId);
+    persistCoopLeaderboardToDisk();
+    res.json({ ok: true, entries: getSortedCoopLeaderboardEntries() });
+  });
+
+  // =========================================================================
   // FIREBASE-AUTHENTICATED CLOUD SAVE BACKUP ROUTES
   // =========================================================================
 
@@ -1043,6 +1348,7 @@ export function registerProfileRoutes(app: express.Express): void {
       res.json({ found: false });
       return;
     }
+    const equippedTitles = sanitizePlayerTitles(rec.equippedTitles, rec.equippedTitle);
     res.json({
       found: true,
       uid: rec.uid,
@@ -1050,6 +1356,8 @@ export function registerProfileRoutes(app: express.Express): void {
       usernameKey: rec.usernameKey,
       stats: sanitizeStats(rec.stats),
       camos: sanitizeCamos(rec.camos),
+      equippedTitle: equippedTitles[0] ?? null,
+      equippedTitles,
       savedRun: rec.savedRuns[0] ?? null,
       savedRuns: sanitizeSavedRunsList(rec.savedRuns, rec.savedRun),
       deletedSaveIds: rec.deletedSaveIds,
@@ -1122,12 +1430,21 @@ export function registerProfileRoutes(app: express.Express): void {
     }
     savedRuns = savedRuns.filter((r) => !deletedSet.has(r.id)).slice(0, MAX_SAVED_RUNS);
 
+    const equippedTitles = Object.prototype.hasOwnProperty.call(req.body || {}, 'equippedTitles')
+      ? sanitizePlayerTitles(req.body.equippedTitles)
+      : Object.prototype.hasOwnProperty.call(req.body || {}, 'equippedTitle')
+        ? sanitizePlayerTitles(undefined, req.body.equippedTitle)
+        : sanitizePlayerTitles(existing?.equippedTitles, existing?.equippedTitle);
+    const equippedTitle = equippedTitles[0] ?? null;
+
     const record: StoredFirebaseCloudSave = {
       uid,
       displayName,
       usernameKey,
       stats,
       camos,
+      equippedTitle,
+      equippedTitles,
       savedRun: savedRuns[0] ?? null,
       savedRuns,
       deletedSaveIds: Array.from(deletedSet).slice(-50),
@@ -1140,6 +1457,8 @@ export function registerProfileRoutes(app: express.Express): void {
       ok: true,
       stats: record.stats,
       camos: record.camos,
+      equippedTitle: record.equippedTitle ?? null,
+      equippedTitles: record.equippedTitles ?? [],
       savedRun: record.savedRun,
       savedRuns: record.savedRuns,
       deletedSaveIds: record.deletedSaveIds,

@@ -1,26 +1,61 @@
 import React, { useEffect } from 'react';
 import { motion } from 'motion/react';
-import { Crown, ShieldCheck } from 'lucide-react';
-import { isAdminDeveloper } from '../game/config';
+import { Crown, FlaskConical, ShieldCheck, Sparkles } from 'lucide-react';
+import {
+  getPlayerTitleDef,
+  isAdminDeveloper,
+  isTesterPlayer,
+  PlayerTitleDef,
+  PlayerTitleId,
+  PlayerTitleRarity,
+  sanitizePlayerTitles,
+} from '../game/config';
 import { AdminDevBadge } from './AdminDevBadge';
+import { PlayerTitleBadges } from './PlayerTitleBadge';
+import { TesterBadge } from './TesterBadge';
+
+const RARITY_RANK: Record<PlayerTitleRarity, number> = {
+  starter: 1,
+  tactical: 2,
+  veteran: 3,
+  elite: 4,
+  legendary: 5,
+  mythic: 6,
+};
 
 interface WelcomeSplashProps {
   username: string;
+  equippedTitle?: PlayerTitleId | null;
+  equippedTitles?: PlayerTitleId[];
   isNewAccount?: boolean;
   onComplete: () => void;
 }
 
 export const WelcomeSplash: React.FC<WelcomeSplashProps> = ({
   username,
+  equippedTitle = null,
+  equippedTitles,
   isNewAccount = false,
   onComplete,
 }) => {
   const isAdmin = isAdminDeveloper(username);
+  const isTester = !isAdmin && isTesterPlayer(username);
+  const titleIds = sanitizePlayerTitles(equippedTitles, equippedTitle);
+  const titleDefs = titleIds
+    .map((id) => getPlayerTitleDef(id))
+    .filter((d): d is PlayerTitleDef => d !== null);
+  const highestTitleDef = titleDefs.reduce<PlayerTitleDef | null>((best, curr) => {
+    if (!best) return curr;
+    return RARITY_RANK[curr.rarity] > RARITY_RANK[best.rarity] ? curr : best;
+  }, null);
+  const isMythicTitle = !isAdmin && !isTester && highestTitleDef?.rarity === 'mythic';
+  const isLegendaryTitle = !isAdmin && !isTester && highestTitleDef?.rarity === 'legendary';
+  const isEliteTitle = !isAdmin && !isTester && highestTitleDef?.rarity === 'elite';
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
       onComplete();
-    }, 2350);
+    }, 2500);
     return () => window.clearTimeout(timer);
   }, [onComplete]);
 
@@ -39,7 +74,13 @@ export const WelcomeSplash: React.FC<WelcomeSplashProps> = ({
         animate={{ scale: 1.55, opacity: [0, 0.35, 0] }}
         transition={{ duration: 1.8, ease: 'easeOut' }}
         className={`pointer-events-none absolute h-72 w-72 rounded-full border-2 ${
-          isAdmin ? 'border-amber-300/70' : 'border-emerald-400/60'
+          isAdmin || isLegendaryTitle
+            ? 'border-amber-300/70'
+            : isTester || isMythicTitle
+              ? 'border-fuchsia-400/75'
+              : isEliteTitle
+                ? 'border-cyan-400/70'
+                : 'border-emerald-400/60'
         }`}
       />
       <motion.div
@@ -47,7 +88,11 @@ export const WelcomeSplash: React.FC<WelcomeSplashProps> = ({
         animate={{ scale: 1.9, opacity: [0, 0.25, 0] }}
         transition={{ duration: 2.0, delay: 0.15, ease: 'easeOut' }}
         className={`pointer-events-none absolute h-72 w-72 rounded-full border ${
-          isAdmin ? 'border-cyan-300/60' : 'border-amber-400/50'
+          isAdmin || isEliteTitle
+            ? 'border-cyan-300/60'
+            : isTester || isMythicTitle
+              ? 'border-purple-400/60'
+              : 'border-amber-400/50'
         }`}
       />
 
@@ -57,7 +102,13 @@ export const WelcomeSplash: React.FC<WelcomeSplashProps> = ({
         animate={{ scaleX: 1, opacity: [0, 0.8, 0.25] }}
         transition={{ duration: 0.7, ease: 'easeOut' }}
         className={`pointer-events-none absolute h-px w-full max-w-2xl bg-gradient-to-r from-transparent to-transparent ${
-          isAdmin ? 'via-amber-300' : 'via-emerald-400'
+          isAdmin || isLegendaryTitle
+            ? 'via-amber-300'
+            : isTester || isMythicTitle
+              ? 'via-fuchsia-400'
+              : isEliteTitle
+                ? 'via-cyan-400'
+                : 'via-emerald-400'
         }`}
       />
 
@@ -67,9 +118,13 @@ export const WelcomeSplash: React.FC<WelcomeSplashProps> = ({
         animate={{ scale: 1, y: 0, opacity: 1 }}
         transition={{ type: 'spring', stiffness: 260, damping: 22 }}
         className={`relative flex w-full max-w-lg flex-col items-center rounded-2xl border bg-slate-900/90 px-8 py-9 text-center ${
-          isAdmin
+          isAdmin || isLegendaryTitle
             ? 'border-amber-300/70 shadow-[0_0_70px_rgba(250,204,21,0.32)]'
-            : 'border-emerald-400/50 shadow-[0_0_60px_rgba(16,185,129,0.22)]'
+            : isTester || isMythicTitle
+              ? 'border-fuchsia-400/75 shadow-[0_0_70px_rgba(192,132,252,0.34)]'
+              : isEliteTitle
+                ? 'border-cyan-400/70 shadow-[0_0_65px_rgba(34,211,238,0.28)]'
+                : 'border-emerald-400/50 shadow-[0_0_60px_rgba(16,185,129,0.22)]'
         }`}
       >
         <motion.div
@@ -77,57 +132,110 @@ export const WelcomeSplash: React.FC<WelcomeSplashProps> = ({
           animate={{ scale: 1, rotate: 0 }}
           transition={{ type: 'spring', stiffness: 320, damping: 18, delay: 0.1 }}
           className={`flex h-16 w-16 items-center justify-center rounded-2xl border-2 ${
-            isAdmin
+            isAdmin || isLegendaryTitle
               ? 'border-amber-300/80 bg-amber-500/20 text-amber-300 shadow-[0_0_30px_rgba(251,191,36,0.5)]'
-              : 'border-emerald-400/70 bg-emerald-500/15 text-emerald-300 shadow-[0_0_24px_rgba(52,211,153,0.35)]'
+              : isTester || isMythicTitle
+                ? 'border-fuchsia-400/80 bg-fuchsia-500/20 text-fuchsia-300 shadow-[0_0_30px_rgba(192,132,252,0.52)]'
+                : isEliteTitle
+                  ? 'border-cyan-400/75 bg-cyan-500/15 text-cyan-300 shadow-[0_0_26px_rgba(34,211,238,0.42)]'
+                  : 'border-emerald-400/70 bg-emerald-500/15 text-emerald-300 shadow-[0_0_24px_rgba(52,211,153,0.35)]'
           }`}
         >
-          {isAdmin ? <Crown className="h-9 w-9" /> : <ShieldCheck className="h-9 w-9" />}
+          {isAdmin || isLegendaryTitle ? (
+            <Crown className="h-9 w-9" />
+          ) : isTester ? (
+            <FlaskConical className="h-9 w-9" />
+          ) : isMythicTitle ? (
+            <Sparkles className="h-9 w-9" />
+          ) : (
+            <ShieldCheck className="h-9 w-9" />
+          )}
         </motion.div>
 
         <motion.div
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.2, duration: 0.35 }}
-          className={`mt-4 font-display text-[11px] font-black tracking-[0.32em] uppercase ${
-            isAdmin ? 'text-amber-300' : 'text-emerald-400'
+          className={`mt-4 font-display text-[11px] font-black tracking-[0.28em] uppercase ${
+            isAdmin || isLegendaryTitle
+              ? 'text-amber-300'
+              : isTester || isMythicTitle
+                ? 'text-fuchsia-300'
+                : isEliteTitle
+                  ? 'text-cyan-300'
+                  : 'text-emerald-400'
           }`}
         >
           {isAdmin
             ? 'ADMIN CLEARANCE • FULL ACCESS'
-            : isNewAccount
-              ? 'PROFILE REGISTERED • ACCESS GRANTED'
-              : 'OPERATOR VERIFIED • ACCESS GRANTED'}
+            : isTester
+              ? 'OFFICIAL TESTER • ACCESS GRANTED'
+              : titleDefs.length > 0
+                ? `${titleDefs.map((d) => d.name.toUpperCase()).join(' & ')} • ACCESS GRANTED`
+                : isNewAccount
+                  ? 'PROFILE REGISTERED • ACCESS GRANTED'
+                  : 'OPERATOR VERIFIED • ACCESS GRANTED'}
         </motion.div>
 
         <motion.h1
           initial={{ opacity: 0, y: 12, scale: 0.94 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ delay: 0.32, duration: 0.4 }}
-          className="mt-2 font-display text-3xl font-black tracking-wider text-white sm:text-4xl"
+          className="mt-2 font-display text-2xl font-black tracking-wider text-white sm:text-3xl"
         >
           {isNewAccount ? 'WELCOME, ' : 'WELCOME BACK, '}
+          {titleDefs.length > 0 && (
+            <span className="mr-1.5 inline-flex flex-wrap items-center justify-center gap-1.5 align-baseline">
+              {titleDefs.map((def, idx) => (
+                <React.Fragment key={def.id}>
+                  {idx > 0 && <span className="text-slate-500">•</span>}
+                  <span className={def.textClass}>{def.name}</span>
+                </React.Fragment>
+              ))}
+            </span>
+          )}
           <span
             className={
               isAdmin
                 ? 'text-amber-200'
-                : 'bg-gradient-to-r from-amber-300 via-emerald-300 to-cyan-300 bg-clip-text text-transparent'
+                : isTester
+                  ? 'tester-text'
+                  : titleDefs.length > 0
+                    ? 'text-white'
+                    : 'bg-gradient-to-r from-amber-300 via-emerald-300 to-cyan-300 bg-clip-text text-transparent'
             }
           >
             {username}
           </span>
         </motion.h1>
 
-        {isAdmin && (
+        {(isAdmin || isTester || titleIds.length > 0) && (
           <motion.div
             initial={{ opacity: 0, scale: 0.85 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ delay: 0.4, duration: 0.35 }}
-            className="mt-3 inline-flex items-center gap-1.5 font-display text-xs font-bold text-amber-200"
+            className="mt-3 inline-flex flex-wrap items-center justify-center gap-1.5 font-display text-xs font-bold text-slate-200"
           >
-            <span>{username}</span>
-            <span className="text-slate-400">•</span>
-            <AdminDevBadge size="sm" />
+            <span
+              className={
+                isAdmin ? 'text-amber-200' : isTester ? 'text-purple-200' : 'text-white'
+              }
+            >
+              {username}
+            </span>
+            {isAdmin && (
+              <>
+                <span className="text-slate-400">•</span>
+                <AdminDevBadge size="sm" />
+              </>
+            )}
+            {isTester && (
+              <>
+                <span className="text-slate-400">•</span>
+                <TesterBadge size="sm" />
+              </>
+            )}
+            <PlayerTitleBadges titleIds={titleIds} size="sm" />
           </motion.div>
         )}
 
@@ -137,7 +245,7 @@ export const WelcomeSplash: React.FC<WelcomeSplashProps> = ({
           transition={{ delay: 0.5, duration: 0.35 }}
           className="mt-2 text-xs text-slate-400"
         >
-          Loading your loadout, weapon mastery, and global rankings...
+          Loading your loadout, operator titles, weapon mastery, and global rankings...
         </motion.p>
 
         {/* Smooth Progress Bar */}
@@ -145,8 +253,12 @@ export const WelcomeSplash: React.FC<WelcomeSplashProps> = ({
           <motion.div
             initial={{ width: '0%' }}
             animate={{ width: '100%' }}
-            transition={{ duration: 2.05, ease: 'easeInOut' }}
-            className="h-full rounded-full bg-gradient-to-r from-emerald-400 via-amber-300 to-cyan-400"
+            transition={{ duration: 2.2, ease: 'easeInOut' }}
+            className={`h-full rounded-full ${
+              isTester || isMythicTitle
+                ? 'bg-gradient-to-r from-purple-500 via-fuchsia-400 to-violet-300 shadow-[0_0_12px_rgba(192,132,252,0.75)]'
+                : 'bg-gradient-to-r from-emerald-400 via-amber-300 to-cyan-400'
+            }`}
           />
         </div>
 
