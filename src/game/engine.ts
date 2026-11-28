@@ -23,11 +23,14 @@ import {
   DamageNumberItem,
   detectIsMobileDevice,
   DirectionalThreatArc,
+  getMapHalfExtent,
+  getMapStageForWave,
   getWeaponMasteryProgress,
   getWeaponMasteryRank,
   HudSnapshot,
   isAdminDeveloper,
   MAP_NAMES,
+  MapStage,
   MYSTERY_POOL,
   NPC_ARMOR_SHOP,
   NPC_REVIVE_COST,
@@ -36,6 +39,11 @@ import {
   PersistentStats,
   PlayerCamosData,
   PlayerTitleId,
+  RANDOM_EVENT_DURATION,
+  RANDOM_EVENT_ORDER,
+  RANDOM_EVENTS,
+  RandomEventId,
+  RandomEventState,
   sanitizePlayerTitles,
   SavedCoopPlayerSnapshot,
   SavedRunSnapshot,
@@ -50,21 +58,24 @@ import {
   ZOMBIE_TYPES,
   ZombieTypeKey,
 } from './config';
-import { buildWorldMaps, InteractiveDoor, WorldMaps } from './maps';
+import { buildWorldMaps, ExplosiveBarrel, InteractiveDoor, WorldMaps, WorldTrap, ZipLine } from './maps';
 import {
   animateSwatNameplate,
   buildWeaponViewmodel,
   buildZombieMesh,
   createMineMesh,
+  createHealingTurretMesh,
   createPickupModel,
   createSquadMateMesh,
   createSwatPlayerMesh,
   createTurretMesh,
   disposeObjectSafe,
+  HealingTurretRig,
   SquadMateRig,
   SwatPlayerRig,
   TurretRig,
   updateSwatNameplate,
+  updateZombieEyeShaders,
   WeaponViewRig,
   ZombieRig,
 } from './models';
@@ -72,6 +83,9 @@ import {
   AdminPlayerGiftPayload,
   AdminWorldActionPayload,
   MultiplayerLobbyState,
+  NetMineSnap,
+  NetTurretSnap,
+  NetZombieSnap,
   RemotePlayerNetState,
   ServerToClientMsg,
   SWAT_BADGE_COLORS,
@@ -113,6 +127,9 @@ interface ZombieEntity {
   leapTime: number;
   leapDur: number;
   burnFxCd: number;
+  clientVelX?: number;
+  clientVelZ?: number;
+  clientNetMs?: number;
 }
 
 interface DyingZombie {
@@ -170,6 +187,10 @@ interface RemotePlayerEntity {
   equippedCamo: CamoId;
   state: RemotePlayerNetState;
   targetPos: THREE.Vector3;
+  velX: number;
+  velY: number;
+  velZ: number;
+  lastNetMs: number;
   targetYaw: number;
   targetPitch: number;
   walkPhase: number;
@@ -181,7 +202,7 @@ interface MineEntity {
   ownerId: string;
   mesh: THREE.Group;
   pos: THREE.Vector3;
-  mapStage: 1 | 2 | 3;
+  mapStage: MapStage;
   pendingLocalUntil?: number;
   placedAt?: number;
   resentOnce?: boolean;
@@ -192,7 +213,7 @@ interface TurretEntity {
   ownerId: string;
   rig: TurretRig;
   pos: THREE.Vector3;
-  mapStage: 1 | 2 | 3;
+  mapStage: MapStage;
   fireCd: number;
   flashTimer: number;
   heat: number;
@@ -203,9 +224,31 @@ interface TurretEntity {
   resentOnce?: boolean;
 }
 
+interface HealingTurretEntity {
+  id: string;
+  ownerId: string;
+  rig: HealingTurretRig;
+  pos: THREE.Vector3;
+  mapStage: MapStage;
+  hp: number;
+  maxHp: number;
+  disabled: boolean;
+  animTime: number;
+  healFxAccum: number;
+  pendingLocalUntil?: number;
+  placedAt?: number;
+  resentOnce?: boolean;
+}
+
 export class DeadZoneEngine {
   private container: HTMLElement;
   private radarCanvas: HTMLCanvasElement | null = null;
+  private fullMapCanvas: HTMLCanvasElement | null = null;
+  private minimapMode: 'follow' | 'full' = 'follow';
+  private minimapExpanded = false;
+  private zombieClusters: Array<{ x: number; z: number; count: number; radius: number; hasBoss: boolean }> = [];
+  private clusterUsed = new Uint8Array(512);
+  private zombieClusterStats = { clusterCount: 0, largestCluster: 0, bossCount: 0 };
   private dmgLayer: HTMLElement | null = null;
   private radarTick = 0;
   private onHudUpdate: (snap: HudSnapshot) => void;
@@ -290,9 +333,12 @@ export class DeadZoneEngine {
   private mobileCustomizerOpen = false;
   private lastTouchTime = 0;
   private lightQuality = 75;
+  private dynamicLights = true;
+  private dayCyclePhase = 0.16;
+  private currentNightFactor = 0;
 
   private wave = 1;
-  private mapStage: 1 | 2 | 3 = 1;
+  private mapStage: MapStage = 1;
   private spawnQueue: ZombieTypeKey[] = [];
   private spawnTimer = 0;
   private waveDelayTimer = 0;
@@ -333,6 +379,8 @@ export class DeadZoneEngine {
   private reloadTimer = 0;
   private reloadTotal = 1.35;
   private isAds = false;
+  private cAdsDownAt = 0;
+  private cAdsWasActive = false;
   private recoilOffset = 0;
   private sustainedRecoil = 0;
   private railgunCharge = 0;
@@ -360,7 +408,7 @@ export class DeadZoneEngine {
 
   private equippedAbility: AbilityId | null = null;
   private ownedAbilities: Partial<Record<AbilityId, boolean>> = {};
-  private abilityUpgrades: Record<AbilityId, number> = { freeze: 0, heal: 0, speed: 0, overdrive: 0 };
+  private abilityUpgrades: Record<AbilityId, number> = { freeze: 0, heal: 0, speed: 0, overdrive: 0, flight: 0 };
   private abilityActiveId: AbilityId | null = null;
   private abilityActiveTimer = 0;
   private abilityCooldownTimer = 0;
@@ -368,9 +416,11 @@ export class DeadZoneEngine {
   // Deployables
   private minesOwned = 0;
   private turretsOwned = 0;
+  private healingTurretsOwned = 0;
   private mines: MineEntity[] = [];
   private turrets: TurretEntity[] = [];
-  private deployPreview: 'mine' | 'turret' | null = null;
+  private healingTurrets: HealingTurretEntity[] = [];
+  private deployPreview: 'mine' | 'turret' | 'healingTurret' | null = null;
   private previewMesh: THREE.Group | null = null;
   private previewValid = false;
 
@@ -383,12 +433,37 @@ export class DeadZoneEngine {
   private rapidFireTimer = 0;
   private instaKillTimer = 0;
   private doubleCreditsTimer = 0;
+  private activeRandomEvent: RandomEventState | null = null;
+  private lastRandomEventId: RandomEventId | null = null;
   private flashlightOn = true;
+  private padVelX = 0;
+  private padVelZ = 0;
+  private jumpPadCd = 0;
+  private zipLineCd = 0;
+  private zipDismountKeyWasDown = false;
+  private readonly trapActiveSec = 10;
+  private readonly trapCooldownSec = 60;
+  private readonly globalTrapCooldownSec = 12;
+  private globalTrapCooldown = 0;
+  private adaptivePixelRatio = 1;
+  private adaptiveFpsAccum = 0;
+  private adaptiveFpsFrames = 0;
+  private readonly poolTopIdx = [-1, -1, -1, -1];
+  private readonly poolTopDist = [Infinity, Infinity, Infinity, Infinity];
+  private readonly poolTopMult = [1, 1, 1, 1];
+  private activeZipLine: {
+    line: ZipLine;
+    fromEnd: boolean;
+    progress: number;
+    totalDist: number;
+  } | null = null;
   private docsCoverActive = false;
   private thunderTimer = 18;
   private activeProfileUid: string | null = null;
   private equippedTitles: PlayerTitleId[] = [];
   private activeSaveId = '';
+  private currentRunHasSaved = false;
+  private missionFailSaveDeleted = false;
   private activeRunMode: 'solo' | 'coop' = 'solo';
   private knownCoopPlayerIds = new Set<string>();
   private pausedNetSyncAccum = 0;
@@ -396,14 +471,23 @@ export class DeadZoneEngine {
   private remoteCoopLoadouts = new Map<string, SavedCoopPlayerSnapshot>();
   private pendingRestoredCoopPlayers = new Map<string, SavedCoopPlayerSnapshot>();
   private restoredCoopClientIds = new Set<string>();
+  private awaitingCoopRestoreAckIds = new Set<string>();
+  private pendingIncomingCoopRestore: SavedCoopPlayerSnapshot | null = null;
   private appliedCoopRestoreThisMatch = false;
   private lastCoopLoadoutSentAt = 0;
+  private lastCoopLoadoutSig = '';
   private coopRunId: string | null = null;
   private coopPeakPlayers = new Map<string, CoopLeaderboardPlayer>();
   private cloudCallbacks: {
     onProfileChanged?: (stats: PersistentStats, camos: PlayerCamosData) => void;
     onAutoSaveRun?: (snapshot: SavedRunSnapshot) => void;
-    onRunEnded?: (stats: PersistentStats, camos: PlayerCamosData, wasSolo: boolean) => void;
+    onRunEnded?: (
+      stats: PersistentStats,
+      camos: PlayerCamosData,
+      wasSolo: boolean,
+      failedSaveId?: string | null,
+      hadSavedRun?: boolean
+    ) => void;
     onCoopLeaderboardSync?: (entry: CoopLeaderboardEntry) => void;
   } = {};
 
@@ -411,7 +495,7 @@ export class DeadZoneEngine {
     return `save_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   }
 
-  private generateDeployId(prefix: 'turret' | 'mine'): string {
+  private generateDeployId(prefix: 'turret' | 'mine' | 'healingTurret'): string {
     const ownerTag = (this.coopState.selfId || 'local').replace(/[^a-zA-Z0-9]/g, '').slice(-8) || 'local';
     return `${prefix}_${ownerTag}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
   }
@@ -437,6 +521,14 @@ export class DeadZoneEngine {
     let n = 0;
     for (let i = 0; i < this.mines.length; i++) {
       if (this.isLocallyOwnedDeployable(this.mines[i].ownerId)) n++;
+    }
+    return n;
+  }
+
+  private countOwnedHealingTurrets(): number {
+    let n = 0;
+    for (let i = 0; i < this.healingTurrets.length; i++) {
+      if (this.isLocallyOwnedDeployable(this.healingTurrets[i].ownerId)) n++;
     }
     return n;
   }
@@ -638,6 +730,8 @@ export class DeadZoneEngine {
   private localSwatFlashTimer = 0;
   private thirdPerson = false;
   private localDowned = false;
+  private reviveGraceTimer = 0;
+  private wasAwaitingAdminLastStand = false;
   private reviveTargetId: string | null = null;
   private reviveTargetName: string | null = null;
   private reviveTargetProgress = 0;
@@ -645,6 +739,20 @@ export class DeadZoneEngine {
   private revivedByProgress: { byName: string; progress: number; ttl: number } | null = null;
   private netStateAccum = 0;
   private netSnapshotAccum = 0;
+  private netStateSeq = 0;
+  private netSnapshotSeq = 0;
+  private netStaticSyncCounter = 0;
+  private lastSentDoorsSig = '';
+  private lastSentPickupsSig = '';
+  private lastSentTurretsSig = '';
+  private lastSentMinesSig = '';
+  private lastSentPlayerStateSig = '';
+  private lastSentPlayerStateAt = 0;
+  private lastVelSampleX = 0;
+  private lastVelSampleY = 0;
+  private lastVelSampleZ = 0;
+  private lastVelSampleMs = 0;
+  private lastSyncedBossMusicState: boolean | null = null;
   private flowUpdateAccum = 99;
   private lastFlowX = 999;
   private lastFlowZ = 999;
@@ -673,6 +781,8 @@ export class DeadZoneEngine {
   private readonly zombieIdsScratch = new Set<number>();
   private readonly zombieByIdScratch = new Map<number, ZombieEntity>();
   private readonly pickupIdsScratch = new Set<number>();
+  private readonly turretSnapScratch = new Map<string, NetTurretSnap>();
+  private readonly mineSnapScratch = new Map<string, NetMineSnap>();
 
   constructor(container: HTMLElement, onHudUpdate: (snap: HudSnapshot) => void) {
     this.container = container;
@@ -695,16 +805,22 @@ export class DeadZoneEngine {
     }
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(72, container.clientWidth / Math.max(1, container.clientHeight), 0.05, 220);
+    this.camera = new THREE.PerspectiveCamera(72, container.clientWidth / Math.max(1, container.clientHeight), 0.05, 175);
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: !this.isSoftwareGl, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.5));
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: !this.isSoftwareGl && !this.isMobile,
+      powerPreference: 'high-performance',
+    });
+    this.adaptivePixelRatio = this.isSoftwareGl
+      ? 1
+      : Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.0 : 1.25);
+    this.renderer.setPixelRatio(this.adaptivePixelRatio);
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.1;
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.type = this.isMobile ? THREE.BasicShadowMap : THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = true;
     container.appendChild(this.renderer.domElement);
@@ -740,9 +856,11 @@ export class DeadZoneEngine {
     this.camera.add(this.flashlight, this.flashlightTarget, this.flashlightFill);
     this.flashlight.target = this.flashlightTarget;
 
-    // Build all 3 maps
+    // Build all maps & restore saved lighting preferences
+    this.loadLightingPrefs();
     this.world = buildWorldMaps(this.scene, this.renderer);
     this.world.setLightQuality(this.lightQuality);
+    this.currentNightFactor = this.world.updateDayNight(this.dynamicLights ? this.dayCyclePhase : 0.72);
     if (this.isSoftwareGl) {
       this.renderer.shadowMap.enabled = false;
       this.world.dirLight.castShadow = false;
@@ -853,6 +971,25 @@ export class DeadZoneEngine {
   public setRadarCanvas(canvas: HTMLCanvasElement | null): void {
     this.radarCanvas = canvas;
     if (canvas && this.screen === 'playing') this.drawRadar();
+  }
+
+  public setFullMapCanvas(canvas: HTMLCanvasElement | null): void {
+    this.fullMapCanvas = canvas;
+    if (canvas && this.screen === 'playing' && this.minimapExpanded) this.drawRadar();
+  }
+
+  public toggleMinimapMode(): void {
+    this.minimapMode = this.minimapMode === 'follow' ? 'full' : 'follow';
+    if (this.screen === 'playing') this.drawRadar();
+    this.emitHud();
+  }
+
+  public toggleMinimapExpanded(force?: boolean): void {
+    const next = typeof force === 'boolean' ? force : !this.minimapExpanded;
+    if (this.minimapExpanded === next) return;
+    this.minimapExpanded = next;
+    if (this.screen === 'playing') this.drawRadar();
+    this.emitHud();
   }
 
   public setDamageLayer(el: HTMLElement | null): void {
@@ -975,7 +1112,13 @@ export class DeadZoneEngine {
   public setCloudCallbacks(callbacks: {
     onProfileChanged?: (stats: PersistentStats, camos: PlayerCamosData) => void;
     onAutoSaveRun?: (snapshot: SavedRunSnapshot) => void;
-    onRunEnded?: (stats: PersistentStats, camos: PlayerCamosData, wasSolo: boolean) => void;
+    onRunEnded?: (
+      stats: PersistentStats,
+      camos: PlayerCamosData,
+      wasSolo: boolean,
+      failedSaveId?: string | null,
+      hadSavedRun?: boolean
+    ) => void;
     onCoopLeaderboardSync?: (entry: CoopLeaderboardEntry) => void;
   }): void {
     this.cloudCallbacks = callbacks;
@@ -1100,9 +1243,11 @@ export class DeadZoneEngine {
   }
 
   public exportProfileProgress(): { stats: PersistentStats; camos: PlayerCamosData } {
-    this.stats.bestScore = Math.max(this.stats.bestScore, Math.floor(this.score));
-    this.stats.bestWave = Math.max(this.stats.bestWave, Math.floor(this.wave));
-    this.stats.bestKills = Math.max(this.stats.bestKills, Math.floor(this.kills));
+    if (!this.isCoopModeActive()) {
+      this.stats.bestScore = Math.max(this.stats.bestScore, Math.floor(this.score));
+      this.stats.bestWave = Math.max(this.stats.bestWave, Math.floor(this.wave));
+      this.stats.bestKills = Math.max(this.stats.bestKills, Math.floor(this.kills));
+    }
     return {
       stats: {
         bestScore: this.stats.bestScore,
@@ -1163,6 +1308,7 @@ export class DeadZoneEngine {
       maxGrenades: Math.max(1, Math.floor(this.maxGrenades)),
       minesOwned: Math.max(0, Math.floor(this.minesOwned + this.countOwnedMines())),
       turretsOwned: Math.max(0, Math.floor(this.turretsOwned + this.countOwnedTurrets())),
+      healingTurretsOwned: Math.max(0, Math.floor(this.healingTurretsOwned + this.countOwnedHealingTurrets())),
       empCharge: Math.max(0, Math.min(this.empMax, Math.floor(this.empCharge))),
     };
   }
@@ -1205,7 +1351,7 @@ export class DeadZoneEngine {
       ownedAmmoMods: { none: true, cryo: false, fire: false, lightning: false },
       equippedAbility: null,
       ownedAbilities: {},
-      abilityUpgrades: { freeze: 0, heal: 0, speed: 0, overdrive: 0 },
+      abilityUpgrades: { freeze: 0, heal: 0, speed: 0, overdrive: 0, flight: 0 },
       grenades: 2,
       maxGrenades: 6,
       minesOwned: 0,
@@ -1244,6 +1390,7 @@ export class DeadZoneEngine {
       heal: Math.max(0, Math.floor(saved.abilityUpgrades?.heal || 0)),
       speed: Math.max(0, Math.floor(saved.abilityUpgrades?.speed || 0)),
       overdrive: Math.max(0, Math.floor(saved.abilityUpgrades?.overdrive || 0)),
+      flight: Math.max(0, Math.floor(saved.abilityUpgrades?.flight || 0)),
     };
     this.equippedAbility =
       saved.equippedAbility && this.ownedAbilities[saved.equippedAbility] ? saved.equippedAbility : null;
@@ -1280,25 +1427,31 @@ export class DeadZoneEngine {
     this.grenades = Math.max(0, Math.min(this.maxGrenades, Math.floor(saved.grenades ?? 2)));
     this.minesOwned = Math.max(0, Math.floor(saved.minesOwned || 0));
     this.turretsOwned = Math.max(0, Math.floor(saved.turretsOwned || 0));
+    this.healingTurretsOwned = Math.max(0, Math.floor(saved.healingTurretsOwned || 0));
     this.empCharge = Math.max(0, Math.min(this.empMax, Math.floor(saved.empCharge || 0)));
 
     const targetWeapon =
       saved.currentWeapon && this.ownedWeapons[saved.currentWeapon] ? saved.currentWeapon : 'p17';
     this.equipWeapon(targetWeapon, true);
     this.sendLocalNetState(false);
-    this.sendLocalCoopLoadout(true);
+    this.sendLocalCoopLoadout(true, true);
     this.showBanner('CO-OP DATA RESTORED', `Restored ${this.score.toLocaleString()} Pts & $${this.credits.toLocaleString()} Credits!`, 'cyan');
     this.emitHud();
   }
 
-  private sendLocalCoopLoadout(force = false): void {
+  private sendLocalCoopLoadout(force = false, restored = false): void {
     if (!this.isCoopClient()) return;
     const now = performance.now();
-    if (!force && now - this.lastCoopLoadoutSentAt < 2200) return;
+    if (!force && now - this.lastCoopLoadoutSentAt < 350) return;
+    const loadout = this.exportLocalCoopPlayerSnapshot();
+    const sig = JSON.stringify(loadout);
+    if (!force && sig === this.lastCoopLoadoutSig && now - this.lastCoopLoadoutSentAt < 5000) return;
+    this.lastCoopLoadoutSig = sig;
     this.lastCoopLoadoutSentAt = now;
     this.net.send({
       type: 'coop:player_loadout',
-      loadout: this.exportLocalCoopPlayerSnapshot(),
+      loadout,
+      ...(restored ? { restored: true } : {}),
     });
   }
 
@@ -1322,12 +1475,13 @@ export class DeadZoneEngine {
       if (p.id === this.coopState.selfId) continue;
       const key = this.normalizeCoopKey(p.name);
       const rp = this.remotePlayers.get(p.id);
-      const cached = this.remoteCoopLoadouts.get(key);
+      const awaitingRestore = this.awaitingCoopRestoreAckIds.has(p.id);
+      const cached = this.remoteCoopLoadouts.get(key) ?? this.pendingRestoredCoopPlayers.get(key);
       const prev = this.coopPeakPlayers.get(key);
-      const liveScore = Math.floor(rp?.state.score ?? p.score ?? cached?.score ?? 0);
-      const liveKills = Math.floor(rp?.state.kills ?? p.kills ?? cached?.kills ?? 0);
-      const liveHeadshots = Math.floor(rp?.state.headshots ?? p.headshots ?? cached?.headshots ?? 0);
-      const liveCredits = Math.floor(rp?.state.credits ?? p.credits ?? cached?.credits ?? 200);
+      const liveScore = Math.floor((rp && !awaitingRestore ? rp.state.score : undefined) ?? cached?.score ?? p.score ?? 0);
+      const liveKills = Math.floor((rp && !awaitingRestore ? rp.state.kills : undefined) ?? cached?.kills ?? p.kills ?? 0);
+      const liveHeadshots = Math.floor((rp && !awaitingRestore ? rp.state.headshots : undefined) ?? cached?.headshots ?? p.headshots ?? 0);
+      const liveCredits = Math.floor((rp && !awaitingRestore ? rp.state.credits : undefined) ?? cached?.credits ?? p.credits ?? 200);
       const titles = sanitizePlayerTitles(rp?.titleIds ?? p.titleIds, p.titleId);
       this.coopPeakPlayers.set(key, {
         name: p.name.trim().slice(0, 18) || 'SWAT',
@@ -1376,15 +1530,116 @@ export class DeadZoneEngine {
     this.cloudCallbacks.onCoopLeaderboardSync?.(entry);
   }
 
+  private sanitizeCoopPlayerForSave(
+    raw: Partial<SavedCoopPlayerSnapshot> | null | undefined,
+    fallbackName: string,
+    keyOverride?: string
+  ): SavedCoopPlayerSnapshot {
+    const fallback = this.createDefaultCoopPlayerSnapshot(fallbackName);
+    const src = raw && typeof raw === 'object' ? raw : fallback;
+    const clampIntSafe = (val: unknown, min: number, max: number, def: number): number => {
+      const n = typeof val === 'number' && Number.isFinite(val) ? Math.round(val) : def;
+      return Math.max(min, Math.min(max, n));
+    };
+    const ownedWeapons = {} as Record<WeaponId, boolean>;
+    const weaponAmmo = {} as Record<WeaponId, number>;
+    const weaponReserve = {} as Record<WeaponId, number>;
+    const weaponUpgrades = {} as Record<WeaponId, WeaponUpgradeState>;
+    for (const wid of WEAPON_ORDER) {
+      const w = WEAPONS[wid];
+      ownedWeapons[wid] = wid === 'p17' ? true : Boolean(src.ownedWeapons?.[wid]);
+      weaponAmmo[wid] = clampIntSafe(src.weaponAmmo?.[wid], 0, 5000, w.magSize);
+      weaponReserve[wid] = clampIntSafe(src.weaponReserve?.[wid], 0, 20000, w.maxReserve);
+      const u = src.weaponUpgrades?.[wid];
+      weaponUpgrades[wid] = {
+        damage: clampIntSafe(u?.damage, 0, 20, 0),
+        fireRate: clampIntSafe(u?.fireRate, 0, 20, 0),
+        magSize: clampIntSafe(u?.magSize, 0, 20, 0),
+        reloadTime: clampIntSafe(u?.reloadTime, 0, 20, 0),
+        recoil: clampIntSafe(u?.recoil, 0, 20, 0),
+        range: clampIntSafe(u?.range, 0, 20, 0),
+      };
+    }
+    const ownedArmors = {} as Record<ArmorId, boolean>;
+    for (const aid of ARMOR_ORDER) {
+      ownedArmors[aid] = aid === 'tier0' ? true : Boolean(src.ownedArmors?.[aid]);
+    }
+    const armorId: ArmorId = src.armorId && src.armorId in ARMOR_TIERS && ownedArmors[src.armorId] ? src.armorId : 'tier0';
+    const currentWeapon: WeaponId =
+      src.currentWeapon && src.currentWeapon in WEAPONS && ownedWeapons[src.currentWeapon] ? src.currentWeapon : 'p17';
+    const bioPerks: Record<BioPerkId, number> = {
+      agility: clampIntSafe(src.bioPerks?.agility, 0, BIO_PERKS.agility.maxLv, 0),
+      stamina: clampIntSafe(src.bioPerks?.stamina, 0, BIO_PERKS.stamina.maxLv, 0),
+      regen: clampIntSafe(src.bioPerks?.regen, 0, BIO_PERKS.regen.maxLv, 0),
+      scavenger: clampIntSafe(src.bioPerks?.scavenger, 0, BIO_PERKS.scavenger.maxLv, 0),
+    };
+    const ownedAmmoMods: Record<AmmoModId, boolean> = {
+      none: true,
+      cryo: Boolean(src.ownedAmmoMods?.cryo),
+      fire: Boolean(src.ownedAmmoMods?.fire),
+      lightning: Boolean(src.ownedAmmoMods?.lightning),
+    };
+    const ammoMod: AmmoModId =
+      src.ammoMod && src.ammoMod in AMMO_MODS && ownedAmmoMods[src.ammoMod] ? src.ammoMod : 'none';
+    const ownedAbilities: Partial<Record<AbilityId, boolean>> = {};
+    const abilityUpgrades: Record<AbilityId, number> = { freeze: 0, heal: 0, speed: 0, overdrive: 0, flight: 0 };
+    for (const abId of Object.keys(ABILITIES) as AbilityId[]) {
+      if (src.ownedAbilities?.[abId]) ownedAbilities[abId] = true;
+      abilityUpgrades[abId] = clampIntSafe(src.abilityUpgrades?.[abId], 0, 10, 0);
+    }
+    const equippedAbility: AbilityId | null =
+      src.equippedAbility && src.equippedAbility in ABILITIES && ownedAbilities[src.equippedAbility]
+        ? src.equippedAbility
+        : null;
+    const maxHp = clampIntSafe(src.maxHp, 100, 10000, 100);
+    const hp = clampIntSafe(src.hp, 1, maxHp, maxHp);
+    const cleanName = (fallbackName || src.name || 'SWAT').trim().slice(0, 18) || 'SWAT';
+    const cleanKey = this.normalizeCoopKey(keyOverride || src.usernameKey || cleanName);
+    return {
+      name: cleanName,
+      usernameKey: cleanKey,
+      credits: clampIntSafe(src.credits, 0, 100_000_000, 200),
+      score: clampIntSafe(src.score, 0, 1_000_000_000, 0),
+      kills: clampIntSafe(src.kills, 0, 10_000_000, 0),
+      headshots: clampIntSafe(src.headshots, 0, 10_000_000, 0),
+      hp,
+      maxHp,
+      armorId,
+      ownedArmors,
+      currentWeapon,
+      ownedWeapons,
+      weaponAmmo,
+      weaponReserve,
+      weaponUpgrades,
+      bioPerks,
+      ammoMod,
+      ownedAmmoMods,
+      equippedAbility,
+      ownedAbilities,
+      abilityUpgrades,
+      grenades: clampIntSafe(src.grenades, 0, 30, 2),
+      maxGrenades: clampIntSafe(src.maxGrenades, 1, 30, 6),
+      minesOwned: clampIntSafe(src.minesOwned, 0, 30, 0),
+      turretsOwned: clampIntSafe(src.turretsOwned, 0, 20, 0),
+      healingTurretsOwned: clampIntSafe(src.healingTurretsOwned, 0, 10, 0),
+      empCharge: clampIntSafe(src.empCharge, 0, 100, 0),
+    };
+  }
+
   private collectSavedCoopTeammates(): SavedCoopPlayerSnapshot[] {
     if (!this.isCoopActive() && this.activeRunMode !== 'coop') return [];
     const byKey = new Map<string, SavedCoopPlayerSnapshot>();
     const hostKey = this.normalizeCoopKey(this.coopState.selfName || 'SWAT-1');
 
-    // Keep any pending restored players that haven't rejoined yet so re-saving doesn't drop them
+    // Keep any pending restored players & previously captured teammate loadouts so disconnected/rejoining mates aren't dropped
     for (const [k, snap] of this.pendingRestoredCoopPlayers.entries()) {
       if (k !== hostKey) {
-        byKey.set(k, snap);
+        byKey.set(k, this.sanitizeCoopPlayerForSave(snap, snap.name, k));
+      }
+    }
+    for (const [k, snap] of this.remoteCoopLoadouts.entries()) {
+      if (k !== hostKey && !byKey.has(k)) {
+        byKey.set(k, this.sanitizeCoopPlayerForSave(snap, snap.name, k));
       }
     }
 
@@ -1393,35 +1648,44 @@ export class DeadZoneEngine {
       if (p.id === this.coopState.selfId) continue;
       const key = this.normalizeCoopKey(p.name);
       const rp = this.remotePlayers.get(p.id);
+      const awaitingRestore = this.awaitingCoopRestoreAckIds.has(p.id);
       const base =
+        (awaitingRestore ? this.pendingRestoredCoopPlayers.get(key) : undefined) ||
         this.remoteCoopLoadouts.get(key) ||
         byKey.get(key) ||
         this.createDefaultCoopPlayerSnapshot(p.name);
+      if (awaitingRestore) {
+        byKey.set(key, this.sanitizeCoopPlayerForSave(base, p.name, key));
+        continue;
+      }
       const liveArmor = rp?.state.armorId ?? base.armorId;
       const liveWeapon = rp?.state.weapon ?? base.currentWeapon;
-      byKey.set(key, {
-        ...base,
-        name: p.name.trim().slice(0, 18) || base.name,
-        usernameKey: key,
-        credits: Math.max(0, Math.floor(rp?.state.credits ?? p.credits ?? base.credits)),
-        score: Math.max(0, Math.floor(rp?.state.score ?? p.score ?? base.score)),
-        kills: Math.max(0, Math.floor(rp?.state.kills ?? p.kills ?? base.kills)),
-        headshots: Math.max(0, Math.floor(rp?.state.headshots ?? p.headshots ?? base.headshots)),
-        hp: Math.max(1, Math.round(rp?.state.hp ?? p.hp ?? base.hp)),
-        maxHp: Math.max(100, Math.round(rp?.state.maxHp ?? p.maxHp ?? base.maxHp)),
-        armorId: liveArmor,
-        ownedArmors: { ...base.ownedArmors, [liveArmor]: true },
-        currentWeapon: liveWeapon,
-        ownedWeapons: { ...base.ownedWeapons, [liveWeapon]: true },
-      });
+      const merged = this.sanitizeCoopPlayerForSave(
+        {
+          ...base,
+          credits: rp ? rp.state.credits : (p.credits ?? base.credits),
+          score: rp ? rp.state.score : base.score,
+          kills: rp ? rp.state.kills : base.kills,
+          headshots: rp ? rp.state.headshots : base.headshots,
+          hp: rp ? rp.state.hp : base.hp,
+          maxHp: rp ? rp.state.maxHp : base.maxHp,
+          armorId: liveArmor,
+          ownedArmors: { ...base.ownedArmors, [liveArmor]: true },
+          currentWeapon: liveWeapon,
+          ownedWeapons: { ...base.ownedWeapons, [liveWeapon]: true },
+        },
+        p.name,
+        key
+      );
+      byKey.set(key, merged);
     }
 
-    return Array.from(byKey.values()).slice(0, 4);
+    return Array.from(byKey.values()).slice(0, 3);
   }
 
   public exportSavedRun(): SavedRunSnapshot | null {
-    const isCoop = this.isCoopActive() || this.activeRunMode === 'coop' || Boolean(this.coopState.roomCode);
-    if (this.isCoopClient() || (this.coopState.roomCode && !this.coopState.isHost)) return null;
+    const isCoop = this.activeRunMode === 'coop';
+    if (this.isCoopClient() || (isCoop && this.coopState.roomCode && !this.coopState.isHost)) return null;
     if (this.screen !== 'playing' && this.screen !== 'paused' && this.screen !== 'shop' && this.screen !== 'npc') {
       return null;
     }
@@ -1443,20 +1707,31 @@ export class DeadZoneEngine {
     const savedPlayerCount = isCoop
       ? Math.max(1, Math.min(4, Math.max(this.coopState.players.length, coopTeammates.length + 1)))
       : 1;
+    const safeMaxHp = Math.max(100, Math.min(10000, Math.round(Number.isFinite(this.maxHp) ? this.maxHp : 100)));
+    const safeHp = Math.max(1, Math.min(safeMaxHp, Math.round(Number.isFinite(this.hp) ? this.hp : safeMaxHp)));
+    const safeWave = Math.max(1, Math.min(10000, Math.floor(Number.isFinite(this.wave) ? this.wave : 1)));
+    const safeCredits = Math.max(0, Math.min(100_000_000, Math.floor(Number.isFinite(this.credits) ? this.credits : 0)));
+    const safeScore = Math.max(0, Math.min(1_000_000_000, Math.floor(Number.isFinite(this.score) ? this.score : 0)));
+    const safeKills = Math.max(0, Math.min(10_000_000, Math.floor(Number.isFinite(this.kills) ? this.kills : 0)));
+    const safeHeadshots = Math.max(0, Math.min(10_000_000, Math.floor(Number.isFinite(this.headshots) ? this.headshots : 0)));
+    const rawRoomCode = isCoop && this.coopState.roomCode
+      ? this.coopState.roomCode.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8)
+      : '';
+    this.currentRunHasSaved = true;
     return {
       id: this.activeSaveId,
       mode: isCoop ? 'coop' : 'solo',
       coopPlayerCount: savedPlayerCount,
-      coopRoomCode: isCoop ? this.coopState.roomCode : null,
+      coopRoomCode: rawRoomCode.length >= 4 ? rawRoomCode : null,
       ...(coopTeammates.length > 0 ? { coopPlayers: coopTeammates } : {}),
-      wave: Math.max(1, Math.floor(this.wave)),
+      wave: safeWave,
       mapStage: this.mapStage,
-      credits: Math.max(0, Math.floor(this.credits)),
-      score: Math.max(0, Math.floor(this.score)),
-      kills: Math.max(0, Math.floor(this.kills)),
-      headshots: Math.max(0, Math.floor(this.headshots)),
-      hp: Math.max(1, Math.min(this.maxHp, Math.round(this.hp))),
-      maxHp: Math.max(100, Math.round(this.maxHp)),
+      credits: safeCredits,
+      score: safeScore,
+      kills: safeKills,
+      headshots: safeHeadshots,
+      hp: safeHp,
+      maxHp: safeMaxHp,
       armorId: this.armorId,
       ownedArmors: { ...this.ownedArmors },
       currentWeapon: this.currentWeapon,
@@ -1474,6 +1749,7 @@ export class DeadZoneEngine {
       maxGrenades: Math.max(1, Math.floor(this.maxGrenades)),
       minesOwned: Math.max(0, Math.floor(this.minesOwned + this.countOwnedMines())),
       turretsOwned: Math.max(0, Math.floor(this.turretsOwned + this.countOwnedTurrets())),
+      healingTurretsOwned: Math.max(0, Math.floor(this.healingTurretsOwned + this.countOwnedHealingTurrets())),
       empCharge: Math.max(0, Math.min(this.empMax, Math.floor(this.empCharge))),
       npc: {
         unlocked: this.npc.unlocked,
@@ -1493,9 +1769,11 @@ export class DeadZoneEngine {
   }
 
   private saveStats(): void {
-    this.stats.bestScore = Math.max(this.stats.bestScore, Math.floor(this.score));
-    this.stats.bestWave = Math.max(this.stats.bestWave, this.wave);
-    this.stats.bestKills = Math.max(this.stats.bestKills, this.kills);
+    if (!this.isCoopModeActive()) {
+      this.stats.bestScore = Math.max(this.stats.bestScore, Math.floor(this.score));
+      this.stats.bestWave = Math.max(this.stats.bestWave, this.wave);
+      this.stats.bestKills = Math.max(this.stats.bestKills, this.kills);
+    }
     if (!this.activeProfileUid) {
       try {
         localStorage.setItem(STATS_KEY, JSON.stringify(this.stats));
@@ -1694,12 +1972,30 @@ export class DeadZoneEngine {
   public startNewGame(fromCoopMatch = false, startPaused = false): void {
     this.sfx.init();
     this.activeSaveId = this.generateSaveId();
+    this.currentRunHasSaved = false;
+    this.missionFailSaveDeleted = false;
     this.activeRunMode = fromCoopMatch ? 'coop' : 'solo';
     this.remoteCoopLoadouts.clear();
     this.pendingRestoredCoopPlayers.clear();
     this.restoredCoopClientIds.clear();
+    this.awaitingCoopRestoreAckIds.clear();
     this.appliedCoopRestoreThisMatch = false;
     this.lastCoopLoadoutSentAt = 0;
+    this.lastCoopLoadoutSig = '';
+    this.netStateSeq = 0;
+    this.netSnapshotSeq = 0;
+    this.netStaticSyncCounter = 0;
+    this.lastSentDoorsSig = '';
+    this.lastSentPickupsSig = '';
+    this.lastSentTurretsSig = '';
+    this.lastSentMinesSig = '';
+    this.lastSentPlayerStateSig = '';
+    this.lastSentPlayerStateAt = 0;
+    this.lastVelSampleX = 0;
+    this.lastVelSampleY = 0;
+    this.lastVelSampleZ = 0;
+    this.lastVelSampleMs = 0;
+    this.lastSyncedBossMusicState = null;
     this.coopPeakPlayers.clear();
     this.coopRunId =
       fromCoopMatch && this.coopState.isHost
@@ -1708,9 +2004,23 @@ export class DeadZoneEngine {
     this.clearEntities();
     if (!fromCoopMatch) {
       this.clearRemotePlayers();
-      if (this.coopState.roomCode) this.net.leaveRoom();
+      if (
+        this.coopState.roomCode ||
+        this.coopState.connecting ||
+        this.coopState.connected ||
+        this.coopState.error
+      ) {
+        this.net.leaveRoom();
+      }
     }
     this.world.resetDoors();
+    this.world.resetWorldInteractables(false);
+    this.activeZipLine = null;
+    this.padVelX = 0;
+    this.padVelZ = 0;
+    this.jumpPadCd = 0;
+    this.zipLineCd = 0;
+    this.globalTrapCooldown = 0;
     this.resetWeaponState();
 
     this.wave = 1;
@@ -1751,7 +2061,7 @@ export class DeadZoneEngine {
     this.ownedAmmoMods = { none: true, cryo: false, fire: false, lightning: false };
     this.equippedAbility = null;
     this.ownedAbilities = {};
-    this.abilityUpgrades = { freeze: 0, heal: 0, speed: 0, overdrive: 0 };
+    this.abilityUpgrades = { freeze: 0, heal: 0, speed: 0, overdrive: 0, flight: 0 };
     this.abilityActiveId = null;
     this.abilityActiveTimer = 0;
     this.abilityCooldownTimer = 0;
@@ -1764,6 +2074,8 @@ export class DeadZoneEngine {
     this.stamina = 100;
     this.staminaExhausted = false;
     this.localDowned = false;
+    this.reviveGraceTimer = 0;
+    this.wasAwaitingAdminLastStand = false;
     this.teamGameOverSent = false;
     this.reviveTargetId = null;
     this.reviveTargetName = null;
@@ -1773,6 +2085,7 @@ export class DeadZoneEngine {
     this.maxGrenades = 6;
     this.minesOwned = 0;
     this.turretsOwned = 0;
+    this.healingTurretsOwned = 0;
     this.cancelDeployPreview();
     this.meleeCd = 0;
     this.empCharge = 0;
@@ -1781,6 +2094,8 @@ export class DeadZoneEngine {
     this.rapidFireTimer = 0;
     this.instaKillTimer = 0;
     this.doubleCreditsTimer = 0;
+    this.activeRandomEvent = null;
+    this.lastRandomEventId = null;
     this.mysteryCooldownWave = 0;
     this.mysteryRolling = false;
     this.damageFlash = 0;
@@ -1837,16 +2152,28 @@ export class DeadZoneEngine {
       this.showBanner('SWAT CO-OP LINKED', 'Syncing tactical sector from Host...', 'cyan');
     }
     if (!this.isMobile && !startPaused) this.requestPointerLock();
+    if (fromCoopMatch && !this.coopState.isHost && this.pendingIncomingCoopRestore && !this.appliedCoopRestoreThisMatch) {
+      const queuedRestore = this.pendingIncomingCoopRestore;
+      this.pendingIncomingCoopRestore = null;
+      this.appliedCoopRestoreThisMatch = true;
+      this.applyRestoredCoopPlayerSnapshot(queuedRestore);
+    } else if (!fromCoopMatch) {
+      this.pendingIncomingCoopRestore = null;
+    }
     this.emitHud();
   }
 
   private applySavedRunState(saved: SavedRunSnapshot, isCoopMode: boolean): number {
     this.sfx.init();
     this.activeSaveId = saved.id || this.generateSaveId();
+    this.currentRunHasSaved = true;
+    this.missionFailSaveDeleted = false;
     this.activeRunMode = isCoopMode ? 'coop' : 'solo';
     this.remoteCoopLoadouts.clear();
     this.pendingRestoredCoopPlayers.clear();
     this.restoredCoopClientIds.clear();
+    this.awaitingCoopRestoreAckIds.clear();
+    this.pendingIncomingCoopRestore = null;
     this.appliedCoopRestoreThisMatch = false;
     this.lastCoopLoadoutSentAt = 0;
     this.coopPeakPlayers.clear();
@@ -1863,12 +2190,26 @@ export class DeadZoneEngine {
     }
     this.clearEntities();
     this.clearRemotePlayers();
-    if (this.coopState.roomCode) this.net.leaveRoom();
+    if (
+      this.coopState.roomCode ||
+      this.coopState.connecting ||
+      this.coopState.connected ||
+      this.coopState.error
+    ) {
+      this.net.leaveRoom();
+    }
     this.world.resetDoors();
+    this.world.resetWorldInteractables(false);
+    this.activeZipLine = null;
+    this.padVelX = 0;
+    this.padVelZ = 0;
+    this.jumpPadCd = 0;
+    this.zipLineCd = 0;
+    this.globalTrapCooldown = 0;
     this.resetWeaponState();
 
     const targetWave = Math.max(1, Math.floor(saved.wave || 1));
-    const targetStage: 1 | 2 | 3 = targetWave >= 21 ? 3 : targetWave >= 11 ? 2 : 1;
+    const targetStage: MapStage = getMapStageForWave(targetWave);
     this.wave = targetWave;
     this.mapStage = targetStage;
     this.world.activateMap(targetStage);
@@ -1906,6 +2247,7 @@ export class DeadZoneEngine {
       heal: Math.max(0, Math.floor(saved.abilityUpgrades?.heal || 0)),
       speed: Math.max(0, Math.floor(saved.abilityUpgrades?.speed || 0)),
       overdrive: Math.max(0, Math.floor(saved.abilityUpgrades?.overdrive || 0)),
+      flight: Math.max(0, Math.floor(saved.abilityUpgrades?.flight || 0)),
     };
     this.equippedAbility =
       saved.equippedAbility && this.ownedAbilities[saved.equippedAbility] ? saved.equippedAbility : null;
@@ -1949,6 +2291,7 @@ export class DeadZoneEngine {
     this.grenades = Math.max(0, Math.min(this.maxGrenades, Math.floor(saved.grenades ?? 2)));
     this.minesOwned = Math.max(0, Math.floor(saved.minesOwned || 0));
     this.turretsOwned = Math.max(0, Math.floor(saved.turretsOwned || 0));
+    this.healingTurretsOwned = Math.max(0, Math.floor(saved.healingTurretsOwned || 0));
     this.cancelDeployPreview();
     this.meleeCd = 0;
     this.empCharge = Math.max(0, Math.min(this.empMax, Math.floor(saved.empCharge || 0)));
@@ -1957,6 +2300,8 @@ export class DeadZoneEngine {
     this.rapidFireTimer = 0;
     this.instaKillTimer = 0;
     this.doubleCreditsTimer = 0;
+    this.activeRandomEvent = null;
+    this.lastRandomEventId = null;
     this.mysteryCooldownWave = 0;
     this.mysteryRolling = false;
     this.damageFlash = 0;
@@ -2019,6 +2364,10 @@ export class DeadZoneEngine {
   }
 
   public continueSavedRun(saved: SavedRunSnapshot): void {
+    if (saved.mode === 'coop') {
+      this.continueSavedCoopRun(saved, this.coopState.selfName || 'SWAT-1');
+      return;
+    }
     const targetWave = this.applySavedRunState(saved, false);
     this.screen = 'playing';
     this.sfx.startAmbientMusic(false);
@@ -2029,6 +2378,10 @@ export class DeadZoneEngine {
   }
 
   public continueSavedCoopRun(saved: SavedRunSnapshot, callsign: string): void {
+    if (saved.mode !== 'coop') {
+      this.continueSavedRun(saved);
+      return;
+    }
     const targetWave = this.applySavedRunState(saved, true);
     this.screen = 'paused';
     this.startWave(targetWave, true);
@@ -2039,6 +2392,11 @@ export class DeadZoneEngine {
   }
 
   public reopenSavedCoopRoom(callsign?: string): void {
+    if (this.activeRunMode !== 'coop' || this.screen === 'menu' || this.screen === 'gameover') {
+      this.showToast('Solo runs cannot be converted into Co-op.', 3);
+      this.emitHud();
+      return;
+    }
     const hostName = (callsign || this.coopState.selfName || 'SWAT-1').trim() || 'SWAT-1';
     this.net.createRoom(hostName, 0, {
       startInGamePaused: true,
@@ -2195,11 +2553,16 @@ export class DeadZoneEngine {
     this.remoteCoopLoadouts.clear();
     this.pendingRestoredCoopPlayers.clear();
     this.restoredCoopClientIds.clear();
+    this.awaitingCoopRestoreAckIds.clear();
+    this.pendingIncomingCoopRestore = null;
     this.appliedCoopRestoreThisMatch = false;
     this.lastCoopLoadoutSentAt = 0;
     this.coopPeakPlayers.clear();
     this.coopRunId = null;
     this.activeRunMode = 'solo';
+    if (!this.coopState.roomCode && (this.coopState.connecting || this.coopState.error)) {
+      this.net.leaveRoom();
+    }
     this.resetGrantedPowers();
     this.localSwatRig.group.visible = false;
     this.localDowned = false;
@@ -2270,10 +2633,32 @@ export class DeadZoneEngine {
   }
 
   public createCoopRoom(name: string): void {
+    if (this.activeRunMode === 'solo' && this.screen !== 'menu' && this.screen !== 'gameover') {
+      this.showToast('Save & Return to Main Menu before hosting a Co-op squad.', 3);
+      this.emitHud();
+      return;
+    }
     this.net.createRoom(name);
   }
 
   public joinCoopRoom(code: string, name: string): void {
+    const isAdmin = isAdminDeveloper(name) || this.canUseDevTools();
+    if (!this.isCoopModeActive() && this.screen !== 'menu' && this.screen !== 'gameover') {
+      this.showToast(
+        isAdmin
+          ? 'Admin cannot join squads from a solo match — Save & Return to Main Menu first.'
+          : 'Save & Return to Main Menu before joining a Co-op squad.',
+        3.2
+      );
+      this.emitHud();
+      return;
+    }
+    const cleanCode = code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+    if (isAdmin && (!cleanCode || cleanCode === 'ANY')) {
+      this.showToast('Select a Co-op lobby or 2+ player squad — Admin cannot join solo matches.', 3.2);
+      this.emitHud();
+      return;
+    }
     if (this.screen !== 'menu') {
       this.returnToMenu();
     }
@@ -2281,6 +2666,8 @@ export class DeadZoneEngine {
   }
 
   public leaveCoopRoom(): void {
+    this.pendingIncomingCoopRestore = null;
+    this.awaitingCoopRestoreAckIds.clear();
     this.net.leaveRoom();
     this.clearRemotePlayers();
     this.resetGrantedPowers();
@@ -2326,6 +2713,13 @@ export class DeadZoneEngine {
     return Boolean(this.coopState.roomCode && this.coopState.inGame);
   }
 
+  public isCoopModeActive(): boolean {
+    if (this.screen !== 'menu' && this.screen !== 'gameover') {
+      return this.activeRunMode === 'coop' || this.isCoopActive();
+    }
+    return this.isCoopActive() || this.activeRunMode === 'coop' || Boolean(this.coopState.roomCode);
+  }
+
   private isCoopHost(): boolean {
     return this.isCoopActive() && this.coopState.isHost;
   }
@@ -2355,6 +2749,10 @@ export class DeadZoneEngine {
   }
 
   private handleLobbyUpdate(lobby: MultiplayerLobbyState): void {
+    if (lobby.roomCode && this.activeRunMode === 'solo' && this.screen !== 'menu' && this.screen !== 'gameover') {
+      this.net.leaveRoom();
+      return;
+    }
     const prevHost = this.wasCoopHost;
     const wasInCoopGame = Boolean(this.coopState.roomCode && this.coopState.inGame);
     this.coopState = lobby;
@@ -2386,6 +2784,7 @@ export class DeadZoneEngine {
           this.disposeSwatPlayerRig(rp.rig);
           this.remotePlayers.delete(id);
           this.restoredCoopClientIds.delete(id);
+          this.awaitingCoopRestoreAckIds.delete(id);
         }
       }
       if (this.coopAdminFreeze && !lobby.players.some((p) => isAdminDeveloper(p.name))) {
@@ -2399,6 +2798,7 @@ export class DeadZoneEngine {
           const savedTeammate = this.pendingRestoredCoopPlayers.get(pKey);
           if (savedTeammate) {
             this.restoredCoopClientIds.add(p.id);
+            this.awaitingCoopRestoreAckIds.add(p.id);
             this.net.send({
               type: 'coop:restore_player',
               targetId: p.id,
@@ -2437,18 +2837,34 @@ export class DeadZoneEngine {
         this.showBanner('HOST MIGRATED', 'You are now the SWAT Squad Host!', 'amber');
       }
       if (newlyJoined && this.isCoopHost() && lobby.inGame) {
+        const resendPendingRestores = () => {
+          for (const targetId of this.awaitingCoopRestoreAckIds) {
+            const targetPlayer = this.coopState.players.find((pl) => pl.id === targetId);
+            if (!targetPlayer) continue;
+            const savedTeammate = this.pendingRestoredCoopPlayers.get(this.normalizeCoopKey(targetPlayer.name));
+            if (savedTeammate) {
+              this.net.send({
+                type: 'coop:restore_player',
+                targetId,
+                loadout: savedTeammate,
+              });
+            }
+          }
+        };
         this.sendLocalNetState(false);
-        this.sendWorldSnapshot();
+        this.sendWorldSnapshot(true);
         window.setTimeout(() => {
           if (this.isCoopHost() && this.coopState.inGame) {
+            resendPendingRestores();
             this.sendLocalNetState(false);
-            this.sendWorldSnapshot();
+            this.sendWorldSnapshot(true);
           }
         }, 450);
         window.setTimeout(() => {
           if (this.isCoopHost() && this.coopState.inGame) {
+            resendPendingRestores();
             this.sendLocalNetState(false);
-            this.sendWorldSnapshot();
+            this.sendWorldSnapshot(true);
           }
         }, 1250);
       }
@@ -2457,10 +2873,16 @@ export class DeadZoneEngine {
   }
 
   private enterGameOver(): void {
-    const wasSolo = !this.isCoopActive();
+    if (this.screen === 'gameover') return;
+    const wasSolo = !this.isCoopModeActive();
     if (!wasSolo && this.isCoopHost()) {
       this.syncCoopLeaderboardIfEligible();
     }
+    const isSaveOwner = wasSolo || this.isCoopHost();
+    const hadSavedRun = isSaveOwner && this.currentRunHasSaved;
+    const failedSaveId = isSaveOwner && this.activeSaveId ? this.activeSaveId : null;
+    this.missionFailSaveDeleted = hadSavedRun;
+    this.currentRunHasSaved = false;
     this.screen = 'gameover';
     this.mouseDown = false;
     this.fFireDown = false;
@@ -2469,13 +2891,17 @@ export class DeadZoneEngine {
     this.sfx.stopAmbientMusic();
     this.saveStats();
     const exported = this.exportProfileProgress();
-    this.cloudCallbacks.onRunEnded?.(exported.stats, exported.camos, wasSolo);
+    this.cloudCallbacks.onRunEnded?.(exported.stats, exported.camos, wasSolo, failedSaveId, hadSavedRun);
     this.exitPointerLock();
     this.emitHud();
   }
 
   private handleNetworkMsg(msg: ServerToClientMsg): void {
     if (msg.type === 'match:started') {
+      if (this.activeRunMode === 'solo' && this.screen !== 'menu' && this.screen !== 'gameover') {
+        this.net.leaveRoom();
+        return;
+      }
       this.startNewGame(true, Boolean(msg.pausedBy));
       return;
     }
@@ -2522,6 +2948,7 @@ export class DeadZoneEngine {
       let rp = this.remotePlayers.get(s.id);
       const summary = this.coopState.players.find((p) => p.id === s.id);
       const nextCamo: CamoId = s.camoId && s.camoId in CAMOS ? s.camoId : 'default';
+      const nowMs = performance.now();
       if (!rp) {
         const badge = summary?.badgeColor ?? SWAT_BADGE_COLORS[1];
         const name = summary?.name ?? 'SWAT';
@@ -2541,17 +2968,60 @@ export class DeadZoneEngine {
           equippedCamo: nextCamo,
           state: s,
           targetPos: new THREE.Vector3(s.x, s.y, s.z),
+          velX: 0,
+          velY: 0,
+          velZ: 0,
+          lastNetMs: nowMs,
           targetYaw: s.yaw,
           targetPitch: s.pitch,
           walkPhase: 0,
           flashTimer: 0,
         };
         this.remotePlayers.set(s.id, rp);
+        updateSwatNameplate(rp.rig, rp.name, rp.badgeColor, rp.isHost, s.downed, rp.titleIds);
       } else {
+        const wasDowned = rp.state.downed;
         rp.state = s;
+        let titlesChanged = false;
         if (summary) {
-          rp.titleIds = sanitizePlayerTitles(summary.titleIds, summary.titleId);
+          const prevTitles = rp.titleIds;
+          const nextTitles = sanitizePlayerTitles(summary.titleIds, summary.titleId);
+          if (
+            nextTitles.length !== prevTitles.length ||
+            nextTitles.some((t, idx) => prevTitles[idx] !== t)
+          ) {
+            rp.titleIds = nextTitles;
+            titlesChanged = true;
+          }
         }
+        const dtSec = (nowMs - rp.lastNetMs) * 0.001;
+        const dx = s.x - rp.targetPos.x;
+        const dy = s.y - rp.targetPos.y;
+        const dz = s.z - rp.targetPos.z;
+        const jumpSq = dx * dx + dz * dz;
+        if (jumpSq > 64) {
+          rp.rig.group.position.set(s.x, s.y, s.z);
+          rp.velX = 0;
+          rp.velY = 0;
+          rp.velZ = 0;
+        } else if (typeof s.vx === 'number' && typeof s.vz === 'number') {
+          rp.velX = THREE.MathUtils.clamp(s.vx, -30, 30);
+          rp.velY = THREE.MathUtils.clamp(typeof s.vy === 'number' ? s.vy : 0, -30, 30);
+          rp.velZ = THREE.MathUtils.clamp(s.vz, -30, 30);
+        } else if (dtSec > 0.004 && dtSec < 0.45) {
+          const invDt = 1 / dtSec;
+          const vx = THREE.MathUtils.clamp(dx * invDt, -24, 24);
+          const vy = THREE.MathUtils.clamp(dy * invDt, -24, 24);
+          const vz = THREE.MathUtils.clamp(dz * invDt, -24, 24);
+          rp.velX = rp.velX * 0.4 + vx * 0.6;
+          rp.velY = rp.velY * 0.4 + vy * 0.6;
+          rp.velZ = rp.velZ * 0.4 + vz * 0.6;
+        } else {
+          rp.velX = 0;
+          rp.velY = 0;
+          rp.velZ = 0;
+        }
+        rp.lastNetMs = nowMs;
         rp.targetPos.set(s.x, s.y, s.z);
         rp.targetYaw = s.yaw;
         rp.targetPitch = s.pitch;
@@ -2560,6 +3030,26 @@ export class DeadZoneEngine {
           rp.equippedCamo = nextCamo;
           this.setSwatRigWeapon(rp.rig, s.weapon, nextCamo);
         }
+        if (wasDowned !== s.downed || titlesChanged) {
+          updateSwatNameplate(rp.rig, rp.name, rp.badgeColor, rp.isHost, s.downed, rp.titleIds);
+        }
+      }
+      if (summary) {
+        const hpChanged =
+          summary.hp !== s.hp ||
+          summary.maxHp !== s.maxHp ||
+          summary.downed !== s.downed ||
+          summary.weapon !== s.weapon;
+        summary.hp = s.hp;
+        summary.maxHp = s.maxHp;
+        summary.downed = s.downed;
+        summary.alive = s.hp > 0 && !s.downed;
+        summary.weapon = s.weapon;
+        summary.kills = s.kills;
+        if (typeof s.headshots === 'number') summary.headshots = s.headshots;
+        if (typeof s.credits === 'number') summary.credits = s.credits;
+        summary.score = s.score;
+        if (hpChanged) this.hudDirty = true;
       }
       rp.rig.vestMesh.visible = s.armorId !== 'tier0';
       const hpRatio = Math.max(0.001, Math.min(1, s.hp / Math.max(1, s.maxHp)));
@@ -2567,7 +3057,6 @@ export class DeadZoneEngine {
       (rp.rig.hpBarFill.material as THREE.MeshBasicMaterial).color.setHex(
         s.downed ? 0xf43f5e : hpRatio < 0.35 ? 0xf59e0b : 0x22c55e
       );
-      updateSwatNameplate(rp.rig, rp.name, rp.badgeColor, rp.isHost, s.downed, rp.titleIds);
       return;
     }
 
@@ -2730,13 +3219,13 @@ export class DeadZoneEngine {
     if (msg.type === 'combat:reward') {
       this.credits += msg.credits;
       this.score += msg.score;
-      if (this.score > this.stats.bestScore) {
+      if (!this.isCoopModeActive() && this.score > this.stats.bestScore) {
         this.stats.bestScore = Math.floor(this.score);
       }
       if (msg.isKill) {
         this.kills += 1;
         this.stats.totalKills += 1;
-        if (this.kills > this.stats.bestKills) {
+        if (!this.isCoopModeActive() && this.kills > this.stats.bestKills) {
           this.stats.bestKills = this.kills;
         }
         if (msg.isHeadshot) this.headshots += 1;
@@ -2782,7 +3271,12 @@ export class DeadZoneEngine {
       if (msg.complete) {
         this.localDowned = false;
         this.hp = Math.max(30, Math.round(this.maxHp * 0.6));
+        this.staminaExhausted = false;
+        this.damageFlash = 0;
         this.revivedByProgress = null;
+        this.localSwatRig.bodyGroup.rotation.x = 0;
+        this.localSwatRig.bodyGroup.position.y = 0;
+        this.localSwatRig.beacon.visible = false;
         this.sfx.playPowerup();
         this.showBanner('REVIVED BY SQUAD', `${msg.fromName} got you back in the fight!`, 'emerald');
         this.sendLocalNetState(false);
@@ -2800,7 +3294,13 @@ export class DeadZoneEngine {
           d.level += 1;
           d.maxHp = 450 * d.level;
           d.hp = d.maxHp;
-          const colors = [d.mapStage === 1 ? 0x78350f : 0x334155, 0x475569, 0x0f766e, 0x1d4ed8, 0x7e22ce];
+          const colors = [
+            d.mapStage === 1 ? 0x78350f : d.mapStage === 4 ? 0x3f1d28 : d.mapStage === 5 ? 0x1e3a5f : d.mapStage === 6 ? 0x3b1764 : d.mapStage === 7 ? 0x6b3a1e : 0x334155,
+            0x475569,
+            0x0f766e,
+            0x1d4ed8,
+            0x7e22ce,
+          ];
           d.panelMat.color.setHex(colors[d.level - 1] || 0x7e22ce);
           this.sfx.playPowerup();
         }
@@ -2813,7 +3313,13 @@ export class DeadZoneEngine {
           d.hp = d.maxHp;
           d.panel.visible = true;
           d.pivot.rotation.z = 0;
-          const colors = [d.mapStage === 1 ? 0x78350f : 0x334155, 0x475569, 0x0f766e, 0x1d4ed8, 0x7e22ce];
+          const colors = [
+            d.mapStage === 1 ? 0x78350f : d.mapStage === 4 ? 0x3f1d28 : d.mapStage === 5 ? 0x1e3a5f : d.mapStage === 6 ? 0x3b1764 : d.mapStage === 7 ? 0x6b3a1e : 0x334155,
+            0x475569,
+            0x0f766e,
+            0x1d4ed8,
+            0x7e22ce,
+          ];
           d.panelMat.color.setHex(colors[d.level - 1] || 0x7e22ce);
           this.sfx.playDoor();
         } else {
@@ -2895,6 +3401,25 @@ export class DeadZoneEngine {
           this.scene.add(mesh);
           this.mines.push({ id: deployId, ownerId: msg.fromId, mesh, pos, mapStage: msg.mapStage });
         }
+      } else if (msg.kind === 'healingTurret') {
+        if (!this.healingTurrets.some((h) => h.id === deployId)) {
+          const rig = createHealingTurretMesh(false);
+          rig.group.position.copy(pos);
+          rig.group.visible = msg.mapStage === this.mapStage;
+          this.scene.add(rig.group);
+          this.healingTurrets.push({
+            id: deployId,
+            ownerId: msg.fromId,
+            rig,
+            pos,
+            mapStage: msg.mapStage,
+            hp: 1000,
+            maxHp: 1000,
+            disabled: false,
+            animTime: 0,
+            healFxAccum: 0,
+          });
+        }
       } else {
         if (!this.turrets.some((t) => t.id === deployId)) {
           const rig = createTurretMesh(false);
@@ -2922,7 +3447,15 @@ export class DeadZoneEngine {
     }
 
     if (msg.type === 'deploy:removed') {
-      if (msg.kind === 'turret') {
+      if (msg.kind === 'healingTurret') {
+        const idx = this.healingTurrets.findIndex((h) => h.id === msg.id);
+        if (idx !== -1) {
+          const rm = this.healingTurrets[idx];
+          this.scene.remove(rm.rig.group);
+          disposeObjectSafe(rm.rig.group);
+          this.healingTurrets.splice(idx, 1);
+        }
+      } else if (msg.kind === 'turret') {
         const idx = this.turrets.findIndex((t) => t.id === msg.id);
         if (idx !== -1) {
           const rm = this.turrets[idx];
@@ -2974,6 +3507,18 @@ export class DeadZoneEngine {
       if (!this.isCoopHost() || !msg.loadout) return;
       const summary = this.coopState.players.find((p) => p.id === msg.fromId);
       const key = this.normalizeCoopKey(summary?.name || msg.loadout.usernameKey || msg.loadout.name || 'swat');
+      if (this.awaitingCoopRestoreAckIds.has(msg.fromId)) {
+        const pending = this.pendingRestoredCoopPlayers.get(key);
+        const looksRestored =
+          Boolean(msg.restored) ||
+          !pending ||
+          msg.loadout.score >= pending.score ||
+          msg.loadout.kills >= pending.kills;
+        if (!looksRestored) {
+          return;
+        }
+        this.awaitingCoopRestoreAckIds.delete(msg.fromId);
+      }
       this.remoteCoopLoadouts.set(key, {
         ...msg.loadout,
         name: summary?.name || msg.loadout.name,
@@ -2983,8 +3528,16 @@ export class DeadZoneEngine {
     }
 
     if (msg.type === 'coop:restore_player') {
-      if (!this.isCoopClient() || !msg.loadout || this.appliedCoopRestoreThisMatch) return;
+      if (this.coopState.isHost || !msg.loadout) return;
+      if (!this.isCoopClient() || this.screen === 'menu') {
+        if (!this.appliedCoopRestoreThisMatch) {
+          this.pendingIncomingCoopRestore = msg.loadout;
+        }
+        return;
+      }
+      if (this.appliedCoopRestoreThisMatch) return;
       this.appliedCoopRestoreThisMatch = true;
+      this.pendingIncomingCoopRestore = null;
       this.applyRestoredCoopPlayerSnapshot(msg.loadout);
       return;
     }
@@ -3025,7 +3578,7 @@ export class DeadZoneEngine {
     }
   }
 
-  private sendWorldSnapshot(): void {
+  private sendWorldSnapshot(forceFull = false): void {
     if (!this.isCoopHost()) return;
     const boss = this.zombies.find((z) => z.isBoss && z.hp > 0);
     const allDowned =
@@ -3036,69 +3589,119 @@ export class DeadZoneEngine {
       this.coopAdminFreeze ||
       this.coopFreezeTimer > 0 ||
       (this.abilityActiveId === 'freeze' && this.abilityActiveTimer > 0);
-    const q = (v: number) => Math.round(v * 20) * 0.05;
-    const snapshot: WorldSnapshotPayload = {
-      wave: this.wave,
-      mapStage: this.mapStage,
-      queuedToSpawn: this.spawnQueue.length,
-      zombies: this.zombies.slice(0, 80).map((z) => ({
+    const q = (v: number) => Math.round(v * 100) / 100;
+    const isFullTick = forceFull || this.netStaticSyncCounter % 5 === 0;
+    this.netStaticSyncCounter++;
+
+    const zombies: NetZombieSnap[] = [];
+    const maxZ = Math.min(80, this.zombies.length);
+    for (let i = 0; i < maxZ; i++) {
+      const z = this.zombies[i];
+      const zSnap: NetZombieSnap = {
         id: z.id,
         t: z.typeKey,
         x: q(z.rig.group.position.x),
         y: q(z.rig.group.position.y),
         z: q(z.rig.group.position.z),
-        ry: Math.round(z.rig.group.rotation.y * 100) * 0.01,
+        ry: q(z.rig.group.rotation.y),
         hp: Math.max(0, Math.round(z.hp)),
         mhp: Math.round(z.maxHp),
-        enraged: z.enraged,
-        slow: z.slowTimer > 0,
-        burn: z.burnTimer > 0,
-        stun: z.empStunTimer > 0,
-        atk: z.attackAnim > 0.2,
-      })),
-      doors: this.world.doors
-        .map((d, idx) => ({ d, idx }))
-        .filter(({ d }) => d.mapStage === this.mapStage)
-        .map(({ d, idx }) => ({
-          idx,
-          open: d.isOpen,
-          broken: d.isBroken,
-          hp: Math.round(d.hp),
-          mhp: Math.round(d.maxHp),
-          lv: d.level,
-          dir: d.brokenSwingDir === -1 ? -1 : 1,
-        })),
-      pickups: this.pickups.slice(0, 24).map((p) => ({
-        id: p.id,
-        t: p.type,
-        x: q(p.mesh.position.x),
-        z: q(p.mesh.position.z),
-      })),
-      turrets: this.turrets
-        .filter((t) => t.mapStage === this.mapStage)
-        .slice(0, 12)
-        .map((t) => ({
-          id: t.id,
-          ownerId: t.ownerId,
-          x: q(t.pos.x),
-          z: q(t.pos.z),
-          ry: Math.round(t.rig.head.rotation.y * 100) * 0.01,
-          heat: Math.round(t.heat),
-          overheated: t.overheated,
-          mapStage: t.mapStage,
-        })),
-      mines: this.mines
-        .filter((m) => m.mapStage === this.mapStage)
-        .slice(0, 24)
-        .map((m) => ({
-          id: m.id,
-          ownerId: m.ownerId,
-          x: q(m.pos.x),
-          z: q(m.pos.z),
-          mapStage: m.mapStage,
-        })),
+      };
+      if (z.enraged) zSnap.enraged = true;
+      if (z.slowTimer > 0) zSnap.slow = true;
+      if (z.burnTimer > 0) zSnap.burn = true;
+      if (z.empStunTimer > 0) zSnap.stun = true;
+      if (z.attackAnim > 0.2) zSnap.atk = true;
+      zombies.push(zSnap);
+    }
+
+    let doorsSig = `${this.mapStage}`;
+    const doorsList: NonNullable<WorldSnapshotPayload['doors']> = [];
+    for (let idx = 0; idx < this.world.doors.length; idx++) {
+      const d = this.world.doors[idx];
+      if (d.mapStage !== this.mapStage) continue;
+      const dHp = Math.round(d.hp);
+      const dMhp = Math.round(d.maxHp);
+      const dir: 1 | -1 = d.brokenSwingDir === -1 ? -1 : 1;
+      doorsSig += `|${idx}:${d.isOpen ? 1 : 0}:${d.isBroken ? 1 : 0}:${dHp}:${d.level}:${dir}`;
+      doorsList.push({
+        idx,
+        open: d.isOpen,
+        broken: d.isBroken,
+        hp: dHp,
+        mhp: dMhp,
+        lv: d.level,
+        dir,
+      });
+    }
+    const includeDoors = isFullTick || doorsSig !== this.lastSentDoorsSig;
+    if (includeDoors) this.lastSentDoorsSig = doorsSig;
+
+    let pickupsSig = `${this.mapStage}`;
+    const pickupsList: NonNullable<WorldSnapshotPayload['pickups']> = [];
+    const maxP = Math.min(24, this.pickups.length);
+    for (let i = 0; i < maxP; i++) {
+      const p = this.pickups[i];
+      const px = q(p.mesh.position.x);
+      const pz = q(p.mesh.position.z);
+      pickupsSig += `|${p.id}:${p.type}:${px}:${pz}`;
+      pickupsList.push({ id: p.id, t: p.type, x: px, z: pz });
+    }
+    const includePickups = isFullTick || pickupsSig !== this.lastSentPickupsSig;
+    if (includePickups) this.lastSentPickupsSig = pickupsSig;
+
+    let turretsSig = `${this.mapStage}`;
+    const turretsList: NonNullable<WorldSnapshotPayload['turrets']> = [];
+    for (let i = 0; i < this.turrets.length && turretsList.length < 12; i++) {
+      const t = this.turrets[i];
+      if (t.mapStage !== this.mapStage) continue;
+      const ry = q(t.rig.head.rotation.y);
+      const heat = Math.round(t.heat);
+      turretsSig += `|${t.id}:${ry}:${heat}:${t.overheated ? 1 : 0}`;
+      turretsList.push({
+        id: t.id,
+        ownerId: t.ownerId,
+        x: q(t.pos.x),
+        z: q(t.pos.z),
+        ry,
+        heat,
+        overheated: t.overheated,
+        mapStage: t.mapStage,
+      });
+    }
+    const includeTurrets = isFullTick || turretsSig !== this.lastSentTurretsSig;
+    if (includeTurrets) this.lastSentTurretsSig = turretsSig;
+
+    let minesSig = `${this.mapStage}`;
+    const minesList: NonNullable<WorldSnapshotPayload['mines']> = [];
+    for (let i = 0; i < this.mines.length && minesList.length < 24; i++) {
+      const m = this.mines[i];
+      if (m.mapStage !== this.mapStage) continue;
+      minesSig += `|${m.id}`;
+      minesList.push({
+        id: m.id,
+        ownerId: m.ownerId,
+        x: q(m.pos.x),
+        z: q(m.pos.z),
+        mapStage: m.mapStage,
+      });
+    }
+    const includeMines = isFullTick || minesSig !== this.lastSentMinesSig;
+    if (includeMines) this.lastSentMinesSig = minesSig;
+
+    const snapshot: WorldSnapshotPayload = {
+      seq: ++this.netSnapshotSeq,
+      wave: this.wave,
+      mapStage: this.mapStage,
+      queuedToSpawn: this.spawnQueue.length,
+      zombies,
+      ...(includeDoors ? { doors: doorsList } : {}),
+      ...(includePickups ? { pickups: pickupsList } : {}),
+      ...(includeTurrets ? { turrets: turretsList } : {}),
+      ...(includeMines ? { mines: minesList } : {}),
       timeFrozen: hostTimeFrozen,
-      teamGameOver: this.screen === 'gameover' || allDowned,
+      randomEvent: this.activeRandomEvent ? { ...this.activeRandomEvent } : null,
+      teamGameOver: this.screen === 'gameover' || (allDowned && !this.hasAdminInMatch()),
       boss: boss
         ? {
             name: ZOMBIE_TYPES[boss.typeKey].name,
@@ -3126,7 +3729,24 @@ export class DeadZoneEngine {
 
   private applyWorldSnapshot(snap: WorldSnapshotPayload): void {
     const sameWaveAndStage = snap.mapStage === this.mapStage && snap.wave === this.wave;
+    const nowMs = performance.now();
     this.clientTimeFrozen = Boolean(snap.timeFrozen);
+    if (snap.randomEvent) {
+      const prevEvt = this.activeRandomEvent;
+      const isNewEvt =
+        !prevEvt ||
+        prevEvt.id !== snap.randomEvent.id ||
+        prevEvt.wave !== snap.randomEvent.wave ||
+        snap.randomEvent.timer > prevEvt.timer + 1.5;
+      this.activeRandomEvent = { ...snap.randomEvent };
+      if (isNewEvt && snap.randomEvent.id in RANDOM_EVENTS) {
+        const def = RANDOM_EVENTS[snap.randomEvent.id];
+        this.sfx.playPowerup();
+        this.showToast(`RANDOM EVENT: ${def.name} (${Math.ceil(snap.randomEvent.timer)}s)`, 3.4);
+      }
+    } else if (this.activeRandomEvent) {
+      this.activeRandomEvent = null;
+    }
     if (snap.wave !== this.wave) {
       const prevWave = this.wave;
       // If the previous wave just finished cleanly on host, allow eligible client to claim untouchable/blitz objective
@@ -3140,11 +3760,12 @@ export class DeadZoneEngine {
         }
       }
       this.wave = snap.wave;
-      if (snap.wave > prevWave && prevWave === 1 && this.credits <= 250) {
+      if (snap.wave > prevWave && prevWave === 1 && this.credits <= 250 && !this.appliedCoopRestoreThisMatch) {
         this.credits += Math.max(0, (snap.wave - 1) * 450);
       }
       this.createWaveBounty(this.wave);
       this.checkCamoMilestones();
+      this.hudDirty = true;
       this.showBanner(`WAVE ${this.wave}`, `${MAP_NAMES[snap.mapStage]} — Squad Synchronized`, 'emerald');
     }
     if (snap.objective && snap.objective.wave === this.wave) {
@@ -3192,40 +3813,48 @@ export class DeadZoneEngine {
     if (this.spawnQueue.length > snap.queuedToSpawn) this.spawnQueue.length = snap.queuedToSpawn;
 
     // Doors (sync open/broken/rebuilt state, damage shake, breach particles & swing direction)
-    for (const ds of snap.doors) {
-      const d = this.world.doors[ds.idx];
-      if (!d) continue;
-      const wasBroken = d.isBroken;
-      const prevHp = d.hp;
-      const matDirty = d.level !== ds.lv || d.isBroken !== ds.broken;
-      d.isOpen = ds.open;
-      d.isBroken = ds.broken;
-      d.hp = ds.hp;
-      d.maxHp = ds.mhp;
-      d.level = ds.lv;
-      if (ds.dir === 1 || ds.dir === -1) {
-        d.brokenSwingDir = ds.dir;
-      }
-      if (!wasBroken && ds.broken) {
-        d.panel.visible = true;
-        d.swingVel = d.brokenSwingDir * 13.5;
-        this.spawnParticles(this.tmpV6.set(d.cx, 1.5, d.cz), 0x78350f, 12);
-        this.spawnParticles(this.tmpV6.set(d.cx, 1.5, d.cz), 0xfef08a, 4);
-        this.sfx.playExplosion(0.45);
-        this.showToast(`${d.name} Door Breached!`);
-      } else if (wasBroken && !ds.broken) {
-        d.panel.visible = true;
-        d.swingVel = 0;
-        d.damageShake = 0;
-        d.pivot.rotation.z = 0;
-      } else if (!ds.broken && ds.hp < prevHp) {
-        d.damageShake = 0.28;
-        this.spawnParticles(this.tmpV6.set(d.cx, 1.5, d.cz), 0x92400e, 5);
-      }
-      if (matDirty) {
-        const colors = [d.mapStage === 1 ? 0x78350f : 0x334155, 0x475569, 0x0f766e, 0x1d4ed8, 0x7e22ce];
-        d.panelMat.color.setHex(colors[d.level - 1] || 0x7e22ce);
-        if (d.isBroken) d.panelMat.color.multiplyScalar(0.62);
+    if (Array.isArray(snap.doors)) {
+      for (const ds of snap.doors) {
+        const d = this.world.doors[ds.idx];
+        if (!d) continue;
+        const wasBroken = d.isBroken;
+        const prevHp = d.hp;
+        const matDirty = d.level !== ds.lv || d.isBroken !== ds.broken;
+        d.isOpen = ds.open;
+        d.isBroken = ds.broken;
+        d.hp = ds.hp;
+        d.maxHp = ds.mhp;
+        d.level = ds.lv;
+        if (ds.dir === 1 || ds.dir === -1) {
+          d.brokenSwingDir = ds.dir;
+        }
+        if (!wasBroken && ds.broken) {
+          d.panel.visible = true;
+          d.swingVel = d.brokenSwingDir * 13.5;
+          this.spawnParticles(this.tmpV6.set(d.cx, 1.5, d.cz), 0x78350f, 12);
+          this.spawnParticles(this.tmpV6.set(d.cx, 1.5, d.cz), 0xfef08a, 4);
+          this.sfx.playExplosion(0.45);
+          this.showToast(`${d.name} Door Breached!`);
+        } else if (wasBroken && !ds.broken) {
+          d.panel.visible = true;
+          d.swingVel = 0;
+          d.damageShake = 0;
+          d.pivot.rotation.z = 0;
+        } else if (!ds.broken && ds.hp < prevHp) {
+          d.damageShake = 0.28;
+          this.spawnParticles(this.tmpV6.set(d.cx, 1.5, d.cz), 0x92400e, 5);
+        }
+        if (matDirty) {
+          const colors = [
+            d.mapStage === 1 ? 0x78350f : d.mapStage === 4 ? 0x3f1d28 : d.mapStage === 5 ? 0x1e3a5f : d.mapStage === 6 ? 0x3b1764 : d.mapStage === 7 ? 0x6b3a1e : 0x334155,
+            0x475569,
+            0x0f766e,
+            0x1d4ed8,
+            0x7e22ce,
+          ];
+          d.panelMat.color.setHex(colors[d.level - 1] || 0x7e22ce);
+          if (d.isBroken) d.panelMat.color.multiplyScalar(0.62);
+        }
       }
     }
 
@@ -3253,10 +3882,15 @@ export class DeadZoneEngine {
     }
 
     for (const zs of snap.zombies) {
+      const isEnraged = Boolean(zs.enraged);
+      const isSlow = Boolean(zs.slow);
+      const isBurn = Boolean(zs.burn);
+      const isStun = Boolean(zs.stun);
+      const isAtk = Boolean(zs.atk);
       let z = byId.get(zs.id);
       if (!z) {
         const cfg = ZOMBIE_TYPES[zs.t];
-        const rig = buildZombieMesh(zs.t);
+        const rig = buildZombieMesh(zs.t, snap.mapStage);
         rig.group.position.set(zs.x, zs.y, zs.z);
         rig.group.rotation.y = zs.ry;
         this.scene.add(rig.group);
@@ -3269,26 +3903,29 @@ export class DeadZoneEngine {
           speed: cfg.speed,
           damage: cfg.damage,
           isBoss: !!cfg.isBoss,
-          enraged: zs.enraged,
+          enraged: isEnraged,
           walkPhase: Math.random() * Math.PI * 2,
           attackCd: 0,
           abilityCd: 3,
           abilityIdx: 0,
           hitFlash: 0,
-          slowTimer: zs.slow ? 1 : 0,
-          burnTimer: zs.burn ? 1 : 0,
+          slowTimer: isSlow ? 1 : 0,
+          burnTimer: isBurn ? 1 : 0,
           burnTick: 0,
-          empStunTimer: zs.stun ? 1 : 0,
+          empStunTimer: isStun ? 1 : 0,
           knockVel: new THREE.Vector3(zs.ry, 0, 0),
           stuckTimer: 0,
           lastPos: rig.group.position.clone(),
           flankDir: new THREE.Vector2(),
           flankTimer: 0,
-          attackAnim: zs.atk ? 0.6 : 0,
+          attackAnim: isAtk ? 0.6 : 0,
           flinchTimer: 0,
           leapTime: 0,
           leapDur: 0,
           burnFxCd: 0,
+          clientVelX: 0,
+          clientVelZ: 0,
+          clientNetMs: nowMs,
         };
         this.zombies.push(z);
       } else {
@@ -3305,45 +3942,72 @@ export class DeadZoneEngine {
             z.rig.hitMaterials[m].emissive.setHex(0x991b1b);
           }
         }
+        const dtSec = (nowMs - (z.clientNetMs ?? nowMs)) * 0.001;
+        const dx = zs.x - z.lastPos.x;
+        const dz = zs.z - z.lastPos.z;
+        if (dx * dx + dz * dz > 64) {
+          z.rig.group.position.set(zs.x, zs.y, zs.z);
+          z.clientVelX = 0;
+          z.clientVelZ = 0;
+        } else if (dtSec > 0.004 && dtSec < 0.45) {
+          const invDt = 1 / dtSec;
+          const vx = THREE.MathUtils.clamp(dx * invDt, -18, 18);
+          const vz = THREE.MathUtils.clamp(dz * invDt, -18, 18);
+          z.clientVelX = (z.clientVelX ?? 0) * 0.4 + vx * 0.6;
+          z.clientVelZ = (z.clientVelZ ?? 0) * 0.4 + vz * 0.6;
+        } else {
+          z.clientVelX = 0;
+          z.clientVelZ = 0;
+        }
+        z.clientNetMs = nowMs;
         z.hp = zs.hp;
         z.maxHp = zs.mhp;
-        z.enraged = zs.enraged;
-        z.slowTimer = zs.slow ? 0.5 : 0;
-        z.burnTimer = zs.burn ? 0.5 : 0;
-        z.empStunTimer = zs.stun ? 0.5 : 0;
-        if (zs.atk && z.attackAnim <= 0.05) z.attackAnim = 0.85;
+        z.enraged = isEnraged;
+        z.slowTimer = isSlow ? 0.5 : 0;
+        z.burnTimer = isBurn ? 0.5 : 0;
+        z.empStunTimer = isStun ? 0.5 : 0;
+        if (isAtk && z.attackAnim <= 0.05) z.attackAnim = 0.85;
         z.lastPos.set(zs.x, zs.y, zs.z);
         z.knockVel.set(zs.ry, 0, 0);
       }
       z.rig.hpBarFill.scale.x = Math.max(0.001, z.hp / Math.max(1, z.maxHp));
     }
-    this.syncCombatMusic();
+    const bossAliveNow = this.hasAliveBoss();
+    if (!sameWaveAndStage || this.lastSyncedBossMusicState !== bossAliveNow) {
+      this.lastSyncedBossMusicState = bossAliveNow;
+      this.syncCombatMusic();
+    }
 
     // Pickups reconcile
-    const incomingPk = this.pickupIdsScratch;
-    incomingPk.clear();
-    for (let i = 0; i < snap.pickups.length; i++) incomingPk.add(snap.pickups[i].id);
-    for (let i = this.pickups.length - 1; i >= 0; i--) {
-      if (!incomingPk.has(this.pickups[i].id)) {
-        const rm = this.pickups[i];
-        this.scene.remove(rm.mesh);
-        disposeObjectSafe(rm.mesh);
-        this.pickups.splice(i, 1);
+    if (Array.isArray(snap.pickups)) {
+      const incomingPk = this.pickupIdsScratch;
+      incomingPk.clear();
+      for (let i = 0; i < snap.pickups.length; i++) incomingPk.add(snap.pickups[i].id);
+      for (let i = this.pickups.length - 1; i >= 0; i--) {
+        if (!incomingPk.has(this.pickups[i].id)) {
+          const rm = this.pickups[i];
+          this.scene.remove(rm.mesh);
+          disposeObjectSafe(rm.mesh);
+          this.pickups.splice(i, 1);
+        }
       }
-    }
-    for (const ps of snap.pickups) {
-      if (!this.pickups.some((p) => p.id === ps.id)) {
-        const mesh = createPickupModel(ps.t);
-        mesh.position.set(ps.x, 0.55, ps.z);
-        this.scene.add(mesh);
-        this.pickups.push({ id: ps.id, type: ps.t, mesh, life: 999 });
+      for (const ps of snap.pickups) {
+        if (!this.pickups.some((p) => p.id === ps.id)) {
+          const mesh = createPickupModel(ps.t);
+          mesh.position.set(ps.x, 0.55, ps.z);
+          this.scene.add(mesh);
+          this.pickups.push({ id: ps.id, type: ps.t, mesh, life: 999 });
+        }
       }
     }
 
     // Deployables reconcile (authoritative turrets & mines from Host)
-    const nowMs = performance.now();
     if (Array.isArray(snap.turrets)) {
-      const incomingTurrets = new Map(snap.turrets.map((t) => [t.id, t]));
+      const incomingTurrets = this.turretSnapScratch;
+      incomingTurrets.clear();
+      for (let i = 0; i < snap.turrets.length; i++) {
+        incomingTurrets.set(snap.turrets[i].id, snap.turrets[i]);
+      }
       for (let i = this.turrets.length - 1; i >= 0; i--) {
         const t = this.turrets[i];
         if (t.mapStage !== this.mapStage) continue;
@@ -3399,7 +4063,11 @@ export class DeadZoneEngine {
     }
 
     if (Array.isArray(snap.mines)) {
-      const incomingMines = new Map(snap.mines.map((m) => [m.id, m]));
+      const incomingMines = this.mineSnapScratch;
+      incomingMines.clear();
+      for (let i = 0; i < snap.mines.length; i++) {
+        incomingMines.set(snap.mines[i].id, snap.mines[i]);
+      }
       for (let i = this.mines.length - 1; i >= 0; i--) {
         const m = this.mines[i];
         if (m.mapStage !== this.mapStage) continue;
@@ -3463,6 +4131,39 @@ export class DeadZoneEngine {
     this.emitHud();
   }
 
+  private loadLightingPrefs(): void {
+    try {
+      const raw = window.localStorage.getItem('dz3d_lighting_v1');
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as Partial<{
+        quality: number;
+        dynamicLights: boolean;
+      }>;
+      if (typeof parsed.quality === 'number' && Number.isFinite(parsed.quality)) {
+        this.lightQuality = Math.max(0, Math.min(100, Math.round(parsed.quality)));
+      }
+      if (typeof parsed.dynamicLights === 'boolean') {
+        this.dynamicLights = parsed.dynamicLights;
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  private saveLightingPrefs(): void {
+    try {
+      window.localStorage.setItem(
+        'dz3d_lighting_v1',
+        JSON.stringify({
+          quality: this.lightQuality,
+          dynamicLights: this.dynamicLights,
+        })
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }
+
   public setLightQuality(val: number): void {
     this.lightQuality = Math.max(0, Math.min(100, Math.round(val)));
     this.world.setLightQuality(this.lightQuality);
@@ -3472,6 +4173,24 @@ export class DeadZoneEngine {
     } else if (this.renderer.shadowMap.enabled) {
       this.renderer.shadowMap.needsUpdate = true;
     }
+    this.saveLightingPrefs();
+    this.emitHud();
+  }
+
+  public setDynamicLights(enabled: boolean): void {
+    this.dynamicLights = enabled;
+    this.currentNightFactor = this.world.updateDayNight(
+      this.dynamicLights ? this.dayCyclePhase : 0.72,
+      this.playerPivot.position.x,
+      this.playerPivot.position.z
+    );
+    if (this.isSoftwareGl) {
+      this.renderer.shadowMap.enabled = false;
+      this.world.dirLight.castShadow = false;
+    } else if (this.renderer.shadowMap.enabled) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+    this.saveLightingPrefs();
     this.emitHud();
   }
 
@@ -3556,8 +4275,12 @@ export class DeadZoneEngine {
 
   public mobileJump(): void {
     if (this.screen !== 'playing') return;
+    if (this.activeZipLine) {
+      this.dismountZipLine(true);
+      return;
+    }
     if (this.onGround) {
-      this.velY = 7.4;
+      this.velY = this.isLowGravityActive() ? 9.1 : 7.4;
       this.onGround = false;
     }
   }
@@ -3587,7 +4310,7 @@ export class DeadZoneEngine {
     this.activateEquippedAbility();
   }
 
-  public mobileDeploy(kind: 'mine' | 'turret'): void {
+  public mobileDeploy(kind: 'mine' | 'turret' | 'healingTurret'): void {
     if (this.screen !== 'playing') return;
     this.toggleDeployPreview(kind);
   }
@@ -3862,7 +4585,7 @@ export class DeadZoneEngine {
     this.showToast(`Unlocked ${cfg.name}!`);
   }
 
-  public buySupply(kind: 'medkit' | 'ammo' | 'grenade' | 'mine' | 'turret'): void {
+  public buySupply(kind: 'medkit' | 'ammo' | 'grenade' | 'mine' | 'turret' | 'healingTurret'): void {
     if (kind === 'medkit') {
       if (this.hp >= this.maxHp) return this.showToast('Already at full HP');
       if (this.credits < 250) return this.showToast('Need $250');
@@ -3903,6 +4626,13 @@ export class DeadZoneEngine {
       this.turretsOwned += 1;
       this.sfx.playPowerup();
       this.showToast('Bought Auto-Turret! Press [X] to deploy.');
+    } else if (kind === 'healingTurret') {
+      if (this.healingTurretsOwned + this.countOwnedHealingTurrets() >= 2) return this.showToast('Max 2 Healing Turrets');
+      if (this.credits < 6000) return this.showToast('Need $6,000');
+      this.credits -= 6000;
+      this.healingTurretsOwned += 1;
+      this.sfx.playPowerup();
+      this.showToast('Bought Healing Turret! Press [M] to deploy.');
     }
     this.emitHud();
   }
@@ -4086,8 +4816,16 @@ export class DeadZoneEngine {
     return (this.canUseDevTools() && this.godMode) || this.grantedGodMode;
   }
 
-  private hasFlight(): boolean {
+  private hasPermanentFlight(): boolean {
     return (this.canUseDevTools() && this.devFlight) || this.grantedFlight;
+  }
+
+  private hasAbilityFlight(): boolean {
+    return this.abilityActiveId === 'flight' && this.abilityActiveTimer > 0;
+  }
+
+  private hasFlight(): boolean {
+    return this.hasPermanentFlight() || this.hasAbilityFlight();
   }
 
   private getEffectiveSpeedMult(): number {
@@ -4099,8 +4837,58 @@ export class DeadZoneEngine {
     return (this.canUseDevTools() && this.devZeroCooldowns) || this.grantedZeroCooldowns;
   }
 
+  private isLowGravityActive(): boolean {
+    return this.activeRandomEvent?.id === 'low_gravity' && this.activeRandomEvent.timer > 0;
+  }
+
+  private isDoubleCreditsEventActive(): boolean {
+    return this.activeRandomEvent?.id === 'double_credits' && this.activeRandomEvent.timer > 0;
+  }
+
+  private isInfiniteAmmoEventActive(): boolean {
+    return this.activeRandomEvent?.id === 'infinite_ammo' && this.activeRandomEvent.timer > 0;
+  }
+
+  private isOverdriveEventActive(): boolean {
+    return this.activeRandomEvent?.id === 'overdrive_rush' && this.activeRandomEvent.timer > 0;
+  }
+
+  private triggerRandomEvent(preferredId?: RandomEventId, waveNum = this.wave, showBigBanner = false): void {
+    const pool = RANDOM_EVENT_ORDER.filter((id) => id !== this.lastRandomEventId);
+    const chosenId: RandomEventId =
+      preferredId && preferredId in RANDOM_EVENTS
+        ? preferredId
+        : pool[Math.floor(Math.random() * pool.length)] || RANDOM_EVENT_ORDER[0];
+    this.lastRandomEventId = chosenId;
+    this.activeRandomEvent = {
+      id: chosenId,
+      timer: RANDOM_EVENT_DURATION,
+      duration: RANDOM_EVENT_DURATION,
+      wave: waveNum,
+    };
+    const def = RANDOM_EVENTS[chosenId];
+    this.sfx.playPowerup();
+    this.showToast(`RANDOM EVENT: ${def.name} (${RANDOM_EVENT_DURATION}s) — ${def.summary}`, 3.8);
+    if (showBigBanner) {
+      const tone = def.accentColor === 'fuchsia' ? 'rose' : def.accentColor;
+      this.showBanner(`RANDOM EVENT: ${def.name}`, def.summary, tone);
+    }
+  }
+
+  public devTriggerRandomEvent(eventId?: RandomEventId): void {
+    if (!this.canUseDevTools()) return;
+    if (this.isCoopClient()) {
+      this.net.send({ type: 'admin:world_action', action: { kind: 'random_event', eventId } });
+      this.showToast('Sent Random Event Trigger to Host');
+      return;
+    }
+    this.triggerRandomEvent(eventId, this.wave, true);
+    if (this.isCoopHost()) this.sendWorldSnapshot();
+    this.emitHud();
+  }
+
   private hasInfiniteAmmo(): boolean {
-    return (this.canUseDevTools() && this.devInfiniteAmmo) || this.grantedInfiniteAmmo;
+    return (this.canUseDevTools() && this.devInfiniteAmmo) || this.grantedInfiniteAmmo || this.isInfiniteAmmoEventActive();
   }
 
   private hasOneHitKill(): boolean {
@@ -4156,7 +4944,7 @@ export class DeadZoneEngine {
     const clean = Math.round(Number(amount) || 0);
     if (!clean) return;
     this.score = Math.max(0, this.score + clean);
-    if (this.score > this.stats.bestScore) {
+    if (!this.isCoopModeActive() && this.score > this.stats.bestScore) {
       this.stats.bestScore = this.score;
       this.saveStats();
     }
@@ -4170,7 +4958,7 @@ export class DeadZoneEngine {
     if (!clean) return;
     this.kills += clean;
     this.stats.totalKills += clean;
-    if (this.kills > this.stats.bestKills) {
+    if (!this.isCoopModeActive() && this.kills > this.stats.bestKills) {
       this.stats.bestKills = this.kills;
     }
     this.recordWeaponKill(this.currentWeapon, false);
@@ -4194,7 +4982,7 @@ export class DeadZoneEngine {
     this.emitHud();
   }
 
-  public devSwitchMap(stage: 1 | 2 | 3): void {
+  public devSwitchMap(stage: MapStage): void {
     if (!this.canUseDevTools()) return;
     if (this.isCoopClient()) {
       this.net.send({ type: 'admin:world_action', action: { kind: 'switch_map', mapStage: stage } });
@@ -4320,6 +5108,7 @@ export class DeadZoneEngine {
       this.grenades = Math.max(this.grenades, this.maxGrenades);
       this.minesOwned = Math.max(this.minesOwned, 6);
       this.turretsOwned = Math.max(this.turretsOwned, 2);
+      this.healingTurretsOwned = Math.max(this.healingTurretsOwned, 2);
     }
     this.showToast(this.devInfiniteAmmo ? 'INFINITE AMMO & NO RECOIL: ON' : 'INFINITE AMMO: OFF');
     this.emitHud();
@@ -4347,12 +5136,140 @@ export class DeadZoneEngine {
     this.emitHud();
   }
 
+  private optimisticallyReviveRemoteTargets(targetId: string): void {
+    if (!this.isCoopActive()) return;
+    const shouldReviveId = (id: string): boolean => {
+      if (id === this.coopState.selfId) return false;
+      if (targetId === 'teammates' || targetId === 'all') return true;
+      return id === targetId;
+    };
+    for (const [id, rp] of this.remotePlayers.entries()) {
+      if (!shouldReviveId(id)) continue;
+      rp.state.downed = false;
+      rp.state.hp = Math.max(100, rp.state.maxHp);
+      rp.rig.bodyGroup.rotation.x = 0;
+      rp.rig.bodyGroup.position.y = 0;
+      rp.rig.beacon.visible = false;
+      updateSwatNameplate(rp.rig, rp.name, rp.badgeColor, rp.isHost, false, rp.titleIds);
+    }
+    for (const p of this.coopState.players) {
+      if (!shouldReviveId(p.id)) continue;
+      p.downed = false;
+      p.alive = true;
+      p.hp = Math.max(100, p.maxHp);
+    }
+  }
+
+  private hasAdminInMatch(): boolean {
+    if (this.canUseDevTools()) return true;
+    if (this.isCoopActive()) {
+      return this.coopState.players.some((p) => isAdminDeveloper(p.name));
+    }
+    return false;
+  }
+
+  private isAllDownedAwaitingAdmin(): boolean {
+    if (this.screen !== 'playing' || !this.localDowned) return false;
+    if (!this.hasAdminInMatch()) return false;
+    if (!this.isCoopActive()) return true;
+    return this.coopState.players.every((p) => {
+      if (p.id === this.coopState.selfId) return this.localDowned;
+      const rp = this.remotePlayers.get(p.id);
+      if (rp) return rp.state.downed || rp.state.hp <= 0;
+      return p.downed || !p.alive || p.hp <= 0;
+    });
+  }
+
+  public devLastStandRevive(reviveSquad: boolean): void {
+    if (!this.canUseDevTools() || !this.localDowned) return;
+    this.localDowned = false;
+    this.wasAwaitingAdminLastStand = false;
+    this.hp = this.maxHp;
+    this.stamina = 100;
+    this.staminaExhausted = false;
+    this.damageFlash = 0;
+    this.reviveGraceTimer = 3.2;
+    this.revivedByProgress = null;
+    this.localSwatRig.bodyGroup.rotation.x = 0;
+    this.localSwatRig.bodyGroup.position.y = 0;
+    this.localSwatRig.beacon.visible = false;
+
+    if (this.npc.unlocked && this.npc.downed) {
+      this.npc.downed = false;
+      this.npc.reviveProgress = 0;
+      this.npc.hp = this.npc.maxHp;
+      this.npc.armor = this.npc.maxArmor;
+      this.npcRig.bodyGroup.rotation.x = 0;
+      this.npcRig.bodyGroup.position.y = 0;
+      this.npcRig.beacon.visible = false;
+    }
+
+    // Knock back nearby zombies slightly on Admin Last Stand revive for breathing room
+    if (!this.isCoopClient()) {
+      const px = this.playerPivot.position.x;
+      const pz = this.playerPivot.position.z;
+      for (const z of this.zombies) {
+        if (z.hp <= 0) continue;
+        const dx = z.rig.group.position.x - px;
+        const dz = z.rig.group.position.z - pz;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 7.5) {
+          const inv = 1 / (dist || 1);
+          const push = (1 - dist / 7.5) * 16 + 4;
+          z.knockVel.set(dx * inv * push, 0, dz * inv * push);
+          z.empStunTimer = Math.max(z.empStunTimer, 1.5);
+        }
+      }
+    }
+
+    if (reviveSquad && this.isCoopActive()) {
+      this.net.send({
+        type: 'admin:grant_player',
+        targetId: 'teammates',
+        gift: { kind: 'heal_revive' },
+      });
+      this.optimisticallyReviveRemoteTargets('teammates');
+    }
+
+    this.sendLocalNetState(false, true);
+    if (this.isCoopHost()) this.sendWorldSnapshot();
+    this.sfx.playPowerup();
+    this.showBanner(
+      reviveSquad && this.isCoopActive() ? 'ADMIN SQUAD REVIVE' : 'ADMIN LAST STAND REVIVE',
+      reviveSquad && this.isCoopActive()
+        ? 'Full squad revived with brief invulnerability!'
+        : 'Restored to full HP with brief invulnerability!',
+      'emerald'
+    );
+    this.emitHud();
+  }
+
+  public devLastStandFailMission(): void {
+    if (!this.canUseDevTools() || this.teamGameOverSent) return;
+    this.wasAwaitingAdminLastStand = false;
+    if (this.isCoopActive()) {
+      this.net.send({ type: 'admin:world_action', action: { kind: 'fail_mission' } });
+      if (this.isCoopHost()) {
+        this.teamGameOverSent = true;
+        this.enterGameOver();
+        this.sendWorldSnapshot();
+      }
+      return;
+    }
+    this.teamGameOverSent = true;
+    this.enterGameOver();
+  }
+
   public devFullHealAndShield(): void {
     if (!this.canUseDevTools()) return;
     this.localDowned = false;
+    this.wasAwaitingAdminLastStand = false;
+    this.reviveGraceTimer = Math.max(this.reviveGraceTimer, 2.5);
     this.hp = this.maxHp;
     this.stamina = 100;
+    this.staminaExhausted = false;
     this.damageFlash = 0;
+    this.revivedByProgress = null;
     this.localSwatRig.bodyGroup.rotation.x = 0;
     this.localSwatRig.bodyGroup.position.y = 0;
     this.localSwatRig.beacon.visible = false;
@@ -4365,9 +5282,19 @@ export class DeadZoneEngine {
       this.npcRig.bodyGroup.position.y = 0;
       this.npcRig.beacon.visible = false;
     }
-    this.sendLocalNetState(false);
+    if (this.isCoopActive()) {
+      this.net.send({
+        type: 'admin:grant_player',
+        targetId: 'teammates',
+        gift: { kind: 'heal_revive' },
+      });
+      this.optimisticallyReviveRemoteTargets('teammates');
+    }
+    this.sendLocalNetState(false, true);
     this.sfx.playPowerup();
-    this.showToast('Full Health, Stamina & Squad Restored!');
+    this.showToast(
+      this.isCoopActive() ? 'Full Health, Stamina & Squad Revive Sent!' : 'Full Health, Stamina & Squad Restored!'
+    );
     this.emitHud();
   }
 
@@ -4504,9 +5431,21 @@ export class DeadZoneEngine {
         this.showToast(`Admin ${adminName}: ${action.enabled ? 'Zombies Frozen!' : 'Zombies Unfrozen!'}`, 2.5);
         break;
       }
+      case 'random_event': {
+        this.triggerRandomEvent(action.eventId, this.wave, true);
+        this.showToast(`Admin ${adminName} triggered ${RANDOM_EVENTS[this.activeRandomEvent!.id].name}!`, 3.0);
+        break;
+      }
       case 'nuke': {
         this.applyGrantedPickup('nuke');
         this.net.send({ type: 'pickup:granted', targetId: 'all', kind: 'nuke' });
+        break;
+      }
+      case 'fail_mission': {
+        if (!this.teamGameOverSent) {
+          this.teamGameOverSent = true;
+          this.enterGameOver();
+        }
         break;
       }
     }
@@ -4535,7 +5474,7 @@ export class DeadZoneEngine {
     this.localDowned = false;
     this.credits += 1000000;
     this.score += 1000000;
-    if (this.score > this.stats.bestScore) {
+    if (!this.isCoopModeActive() && this.score > this.stats.bestScore) {
       this.stats.bestScore = this.score;
       this.saveStats();
     }
@@ -4586,9 +5525,9 @@ export class DeadZoneEngine {
     this.hp = this.maxHp;
     this.stamina = 100;
 
-    // 4. Unlock & max all 4 Special Abilities + all 4 Elemental Ammo Mods
-    this.ownedAbilities = { freeze: true, heal: true, speed: true, overdrive: true };
-    this.abilityUpgrades = { freeze: 5, heal: 5, speed: 5, overdrive: 5 };
+    // 4. Unlock & max all Special Abilities + all 4 Elemental Ammo Mods
+    this.ownedAbilities = { freeze: true, heal: true, speed: true, overdrive: true, flight: true };
+    this.abilityUpgrades = { freeze: 5, heal: 5, speed: 5, overdrive: 5, flight: 5 };
     if (!this.equippedAbility) this.equippedAbility = 'overdrive';
     this.ownedAmmoMods = { none: true, cryo: true, fire: true, lightning: true };
     if (this.ammoMod === 'none') this.ammoMod = 'lightning';
@@ -4597,6 +5536,7 @@ export class DeadZoneEngine {
     this.grenades = this.maxGrenades;
     this.minesOwned = Math.max(0, 6 - this.countOwnedMines());
     this.turretsOwned = Math.max(0, 2 - this.countOwnedTurrets());
+    this.healingTurretsOwned = Math.max(0, 2 - this.countOwnedHealingTurrets());
 
     // 6. Unlock & max Spec-Ops AI Squad Mate (solo only — disabled in Co-op mode)
     if (unlockCamosAndNpc && !this.isCoopActive()) {
@@ -4735,7 +5675,7 @@ export class DeadZoneEngine {
         const clean = Math.max(0, Math.min(100_000_000, Math.round(Number(gift.amount) || 0)));
         if (!clean) return;
         this.score += clean;
-        if (this.score > this.stats.bestScore) {
+        if (!this.isCoopModeActive() && this.score > this.stats.bestScore) {
           this.stats.bestScore = this.score;
           this.saveStats();
         }
@@ -4748,10 +5688,14 @@ export class DeadZoneEngine {
         if (this.grantedGodMode) {
           this.localDowned = false;
           this.hp = this.maxHp;
+          this.stamina = 100;
+          this.staminaExhausted = false;
           this.damageFlash = 0;
+          this.revivedByProgress = null;
           this.localSwatRig.bodyGroup.rotation.x = 0;
           this.localSwatRig.bodyGroup.position.y = 0;
           this.localSwatRig.beacon.visible = false;
+          this.sendLocalNetState(false);
         }
         this.sfx.playPowerup();
         this.showToast(`${sender}: ${this.grantedGodMode ? 'Infinite Health GRANTED!' : 'Infinite Health Removed'}`, 2.6);
@@ -4815,6 +5759,7 @@ export class DeadZoneEngine {
           this.grenades = Math.max(this.grenades, this.maxGrenades);
           this.minesOwned = Math.max(this.minesOwned, 6);
           this.turretsOwned = Math.max(this.turretsOwned, 2);
+          this.healingTurretsOwned = Math.max(this.healingTurretsOwned, 2);
         }
         this.sfx.playPowerup();
         this.showToast(`${sender}: ${this.grantedInfiniteAmmo ? 'Infinite Ammo GRANTED!' : 'Infinite Ammo Removed'}`, 2.6);
@@ -4828,14 +5773,17 @@ export class DeadZoneEngine {
       }
       case 'heal_revive': {
         this.localDowned = false;
+        this.wasAwaitingAdminLastStand = false;
+        this.reviveGraceTimer = Math.max(this.reviveGraceTimer, 3.0);
         this.hp = this.maxHp;
         this.stamina = 100;
+        this.staminaExhausted = false;
         this.damageFlash = 0;
         this.revivedByProgress = null;
         this.localSwatRig.bodyGroup.rotation.x = 0;
         this.localSwatRig.bodyGroup.position.y = 0;
         this.localSwatRig.beacon.visible = false;
-        this.sendLocalNetState(false);
+        this.sendLocalNetState(false, true);
         this.sfx.playPowerup();
         this.showBanner('ADMIN HEAL & REVIVE', `${sender} restored your full HP & armor!`, 'emerald');
         break;
@@ -4863,13 +5811,16 @@ export class DeadZoneEngine {
         this.grantedInfiniteAmmo = true;
         this.grantedOneHitKill = true;
         this.localDowned = false;
+        this.stamina = 100;
+        this.staminaExhausted = false;
         this.damageFlash = 0;
+        this.revivedByProgress = null;
         this.localSwatRig.bodyGroup.rotation.x = 0;
         this.localSwatRig.bodyGroup.position.y = 0;
         this.localSwatRig.beacon.visible = false;
         this.credits += 1_000_000;
         this.score += 1_000_000;
-        if (this.score > this.stats.bestScore) {
+        if (!this.isCoopModeActive() && this.score > this.stats.bestScore) {
           this.stats.bestScore = this.score;
           this.saveStats();
         }
@@ -4918,9 +5869,12 @@ export class DeadZoneEngine {
     }
 
     const label = this.formatGiftLabel(gift);
+    const shouldOptimisticallyRevive =
+      gift.kind === 'heal_revive' || gift.kind === 'godlike_bundle' || (gift.kind === 'god_mode' && gift.enabled);
     if (targetId === 'all') {
       this.applySelfAdminGift(gift);
       this.net.send({ type: 'admin:grant_player', targetId: 'teammates', gift });
+      if (shouldOptimisticallyRevive) this.optimisticallyReviveRemoteTargets('teammates');
       this.showToast(`Gave ${label} to Everyone in Squad!`, 2.6);
       this.emitHud();
       return;
@@ -4928,6 +5882,7 @@ export class DeadZoneEngine {
 
     if (targetId === 'teammates') {
       this.net.send({ type: 'admin:grant_player', targetId: 'teammates', gift });
+      if (shouldOptimisticallyRevive) this.optimisticallyReviveRemoteTargets('teammates');
       this.showToast(`Sent ${label} to All Teammates!`, 2.6);
       this.emitHud();
       return;
@@ -4939,6 +5894,7 @@ export class DeadZoneEngine {
       return;
     }
     this.net.send({ type: 'admin:grant_player', targetId: targetPlayer.id, gift });
+    if (shouldOptimisticallyRevive) this.optimisticallyReviveRemoteTargets(targetPlayer.id);
     this.showToast(`Sent ${label} to ${targetPlayer.name}!`, 2.6);
     this.emitHud();
   }
@@ -4963,6 +5919,7 @@ export class DeadZoneEngine {
     this.muzzleFlashGroup.position.copy(this.weaponRig.muzzlePoint);
     this.equipAnim = silent ? 0 : 1.0;
     if (!silent) this.sfx.playDoor();
+    if (this.isCoopActive()) this.sendLocalNetState(false, true);
     this.emitHud();
   }
 
@@ -4997,6 +5954,7 @@ export class DeadZoneEngine {
     this.reloadTimer = stats.reloadTime;
     this.railgunCharge = 0;
     this.sfx.playReload();
+    if (this.isCoopActive()) this.sendLocalNetState(false, true);
   }
 
   private notifyOutOfAmmo(id: WeaponId): void {
@@ -5167,7 +6125,8 @@ export class DeadZoneEngine {
     if (!infAmmo) {
       this.weaponAmmo[id] -= 1;
     }
-    this.fireCooldown = zeroCd ? 0.035 : this.rapidFireTimer > 0 ? stats.fireRate * 0.52 : stats.fireRate;
+    const rateMult = (this.rapidFireTimer > 0 ? 0.52 : 1) * (this.isOverdriveEventActive() ? 0.72 : 1);
+    this.fireCooldown = zeroCd ? 0.035 : stats.fireRate * rateMult;
     if (!infAmmo) {
       this.recoilOffset = Math.min(0.16, this.recoilOffset + stats.recoil);
       this.sustainedRecoil = Math.min(1, this.sustainedRecoil + 0.14);
@@ -5281,9 +6240,28 @@ export class DeadZoneEngine {
       if (groundD > minWallDist && groundD < wallDist) wallDist = groundD;
     }
 
+    // Check shootable explosive fuel barrels along ray
+    const horizLenSq = dir.x * dir.x + dir.z * dir.z;
+    let hitBarrel: ExplosiveBarrel | null = null;
+    let hitBarrelDist = wallDist;
+    for (let i = 0; i < this.world.barrels.length; i++) {
+      const b = this.world.barrels[i];
+      if (!b.intact || b.mapStage !== this.mapStage) continue;
+      const toBx = b.x - origin.x;
+      const toBz = b.z - origin.z;
+      const proj = horizLenSq > 1e-6 ? (toBx * dir.x + toBz * dir.z) / horizLenSq : 0;
+      if (proj < minZombieDist || proj >= hitBarrelDist) continue;
+      const hx = origin.x + dir.x * proj;
+      const hy = origin.y + dir.y * proj;
+      const hz = origin.z + dir.z * proj;
+      if (Math.hypot(hx - b.x, hz - b.z) < 0.6 && hy >= -0.05 && hy <= 1.52) {
+        hitBarrel = b;
+        hitBarrelDist = proj;
+      }
+    }
+
     // Gather zombie hits along ray using exact horizontal ray-cylinder distance
     const hits: Array<{ z: ZombieEntity; dist: number; isHead: boolean; pt: THREE.Vector3 }> = [];
-    const horizLenSq = dir.x * dir.x + dir.z * dir.z;
     for (let i = 0; i < this.zombies.length; i++) {
       const z = this.zombies[i];
       if (z.hp <= 0) continue;
@@ -5311,6 +6289,12 @@ export class DeadZoneEngine {
     let endDist = wallDist;
     const hitLimit = Math.min(hits.length, stats.pierceCount);
     const dmgMult = this.getActiveDamageMult();
+    if (hitBarrel && (hitLimit === 0 || hitLimit < stats.pierceCount || hitBarrelDist <= hits[hitLimit - 1].dist)) {
+      this.detonateBarrel(hitBarrel);
+      if (hitLimit === 0 || hitBarrelDist < hits[0].dist) {
+        endDist = hitBarrelDist;
+      }
+    }
 
     for (let i = 0; i < hitLimit; i++) {
       const h = hits[i];
@@ -5799,18 +6783,28 @@ export class DeadZoneEngine {
     } else if (id === 'freeze' && this.isCoopActive()) {
       this.net.send({ type: 'coop:time_freeze', duration: dur });
       if (this.isCoopHost()) this.sendWorldSnapshot();
+    } else if (id === 'flight') {
+      if (this.playerPivot.position.y < 0.5) {
+        this.playerPivot.position.y = 0.6;
+        this.onGround = false;
+        this.velY = 0;
+      }
     }
     this.sfx.playPowerup();
-    this.showBanner(cfg.name.toUpperCase(), `Active for ${dur.toFixed(1)}s`, 'cyan');
+    this.showBanner(
+      cfg.name.toUpperCase(),
+      id === 'flight' ? `Active for ${dur.toFixed(1)}s — [SPACE] Up / [Q] Down` : `Active for ${dur.toFixed(1)}s`,
+      'cyan'
+    );
     this.emitHud();
   }
 
   // =========================================================================
   // DEPLOYABLES (C4 MINES [V] & AUTO-TURRETS [X])
   // =========================================================================
-  private toggleDeployPreview(kind: 'mine' | 'turret'): void {
+  private toggleDeployPreview(kind: 'mine' | 'turret' | 'healingTurret'): void {
     if (this.screen !== 'playing') return;
-    // Check if near an existing turret owned by this player to pack it back up on [X]
+    // Check if near an existing turret owned by this player to pack it back up
     if (kind === 'turret' && !this.deployPreview) {
       const pPos = this.playerPivot.position;
       const idx = this.turrets.findIndex(
@@ -5833,6 +6827,28 @@ export class DeadZoneEngine {
         this.emitHud();
         return;
       }
+    } else if (kind === 'healingTurret' && !this.deployPreview) {
+      const pPos = this.playerPivot.position;
+      const idx = this.healingTurrets.findIndex(
+        (t) =>
+          t.mapStage === this.mapStage &&
+          this.isLocallyOwnedDeployable(t.ownerId) &&
+          t.pos.distanceTo(pPos) < 3.4
+      );
+      if (idx !== -1) {
+        const removed = this.healingTurrets[idx];
+        this.scene.remove(removed.rig.group);
+        disposeObjectSafe(removed.rig.group);
+        this.healingTurrets.splice(idx, 1);
+        this.healingTurretsOwned += 1;
+        if (this.isCoopActive()) {
+          this.net.send({ type: 'deploy:removed', id: removed.id, kind: 'healingTurret' });
+        }
+        this.sfx.playDoor();
+        this.showToast('Packed up Healing Turret!');
+        this.emitHud();
+        return;
+      }
     }
 
     if (this.deployPreview === kind) {
@@ -5841,12 +6857,20 @@ export class DeadZoneEngine {
     }
     if (kind === 'mine' && this.minesOwned <= 0) return this.showToast('No C4 Mines (Buy in Armory [B])');
     if (kind === 'turret' && this.turretsOwned <= 0) return this.showToast('No Auto-Turrets (Buy in Armory [B])');
+    if (kind === 'healingTurret' && this.healingTurretsOwned <= 0)
+      return this.showToast('No Healing Turrets (Buy in Armory [B])');
 
     this.cancelDeployPreview();
     this.deployPreview = kind;
-    this.previewMesh = kind === 'mine' ? createMineMesh(true) : createTurretMesh(true).group;
+    this.previewMesh =
+      kind === 'mine'
+        ? createMineMesh(true)
+        : kind === 'turret'
+          ? createTurretMesh(true).group
+          : createHealingTurretMesh(true).group;
     this.scene.add(this.previewMesh);
-    this.showToast(`Left-Click to place ${kind === 'mine' ? 'C4 Mine' : 'Auto-Turret'} (Right-Click to cancel)`);
+    const label = kind === 'mine' ? 'C4 Mine' : kind === 'turret' ? 'Auto-Turret' : 'Healing Turret';
+    this.showToast(`Left-Click to place ${label} (Right-Click to cancel)`);
     this.emitHud();
   }
 
@@ -5913,8 +6937,99 @@ export class DeadZoneEngine {
       }
       this.sfx.playDoor();
       this.showToast('Auto-Turret Online!');
+    } else if (this.deployPreview === 'healingTurret' && (infAmmo || this.healingTurretsOwned > 0)) {
+      if (!infAmmo) this.healingTurretsOwned -= 1;
+      const id = this.generateDeployId('healingTurret');
+      const rig = createHealingTurretMesh(false);
+      rig.group.position.copy(pos);
+      this.scene.add(rig.group);
+      this.healingTurrets.push({
+        id,
+        ownerId,
+        rig,
+        pos,
+        mapStage: this.mapStage,
+        hp: 1000,
+        maxHp: 1000,
+        disabled: false,
+        animTime: 0,
+        healFxAccum: 0,
+        pendingLocalUntil: this.isCoopClient() ? nowMs + 2500 : undefined,
+        placedAt: nowMs,
+      });
+      if (this.isCoopActive()) {
+        this.net.send({ type: 'deploy:placed', id, kind: 'healingTurret', x: pos.x, z: pos.z, mapStage: this.mapStage });
+      }
+      this.sfx.playPowerup();
+      this.showToast('Healing Turret Online (1,000 HP • Healing Bubble Active)!');
     }
     this.cancelDeployPreview();
+    this.emitHud();
+  }
+
+  public repairHealingTurret(id?: string): void {
+    const pPos = this.playerPivot.position;
+    const target = id
+      ? this.healingTurrets.find((h) => h.id === id && h.mapStage === this.mapStage)
+      : this.healingTurrets.find(
+          (h) => h.mapStage === this.mapStage && h.hp < h.maxHp && h.pos.distanceTo(pPos) < 3.8
+        );
+    if (!target) return;
+    if (target.hp >= target.maxHp) {
+      this.showToast('Healing Turret already at max HP (1,000/1,000)');
+      return;
+    }
+    const missing = target.maxHp - target.hp;
+    const cost = Math.max(50, Math.ceil(missing * 0.5));
+    if (this.credits < cost) {
+      this.showToast(`Need $${cost.toLocaleString()} credits to repair Healing Turret`);
+      return;
+    }
+    this.credits -= cost;
+    target.hp = target.maxHp;
+    target.disabled = false;
+    target.rig.healingBubble.visible = true;
+    target.rig.bubbleRing.visible = true;
+    if (target.rig.light) target.rig.light.visible = true;
+    target.rig.head.rotation.x = 0;
+    (target.rig.statusLed.material as THREE.MeshBasicMaterial).color.setHex(0x34d399);
+    (target.rig.hpBarFill.material as THREE.MeshBasicMaterial).color.setHex(0x10b981);
+    target.rig.hpBarFill.scale.x = 1.0;
+    target.rig.hpBarFill.position.x = 0;
+    this.spawnParticles(new THREE.Vector3(target.pos.x, target.pos.y + 1.2, target.pos.z), 0x10b981, 16);
+    this.sfx.playPowerup();
+    this.showToast(`Repaired Healing Turret to 1,000 HP (-$${cost.toLocaleString()})!`);
+    this.emitHud();
+  }
+
+  private damageHealingTurret(ht: HealingTurretEntity, dmg: number): void {
+    if (ht.hp <= 0) return;
+    ht.hp = Math.max(0, ht.hp - dmg);
+    const pct = Math.max(0.001, ht.hp / ht.maxHp);
+    ht.rig.hpBarFill.scale.x = pct;
+    ht.rig.hpBarFill.position.x = -0.34 * (1 - pct);
+    const fillColor = pct > 0.5 ? 0x10b981 : pct > 0.25 ? 0xf59e0b : 0xef4444;
+    (ht.rig.hpBarFill.material as THREE.MeshBasicMaterial).color.setHex(fillColor);
+
+    this.spawnParticles(new THREE.Vector3(ht.pos.x, 1.1, ht.pos.z), 0x10b981, 3);
+    this.spawnParticles(new THREE.Vector3(ht.pos.x, 0.9, ht.pos.z), 0xfef08a, 2);
+    this.sfx.playHit();
+
+    if (ht.hp <= 0) {
+      ht.disabled = true;
+      ht.rig.healingBubble.visible = false;
+      ht.rig.bubbleRing.visible = false;
+      if (ht.rig.light) ht.rig.light.visible = false;
+      ht.rig.head.rotation.x = 0.38;
+      (ht.rig.statusLed.material as THREE.MeshBasicMaterial).color.setHex(0xef4444);
+      (ht.rig.hpBarFill.material as THREE.MeshBasicMaterial).color.setHex(0xef4444);
+      this.spawnParticles(new THREE.Vector3(ht.pos.x, 1.1, ht.pos.z), 0xef4444, 18);
+      this.spawnParticles(new THREE.Vector3(ht.pos.x, 1.3, ht.pos.z), 0x334155, 12);
+      this.sfx.playExplosion(0.35);
+      this.addCameraShake(0.08);
+      const repairCost = Math.ceil(ht.maxHp * 0.5);
+      this.showToast(`Healing Turret Breached! (Approach & press [E] to repair for $${repairCost})`, 3.5);
+    }
     this.emitHud();
   }
 
@@ -5941,8 +7056,189 @@ export class DeadZoneEngine {
     return 200 + (d.level - 1) * 150;
   }
 
+  private detonateBarrel(b: ExplosiveBarrel): void {
+    if (!b.intact) return;
+    b.intact = false;
+    b.chainDelay = 0;
+    b.respawnTimer = 35;
+    b.mesh.visible = false;
+    const radius = 8.4;
+    const dmg = Math.round((320 + this.wave * 34) * this.getActiveDamageMult());
+    const center = new THREE.Vector3(b.x, 0.9, b.z);
+    if (this.isCoopClient()) {
+      this.triggerExplosionVisualsOnly(center, radius, 0xf97316);
+      this.applyClientExplosionHitVisuals(center, radius);
+      this.net.send({
+        type: 'combat:explosion_req',
+        pos: [center.x, center.y, center.z],
+        radius,
+        maxDamage: dmg,
+        colorHex: 0xf97316,
+      });
+      // Local chain-reaction timing for adjacent intact barrels
+      for (let i = 0; i < this.world.barrels.length; i++) {
+        const nb = this.world.barrels[i];
+        if (!nb.intact || nb.mapStage !== this.mapStage || nb.chainDelay > 0) continue;
+        if (Math.hypot(nb.x - b.x, nb.z - b.z) <= radius + 0.9) {
+          nb.chainDelay = 0.16 + Math.random() * 0.08;
+        }
+      }
+    } else {
+      this.triggerExplosion(center, radius, dmg, 0xf97316, true, true, false, false);
+    }
+    this.showToast('FUEL BARREL DETONATED!');
+  }
+
+  private getNearestWorldTrap(): WorldTrap | null {
+    const pPos = this.playerPivot.position;
+    if (pPos.y > 3.5) return null;
+    let best: WorldTrap | null = null;
+    let bestD = 4.6;
+    for (let i = 0; i < this.world.traps.length; i++) {
+      const t = this.world.traps[i];
+      if (t.mapStage !== this.mapStage) continue;
+      const d = Math.hypot(t.x - pPos.x, t.z - pPos.z);
+      if (d < bestD) {
+        bestD = d;
+        best = t;
+      }
+    }
+    return best;
+  }
+
+  private getNearestZipLine(): { line: ZipLine; fromEnd: boolean; dist: number } | null {
+    const pPos = this.playerPivot.position;
+    if (pPos.y > 5.5) return null;
+    let best: { line: ZipLine; fromEnd: boolean; dist: number } | null = null;
+    let bestD = 4.2;
+    for (let i = 0; i < this.world.zipLines.length; i++) {
+      const zl = this.world.zipLines[i];
+      if (zl.mapStage !== this.mapStage) continue;
+      const dStart = Math.hypot(zl.start.x - pPos.x, zl.start.z - pPos.z);
+      if (dStart < bestD) {
+        bestD = dStart;
+        best = { line: zl, fromEnd: false, dist: dStart };
+      }
+      const dEnd = Math.hypot(zl.end.x - pPos.x, zl.end.z - pPos.z);
+      if (dEnd < bestD) {
+        bestD = dEnd;
+        best = { line: zl, fromEnd: true, dist: dEnd };
+      }
+    }
+    return best;
+  }
+
+  public activateNearestTrap(): void {
+    if (this.screen !== 'playing' || this.localDowned) return;
+    const t = this.getNearestWorldTrap();
+    if (!t) return;
+    if (t.activeTimer > 0) {
+      this.showToast(`${t.name} active (${Math.ceil(t.activeTimer)}s left)`);
+      return;
+    }
+    const zeroCd = this.hasZeroCooldowns();
+    if (!zeroCd && t.cooldownTimer > 0) {
+      this.showToast(`${t.name} on cooldown (${Math.ceil(t.cooldownTimer)}s left)`);
+      return;
+    }
+    if (!zeroCd && this.globalTrapCooldown > 0) {
+      this.showToast(`Trap Power Grid recharging (${Math.ceil(this.globalTrapCooldown)}s)`);
+      return;
+    }
+    const cost = t.cost;
+    if (cost > 0 && this.credits < cost) {
+      this.showToast(`Need $${cost.toLocaleString()} for ${t.name}`);
+      return;
+    }
+    if (cost > 0) this.credits -= cost;
+    t.activeTimer = this.trapActiveSec;
+    t.cooldownTimer = 0;
+    t.tickAccum = 0.05;
+    t.fxGroup.visible = true;
+    this.globalTrapCooldown = zeroCd ? 0 : this.globalTrapCooldownSec;
+    this.sfx.playTrapActivate(t.kind);
+    this.addCameraShake(0.16);
+    const fxColor = t.kind === 'tesla' ? 0x38bdf8 : t.kind === 'cryo' ? 0x67e8f9 : 0xf97316;
+    this.spawnParticles(this.tmpV7.set(t.x, 1.5, t.z), fxColor, 16);
+    this.showToast(`${t.name.toUpperCase()} ENGAGED! (${this.trapActiveSec}s • ${this.trapCooldownSec}s CD)`);
+    this.emitHud();
+  }
+
+  public interactNearestZipLine(): void {
+    if (this.screen !== 'playing' || this.localDowned) return;
+    if (this.activeZipLine) {
+      this.dismountZipLine(true);
+      return;
+    }
+    if (this.zipLineCd > 0) return;
+    const near = this.getNearestZipLine();
+    if (!near) return;
+    const totalDist = Math.max(4, near.line.start.distanceTo(near.line.end));
+    this.activeZipLine = {
+      line: near.line,
+      fromEnd: near.fromEnd,
+      progress: 0,
+      totalDist,
+    };
+    this.velY = 0;
+    this.padVelX = 0;
+    this.padVelZ = 0;
+    this.onGround = false;
+    this.wasOnGround = false;
+    this.zipDismountKeyWasDown = this.keys.has('Space');
+    this.sfx.playZipLineStart();
+    this.showToast(`ZIP-LINE: ${near.line.label.toUpperCase()} — [SPACE] TO DROP`);
+    this.emitHud();
+  }
+
+  public dismountZipLine(jumpedOff = false): void {
+    if (!this.activeZipLine) return;
+    const az = this.activeZipLine;
+    const a = az.fromEnd ? az.line.end : az.line.start;
+    const b = az.fromEnd ? az.line.start : az.line.end;
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const len = Math.hypot(dx, dz) || 1;
+    const carry = az.line.speed * (jumpedOff ? 0.42 : 0.28);
+    this.padVelX = (dx / len) * carry;
+    this.padVelZ = (dz / len) * carry;
+    this.velY = jumpedOff ? 5.2 : 1.8;
+    this.activeZipLine = null;
+    this.zipLineCd = 0.45;
+    this.onGround = false;
+    this.wasOnGround = false;
+    this.emitHud();
+  }
+
   private interactNearestDoor(): void {
+    if (this.activeZipLine) {
+      this.dismountZipLine(true);
+      return;
+    }
+    const pPos = this.playerPivot.position;
+    const nearZip = this.getNearestZipLine();
+    if (nearZip) {
+      this.interactNearestZipLine();
+      return;
+    }
+    const damagedTurret = this.healingTurrets.find(
+      (h) => h.mapStage === this.mapStage && h.hp < h.maxHp && h.pos.distanceTo(pPos) < 3.8
+    );
+    if (damagedTurret) {
+      this.repairHealingTurret(damagedTurret.id);
+      return;
+    }
+
+    const nearTrap = this.getNearestWorldTrap();
     const d = this.getNearestDoor();
+    if (nearTrap) {
+      const trapDist = Math.hypot(nearTrap.x - pPos.x, nearTrap.z - pPos.z);
+      const doorDist = d ? Math.hypot(d.cx - pPos.x, d.cz - pPos.z) : Infinity;
+      if (trapDist <= doorDist + 0.5) {
+        this.activateNearestTrap();
+        return;
+      }
+    }
     if (!d) return;
     const doorIdx = this.world.doors.indexOf(d);
     if (d.isBroken) {
@@ -5962,7 +7258,13 @@ export class DeadZoneEngine {
       d.hp = d.maxHp;
       d.panel.visible = true;
       d.pivot.rotation.z = 0;
-      const colors = [d.mapStage === 1 ? 0x78350f : 0x334155, 0x475569, 0x0f766e, 0x1d4ed8, 0x7e22ce];
+      const colors = [
+        d.mapStage === 1 ? 0x78350f : d.mapStage === 4 ? 0x3f1d28 : d.mapStage === 5 ? 0x1e3a5f : d.mapStage === 6 ? 0x3b1764 : d.mapStage === 7 ? 0x6b3a1e : 0x334155,
+        0x475569,
+        0x0f766e,
+        0x1d4ed8,
+        0x7e22ce,
+      ];
       d.panelMat.color.setHex(colors[d.level - 1] || 0x7e22ce);
       this.sfx.playDoor();
       this.showToast(`Rebuilt ${d.name} Door!`);
@@ -5996,7 +7298,13 @@ export class DeadZoneEngine {
     d.level += 1;
     d.maxHp = 450 * d.level;
     d.hp = d.maxHp;
-    const colors = [d.mapStage === 1 ? 0x78350f : 0x334155, 0x475569, 0x0f766e, 0x1d4ed8, 0x7e22ce];
+    const colors = [
+      d.mapStage === 1 ? 0x78350f : d.mapStage === 4 ? 0x3f1d28 : d.mapStage === 5 ? 0x1e3a5f : d.mapStage === 6 ? 0x3b1764 : d.mapStage === 7 ? 0x6b3a1e : 0x334155,
+      0x475569,
+      0x0f766e,
+      0x1d4ed8,
+      0x7e22ce,
+    ];
     d.panelMat.color.setHex(colors[d.level - 1] || 0x7e22ce);
     if (this.isCoopHost()) this.sendWorldSnapshot();
     this.sfx.playPowerup();
@@ -6063,11 +7371,23 @@ export class DeadZoneEngine {
   // =========================================================================
   // WAVES, MAPS, BOUNTIES, ZOMBIE SPAWNING & EXPLOSIONS
   // =========================================================================
-  private switchMapStage(stage: 1 | 2 | 3): void {
+  private switchMapStage(stage: MapStage): void {
     if (this.mapStage === stage) return;
     this.mapStage = stage;
     this.world.activateMap(stage);
     this.world.resetDoors();
+    this.world.resetWorldInteractables(false);
+    this.activeZipLine = null;
+    this.padVelX = 0;
+    this.padVelZ = 0;
+    this.jumpPadCd = 0;
+    this.zipLineCd = 0;
+    this.globalTrapCooldown = 0;
+    const desiredFar = stage === 7 ? 260 : 175;
+    if (this.camera.far !== desiredFar) {
+      this.camera.far = desiredFar;
+      this.camera.updateProjectionMatrix();
+    }
 
     // Auto-return player's own deployed turrets & mines to inventory on map switch
     if (this.turrets.length > 0) {
@@ -6086,6 +7406,37 @@ export class DeadZoneEngine {
       }
       this.mines = [];
     }
+    if (this.healingTurrets.length > 0) {
+      this.healingTurretsOwned += this.countOwnedHealingTurrets();
+      for (let i = 0; i < this.healingTurrets.length; i++) {
+        this.scene.remove(this.healingTurrets[i].rig.group);
+        disposeObjectSafe(this.healingTurrets[i].rig.group);
+      }
+      this.healingTurrets = [];
+    }
+
+    // Re-theme any active zombies to match the newly activated sector (e.g. mid-wave Admin map switch)
+    for (let i = 0; i < this.zombies.length; i++) {
+      const z = this.zombies[i];
+      const oldPos = z.rig.group.position.clone();
+      const oldRotY = z.rig.group.rotation.y;
+      const oldHpScale = z.rig.hpBarFill.scale.x;
+      this.scene.remove(z.rig.group);
+      disposeObjectSafe(z.rig.group);
+      const newRig = buildZombieMesh(z.typeKey, stage);
+      newRig.group.position.copy(oldPos);
+      const cfg = ZOMBIE_TYPES[z.typeKey];
+      const housePad = Math.max(3.5, 2.4 + cfg.scale * 1.5);
+      if (this.isInsideAnyHouse(newRig.group.position.x, newRig.group.position.z, housePad * 0.75)) {
+        this.ejectFromHouses(newRig.group.position, housePad);
+      }
+      this.resolveCollision(newRig.group.position, 0.65 * cfg.scale);
+      newRig.group.rotation.y = oldRotY;
+      newRig.hpBarFill.scale.x = oldHpScale;
+      z.rig = newRig;
+      z.lastPos.copy(newRig.group.position);
+      this.scene.add(newRig.group);
+    }
 
     this.playerPivot.position.set(0, 0, 12);
     if (this.npc.unlocked) this.placeNpcNearPlayer();
@@ -6095,8 +7446,11 @@ export class DeadZoneEngine {
 
   private startWave(waveNum: number, isResumed = false): void {
     this.wave = waveNum;
-    const targetStage: 1 | 2 | 3 = waveNum >= 21 ? 3 : waveNum >= 11 ? 2 : 1;
+    this.hudDirty = true;
+    const targetStage: MapStage = getMapStageForWave(waveNum);
     if (targetStage !== this.mapStage) this.switchMapStage(targetStage);
+    // Respawn exploded fuel barrels each new wave
+    this.world.resetWorldInteractables(true);
 
     // Clear old house ammo crates and spawn 1 random house ammo crate on Wave 2+
     this.pickups = this.pickups.filter((p) => {
@@ -6122,9 +7476,14 @@ export class DeadZoneEngine {
     this.spawnQueue = [];
     const totalCount = Math.min(85, 7 + waveNum * 4);
     const isBossWave = waveNum % 5 === 0;
-    if (isBossWave) {
-      const bosses: ZombieTypeKey[] = ['boss_overlord', 'boss_necromancer', 'boss_executioner'];
-      this.spawnQueue.push(bosses[Math.floor(Math.random() * bosses.length)]);
+    const bossCount = isBossWave ? (waveNum >= 51 ? 2 : 1) : 0;
+    if (bossCount > 0) {
+      const bossPool: ZombieTypeKey[] = ['boss_overlord', 'boss_necromancer', 'boss_executioner'];
+      for (let b = 0; b < bossCount; b++) {
+        const idx = Math.floor(Math.random() * bossPool.length);
+        const chosen = bossPool.splice(idx, 1)[0] ?? 'boss_overlord';
+        this.spawnQueue.push(chosen);
+      }
     }
     this.syncCombatMusic();
 
@@ -6144,10 +7503,32 @@ export class DeadZoneEngine {
       }
     }
 
+    const waveHostilesCount = this.spawnQueue.length;
+    this.spawnTimer = 0;
+    this.waveDelayTimer = 0;
+    const openingBurst = Math.min(
+      this.spawnQueue.length,
+      Math.max(0, 56 - this.zombies.length),
+      Math.min(6, 2 + Math.floor(waveNum * 0.45))
+    );
+    for (let i = 0; i < openingBurst; i++) {
+      const next = this.spawnQueue.shift();
+      if (next) this.spawnZombie(next);
+    }
+
     this.createWaveBounty(waveNum);
+    if (!isResumed && waveNum > 0 && waveNum % 5 === 0) {
+      this.triggerRandomEvent(undefined, waveNum, false);
+    }
     this.showBanner(
-      isResumed ? `RESUMED WAVE ${waveNum}` : isBossWave ? `BOSS WAVE ${waveNum}` : `WAVE ${waveNum}`,
-      `${MAP_NAMES[this.mapStage]} — ${this.spawnQueue.length} Hostiles Inbound`,
+      isResumed
+        ? `RESUMED WAVE ${waveNum}`
+        : bossCount >= 2
+          ? `DUAL BOSS WAVE ${waveNum}`
+          : isBossWave
+            ? `BOSS WAVE ${waveNum}`
+            : `WAVE ${waveNum}`,
+      `${MAP_NAMES[this.mapStage]} — ${waveHostilesCount} Hostiles Inbound`,
       isResumed ? 'cyan' : isBossWave ? 'rose' : 'emerald'
     );
     this.saveStats();
@@ -6160,7 +7541,6 @@ export class DeadZoneEngine {
         const snap = this.exportSavedRun();
         if (snap) {
           this.cloudCallbacks.onAutoSaveRun?.(snap);
-          this.showToast(`WAVE ${waveNum} CHECKPOINT SAVED`, 2.2);
         }
       }
     }
@@ -6303,7 +7683,8 @@ export class DeadZoneEngine {
   }
 
   private isInsideAnyHouse(x: number, z: number, pad = 1.8): boolean {
-    for (const hz of this.world.houseZones) {
+    for (let i = 0; i < this.world.houseZones.length; i++) {
+      const hz = this.world.houseZones[i];
       if (hz.mapStage !== this.mapStage) continue;
       if (x >= hz.minX - pad && x <= hz.maxX + pad && z >= hz.minZ - pad && z <= hz.maxZ + pad) {
         return true;
@@ -6312,45 +7693,155 @@ export class DeadZoneEngine {
     return false;
   }
 
+  private ejectFromHouses(pos: THREE.Vector3, pad: number): void {
+    const spawnLimit = getMapHalfExtent(this.mapStage) - 3.0;
+    for (let pass = 0; pass < 3; pass++) {
+      let moved = false;
+      for (let i = 0; i < this.world.houseZones.length; i++) {
+        const hz = this.world.houseZones[i];
+        if (hz.mapStage !== this.mapStage) continue;
+        const minX = hz.minX - pad;
+        const maxX = hz.maxX + pad;
+        const minZ = hz.minZ - pad;
+        const maxZ = hz.maxZ + pad;
+        if (pos.x >= minX && pos.x <= maxX && pos.z >= minZ && pos.z <= maxZ) {
+          const dLeft = pos.x - minX;
+          const dRight = maxX - pos.x;
+          const dTop = pos.z - minZ;
+          const dBottom = maxZ - pos.z;
+          const best = Math.min(dLeft, dRight, dTop, dBottom);
+          if (best === dLeft) pos.x = minX - 0.5;
+          else if (best === dRight) pos.x = maxX + 0.5;
+          else if (best === dTop) pos.z = minZ - 0.5;
+          else pos.z = maxZ + 0.5;
+          pos.x = THREE.MathUtils.clamp(pos.x, -spawnLimit, spawnLimit);
+          pos.z = THREE.MathUtils.clamp(pos.z, -spawnLimit, spawnLimit);
+          moved = true;
+        }
+      }
+      if (!moved) break;
+    }
+  }
+
+  private isSafeOutdoorZombieSpot(
+    cx: number,
+    cz: number,
+    housePad: number,
+    blockRad: number,
+    zRadius: number,
+    minPlayerDist: number
+  ): boolean {
+    if (this.isInsideAnyHouse(cx, cz, housePad)) return false;
+    if (this.isPointBlocked(cx, cz, blockRad)) return false;
+    const pPos = this.playerPivot.position;
+    if (minPlayerDist > 0) {
+      if (Math.hypot(cx - pPos.x, cz - pPos.z) < minPlayerDist) return false;
+      const mateDist = Math.max(10, minPlayerDist - 3);
+      for (const rp of this.remotePlayers.values()) {
+        if (!rp.state.downed && Math.hypot(cx - rp.rig.group.position.x, cz - rp.rig.group.position.z) < mateDist) {
+          return false;
+        }
+      }
+    }
+    // Simulate post-spawn collision resolution to ensure an adjacent obstacle cannot push the zombie into a house
+    const testPos = this.tmpV6.set(cx, 0, cz);
+    this.resolveCollision(testPos, zRadius);
+    if (this.isInsideAnyHouse(testPos.x, testPos.z, housePad * 0.85)) return false;
+    return true;
+  }
+
   private spawnZombie(typeKey: ZombieTypeKey): void {
     const cfg = ZOMBIE_TYPES[typeKey];
-    const rig = buildZombieMesh(typeKey);
+    const rig = buildZombieMesh(typeKey, this.mapStage);
     const pPos = this.playerPivot.position;
 
-    // Pick guaranteed outdoor spawn outside every house footprint and clear of solid walls
+    // Guaranteed outdoor spawn well clear of every house footprint, porch, and solid obstacle
+    const zRadius = 0.65 * cfg.scale;
+    const housePad = Math.max(3.5, 2.4 + cfg.scale * 1.5);
+    const blockRad = Math.max(1.25, 1.15 * cfg.scale);
+    const spawnLimit = getMapHalfExtent(this.mapStage) - 4.0;
+
     let sx = 0;
     let sz = -46;
     let found = false;
-    for (let attempt = 0; attempt < 36; attempt++) {
+
+    for (let attempt = 0; attempt < 64; attempt++) {
       const angle = Math.random() * Math.PI * 2;
-      const dist = 28 + Math.random() * 20;
-      const cx = THREE.MathUtils.clamp(Math.cos(angle) * dist, -48.5, 48.5);
-      const cz = THREE.MathUtils.clamp(Math.sin(angle) * dist, -48.5, 48.5);
-      if (this.isInsideAnyHouse(cx, cz, 2.0)) continue;
-      if (this.isPointBlocked(cx, cz, 1.15 * cfg.scale)) continue;
-      if (Math.hypot(cx - pPos.x, cz - pPos.z) < 15) continue;
+      let cx: number;
+      let cz: number;
+      if (attempt < 44) {
+        if (this.mapStage === 7) {
+          const dist = 30 + Math.random() * 34;
+          cx = THREE.MathUtils.clamp(pPos.x + Math.cos(angle) * dist, -spawnLimit, spawnLimit);
+          cz = THREE.MathUtils.clamp(pPos.z + Math.sin(angle) * dist, -spawnLimit, spawnLimit);
+        } else {
+          const dist = 28 + Math.random() * 20;
+          cx = THREE.MathUtils.clamp(Math.cos(angle) * dist, -spawnLimit, spawnLimit);
+          cz = THREE.MathUtils.clamp(Math.sin(angle) * dist, -spawnLimit, spawnLimit);
+        }
+      } else {
+        cx = (Math.random() * 2 - 1) * spawnLimit;
+        cz = (Math.random() * 2 - 1) * spawnLimit;
+      }
+
+      if (!this.isSafeOutdoorZombieSpot(cx, cz, housePad, blockRad, zRadius, attempt < 44 ? 15 : 13)) continue;
       sx = cx;
       sz = cz;
       found = true;
       break;
     }
+
     if (!found) {
-      // Safe open road fallback spots
-      const fallbacks: Array<[number, number]> = [
-        [0, -45],
-        [0, 45],
-        [-45, 0],
-        [45, 0],
-        [-4, -38],
-        [4, 38],
-      ];
-      const pick = fallbacks[Math.floor(Math.random() * fallbacks.length)];
+      // Verified open-road fallback spots (strictly filtered outside every house footprint)
+      const fallbacks: Array<[number, number]> =
+        this.mapStage === 7
+          ? [
+              [-2, -55],
+              [-2, 55],
+              [-55, 2],
+              [55, 2],
+              [-2, -98],
+              [-2, 98],
+              [-98, 2],
+              [98, 2],
+              [-2, 32],
+              [18, 2],
+            ]
+          : [
+              [0, -45],
+              [0, 45],
+              [-45, 0],
+              [45, 0],
+              [0, -34],
+              [0, 34],
+              [-34, 0],
+              [34, 0],
+              [-4, -40],
+              [4, 40],
+            ];
+      const validFallbacks = fallbacks.filter(([fx, fz]) =>
+        this.isSafeOutdoorZombieSpot(fx, fz, housePad, blockRad, zRadius, 0)
+      );
+      const safePool =
+        validFallbacks.length > 0
+          ? validFallbacks
+          : fallbacks.filter(([fx, fz]) => !this.isInsideAnyHouse(fx, fz, housePad));
+      const pool = safePool.length > 0 ? safePool : fallbacks;
+      // Prefer outdoor fallback spots reasonably far from the player
+      const farPool = pool.filter(([fx, fz]) => Math.hypot(fx - pPos.x, fz - pPos.z) >= 14);
+      const pickPool = farPool.length > 0 ? farPool : pool;
+      const pick = pickPool[Math.floor(Math.random() * pickPool.length)];
       sx = pick[0];
       sz = pick[1];
     }
 
     rig.group.position.set(sx, 0, sz);
-    this.resolveCollision(rig.group.position, 0.65 * cfg.scale);
+    this.resolveCollision(rig.group.position, zRadius);
+    // Final hard guarantee: if collision pushed near/into any house zone, eject outdoors cleanly
+    if (this.isInsideAnyHouse(rig.group.position.x, rig.group.position.z, housePad * 0.75)) {
+      this.ejectFromHouses(rig.group.position, housePad);
+      this.resolveCollision(rig.group.position, zRadius);
+    }
     this.scene.add(rig.group);
 
     const hpMult = 1 + (this.wave - 1) * 0.14;
@@ -6516,7 +8007,7 @@ export class DeadZoneEngine {
 
     const comboMult = rewardTargetId && rewardTargetId !== this.coopState.selfId ? 1.5 : this.getComboMult();
     const scavMult = 1 + this.bioPerks.scavenger * 0.15;
-    const dblMult = this.doubleCreditsTimer > 0 ? 2 : 1;
+    const dblMult = (this.doubleCreditsTimer > 0 ? 2 : 1) * (this.isDoubleCreditsEventActive() ? 2 : 1);
     const rewardScale = halfReward ? 0.5 : 1.0;
 
     const creditGain = Math.round((cfg.killCredits + (isHeadshot ? 12 : 0)) * comboMult * scavMult * dblMult * rewardScale);
@@ -6561,13 +8052,13 @@ export class DeadZoneEngine {
     } else {
       this.kills += 1;
       this.stats.totalKills += 1;
-      if (this.kills > this.stats.bestKills) {
+      if (!this.isCoopModeActive() && this.kills > this.stats.bestKills) {
         this.stats.bestKills = this.kills;
       }
       if (isHeadshot) this.headshots += 1;
       this.credits += creditGain;
       this.score += scoreGain;
-      if (this.score > this.stats.bestScore) {
+      if (!this.isCoopModeActive() && this.score > this.stats.bestScore) {
         this.stats.bestScore = Math.floor(this.score);
       }
       this.recordWeaponKill(this.currentWeapon, isHeadshot);
@@ -6607,10 +8098,16 @@ export class DeadZoneEngine {
       }
     }
 
-    // Classic power-up drop chance
+    // Weighted power-up drop chance (Tactical Nuke: 10% drop rate)
     if (z.isBoss || Math.random() < 0.085) {
-      const types: Array<PickupEntity['type']> = ['medkit', 'rapid', 'instakill', 'double', 'nuke'];
-      const pType = types[Math.floor(Math.random() * types.length)];
+      const roll = Math.random();
+      const nukeCutoff = 0.1;
+      let pType: PickupEntity['type'];
+      if (roll < nukeCutoff) pType = 'nuke';
+      else if (roll < nukeCutoff + 0.25) pType = 'medkit';
+      else if (roll < nukeCutoff + 0.47) pType = 'rapid';
+      else if (roll < nukeCutoff + 0.69) pType = 'double';
+      else pType = 'instakill';
       const mesh = createPickupModel(pType);
       mesh.position.set(px, 0.55, pz);
       this.scene.add(mesh);
@@ -6738,31 +8235,93 @@ export class DeadZoneEngine {
         rewardTargetId
       );
     }
+
+    // Chain-detonate nearby explosive fuel barrels with staggered ignition delay
+    for (let i = 0; i < this.world.barrels.length; i++) {
+      const b = this.world.barrels[i];
+      if (!b.intact || b.mapStage !== this.mapStage || b.chainDelay > 0) continue;
+      if (Math.hypot(b.x - pos.x, b.z - pos.z) <= radius + 0.9) {
+        b.chainDelay = 0.16 + Math.random() * 0.08;
+      }
+    }
   }
 
-  private sendLocalNetState(walking = false): void {
+  private sendLocalNetState(walking = false, force = false): void {
     if (!this.isCoopActive()) return;
-    const q = (v: number) => Math.round(v * 20) * 0.05;
+    const q = (v: number) => Math.round(v * 100) / 100;
+    const qr = (v: number) => Math.round(v * 1000) / 1000;
+    const rawX = this.playerPivot.position.x;
+    const rawY = this.playerPivot.position.y;
+    const rawZ = this.playerPivot.position.z;
+    const now = performance.now();
+
+    let vx = 0;
+    let vy = 0;
+    let vz = 0;
+    if (this.lastVelSampleMs > 0) {
+      const dtSec = (now - this.lastVelSampleMs) * 0.001;
+      if (dtSec > 0.004 && dtSec < 0.35) {
+        vx = q(THREE.MathUtils.clamp((rawX - this.lastVelSampleX) / dtSec, -30, 30));
+        vy = q(THREE.MathUtils.clamp((rawY - this.lastVelSampleY) / dtSec, -30, 30));
+        vz = q(THREE.MathUtils.clamp((rawZ - this.lastVelSampleZ) / dtSec, -30, 30));
+      }
+    }
+    this.lastVelSampleX = rawX;
+    this.lastVelSampleY = rawY;
+    this.lastVelSampleZ = rawZ;
+    this.lastVelSampleMs = now;
+
+    const px = q(rawX);
+    const py = q(rawY);
+    const pz = q(rawZ);
+    const yaw = qr(this.yaw);
+    const pitch = qr(this.pitch);
+    const camoId = this.weaponCamos[this.currentWeapon] ?? 'default';
+    const hp = Math.max(0, Math.ceil(this.hp));
+    const isWalking = walking && !this.localDowned;
+    const headshots = Math.max(0, Math.floor(this.headshots));
+    const credits = Math.max(0, Math.floor(this.credits));
+    const score = Math.floor(this.score);
+
+    const sig = `${px},${py},${pz},${yaw},${pitch},${this.currentWeapon},${camoId},${this.armorId},${hp},${this.maxHp},${this.localDowned ? 1 : 0},${isWalking ? 1 : 0},${this.isReloading ? 1 : 0},${this.kills},${headshots},${credits},${score}`;
+    if (
+      !force &&
+      !isWalking &&
+      Math.abs(vx) < 0.02 &&
+      Math.abs(vy) < 0.02 &&
+      Math.abs(vz) < 0.02 &&
+      sig === this.lastSentPlayerStateSig &&
+      now - this.lastSentPlayerStateAt < 200
+    ) {
+      return;
+    }
+    this.lastSentPlayerStateSig = sig;
+    this.lastSentPlayerStateAt = now;
+
     this.net.send({
       type: 'player:state',
       state: {
-        x: q(this.playerPivot.position.x),
-        y: q(this.playerPivot.position.y),
-        z: q(this.playerPivot.position.z),
-        yaw: Math.round(this.yaw * 200) * 0.005,
-        pitch: Math.round(this.pitch * 200) * 0.005,
+        seq: ++this.netStateSeq,
+        x: px,
+        y: py,
+        z: pz,
+        ...(Math.abs(vx) >= 0.02 ? { vx } : {}),
+        ...(Math.abs(vy) >= 0.02 ? { vy } : {}),
+        ...(Math.abs(vz) >= 0.02 ? { vz } : {}),
+        yaw,
+        pitch,
         weapon: this.currentWeapon,
-        camoId: this.weaponCamos[this.currentWeapon] ?? 'default',
+        camoId,
         armorId: this.armorId,
-        hp: Math.max(0, Math.ceil(this.hp)),
+        hp,
         maxHp: this.maxHp,
         downed: this.localDowned,
-        walking: walking && !this.localDowned,
+        walking: isWalking,
         reloading: this.isReloading,
         kills: this.kills,
-        headshots: Math.max(0, Math.floor(this.headshots)),
-        credits: Math.max(0, Math.floor(this.credits)),
-        score: Math.floor(this.score),
+        headshots,
+        credits,
+        score,
       },
     });
     if (!this.isCoopHost()) {
@@ -6776,7 +8335,7 @@ export class DeadZoneEngine {
     const isCoop = this.isCoopActive();
     if (this.localDowned || (isCoop ? this.screen !== 'playing' && this.screen !== 'shop' && this.screen !== 'npc' : this.screen !== 'playing')) return;
     if (isCoop && this.coopState.pausedBy) return;
-    if (this.hasGodMode()) return;
+    if (this.hasGodMode() || this.reviveGraceTimer > 0) return;
     this.addCameraShake(0.24);
     if (this.abilityActiveId === 'heal' && this.abilityActiveTimer > 0) return; // Nano Heal shield
     const dr = ARMOR_TIERS[this.armorId].dmgReduction;
@@ -6798,12 +8357,15 @@ export class DeadZoneEngine {
         this.mobileFireDown = false;
         this.isAds = false;
         this.cancelDeployPreview();
-        this.sendLocalNetState(false);
+        this.sendLocalNetState(false, true);
 
-        const anyOtherStanding = this.coopState.players.some(
-          (p) => p.id !== this.coopState.selfId && p.alive && !p.downed && p.hp > 0
-        );
-        if (!anyOtherStanding && this.isCoopHost() && !this.teamGameOverSent) {
+        const anyOtherStanding = this.coopState.players.some((p) => {
+          if (p.id === this.coopState.selfId) return false;
+          const rp = this.remotePlayers.get(p.id);
+          if (rp) return !rp.state.downed && rp.state.hp > 0;
+          return p.alive && !p.downed && p.hp > 0;
+        });
+        if (!anyOtherStanding && this.isCoopHost() && !this.teamGameOverSent && !this.hasAdminInMatch()) {
           this.teamGameOverSent = true;
           this.enterGameOver();
           this.sendWorldSnapshot();
@@ -6812,11 +8374,39 @@ export class DeadZoneEngine {
         if (this.screen === 'shop' || this.screen === 'npc') {
           this.screen = 'playing';
         }
-        this.showBanner('SWAT OPERATOR DOWNED', 'Teammates can hold [H] nearby to revive you!', 'rose');
+        if (this.isAllDownedAwaitingAdmin()) {
+          if (this.canUseDevTools()) {
+            this.wasAwaitingAdminLastStand = true;
+            this.exitPointerLock();
+            this.showBanner('ADMIN LAST STAND', 'All officers down — Revive or End Mission!', 'amber');
+          } else {
+            this.showBanner('ALL OFFICERS DOWN', 'Awaiting Admin Developer revive decision...', 'rose');
+          }
+        } else {
+          this.showBanner('SWAT OPERATOR DOWNED', 'Teammates can hold [H] nearby to revive you!', 'rose');
+        }
+        this.emitHud();
+        return;
+      }
+      if (this.canUseDevTools()) {
+        this.localDowned = true;
+        this.wasAwaitingAdminLastStand = true;
+        this.mouseDown = false;
+        this.fFireDown = false;
+        this.mobileFireDown = false;
+        this.isAds = false;
+        this.cancelDeployPreview();
+        if (this.screen === 'shop' || this.screen === 'npc') {
+          this.screen = 'playing';
+        }
+        this.exitPointerLock();
+        this.showBanner('ADMIN LAST STAND', 'Choose Admin Revive or Mission Failed!', 'amber');
         this.emitHud();
         return;
       }
       this.enterGameOver();
+    } else if (isCoop) {
+      this.sendLocalNetState(false, true);
     }
   }
 
@@ -6838,21 +8428,79 @@ export class DeadZoneEngine {
       this.fpsAccum = 0;
     }
 
-    // Animate world props, flickering lights & smooth doors
+    // Animate only active-stage world props (skips all 6 hidden sectors!)
     const tSec = now * 0.001;
-    this.world.animatedProps.reactorRingGroup.rotation.y += dt * 0.35;
-    this.world.animatedProps.reactorRings.forEach((ring, i) => {
-      ring.rotation.x += dt * (0.45 + i * 0.25);
-      ring.rotation.y += dt * (0.6 - i * 0.15);
-    });
-    this.world.animatedProps.dnaGroup.rotation.y += dt * 0.7;
+    const stg = this.mapStage;
+    if (stg === 2) {
+      this.world.animatedProps.reactorRingGroup.rotation.y += dt * 0.35;
+      const rRings = this.world.animatedProps.reactorRings;
+      for (let i = 0; i < rRings.length; i++) {
+        rRings[i].rotation.x += dt * (0.45 + i * 0.25);
+        rRings[i].rotation.y += dt * (0.6 - i * 0.15);
+      }
+    } else if (stg === 3) {
+      this.world.animatedProps.dnaGroup.rotation.y += dt * 0.7;
+    } else if (stg === 4) {
+      this.world.animatedProps.riftGroup.rotation.y += dt * 0.95;
+      this.world.animatedProps.riftGroup.position.y = 4.3 + Math.sin(tSec * 2.1) * 0.28;
+      const rfRings = this.world.animatedProps.riftRings;
+      for (let i = 0; i < rfRings.length; i++) {
+        rfRings[i].rotation.x += dt * (0.55 + i * 0.3);
+        rfRings[i].rotation.z += dt * (0.4 - i * 0.25);
+      }
+    } else if (stg === 5) {
+      this.world.animatedProps.cryoGroup.rotation.y += dt * 0.8;
+      this.world.animatedProps.cryoGroup.position.y = 4.5 + Math.sin(tSec * 1.8) * 0.24;
+      const cRings = this.world.animatedProps.cryoRings;
+      for (let i = 0; i < cRings.length; i++) {
+        cRings[i].rotation.y += dt * (i === 0 ? 0.9 : -0.75);
+        cRings[i].rotation.z += dt * (0.35 + i * 0.2);
+      }
+    } else if (stg === 6) {
+      this.world.animatedProps.voidGroup.rotation.y += dt * 1.05;
+      this.world.animatedProps.voidGroup.position.y = 4.5 + Math.sin(tSec * 2.2) * 0.3;
+      const vRings = this.world.animatedProps.voidRings;
+      for (let i = 0; i < vRings.length; i++) {
+        vRings[i].rotation.x += dt * (0.6 + i * 0.28);
+        vRings[i].rotation.y += dt * (0.5 - i * 0.2);
+      }
+    } else if (stg === 7) {
+      const mills = this.world.animatedProps.frontierWindmills;
+      for (let i = 0; i < mills.length; i++) {
+        mills[i].rotation.z -= dt * (0.95 + i * 0.25);
+      }
+    }
     this.world.animatedProps.spores.rotation.y += dt * 0.03;
     this.world.animatedProps.mysteryBeam.rotation.y += dt * 1.2;
 
-    const lqScale = 0.4 + (this.lightQuality / 100) * 0.8;
+    // Dynamic map-themed Day/Night cycle (120s full day + night rotation)
     const pPos = this.playerPivot.position;
-    for (const fl of this.world.flickeringLights) {
-      if (fl.mapStage !== this.mapStage) continue;
+    if (this.dynamicLights && this.screen !== 'paused' && !this.devPanelOpen) {
+      this.dayCyclePhase = (this.dayCyclePhase + dt / 120) % 1;
+    }
+    this.currentNightFactor = this.world.updateDayNight(
+      this.dynamicLights ? this.dayCyclePhase : 0.72,
+      this.screen === 'menu' ? 0 : pPos.x,
+      this.screen === 'menu' ? 0 : pPos.z
+    );
+    if (this.isSoftwareGl) {
+      this.renderer.shadowMap.enabled = false;
+      this.world.dirLight.castShadow = false;
+    }
+
+    // Zero-recompile 4-slot dynamic PointLight pool: select the 4 closest lights on active map!
+    const lampNightScale = 0.42 + this.currentNightFactor * 0.92;
+    const lqScale = (0.4 + (this.lightQuality / 100) * 0.8) * lampNightScale;
+    const stageLights = this.world.stageLights[stg];
+    const pool = this.world.pooledLights;
+    const poolCap = this.lightQuality <= 10 ? 0 : this.lightQuality < 45 ? 2 : pool.length;
+    for (let k = 0; k < 4; k++) {
+      this.poolTopIdx[k] = -1;
+      this.poolTopDist[k] = Infinity;
+      this.poolTopMult[k] = 1;
+    }
+    for (let i = 0; i < stageLights.length; i++) {
+      const fl = stageLights[i];
       let mult = 1.0;
       if (fl.isFire) {
         mult = 0.78 + Math.sin(tSec * 14 + fl.phase) * 0.15 + Math.sin(tSec * 27 + fl.phase * 2) * 0.12;
@@ -6864,20 +8512,40 @@ export class DeadZoneEngine {
         mult = 0.92 + Math.sin(tSec * 2.4 + fl.phase) * 0.08;
       }
       if (fl.halo) fl.halo.material.opacity = Math.min(1, 0.55 * mult + 0.15);
+      if (poolCap === 0) continue;
 
-      if (this.lightQuality <= 10) {
-        fl.light.visible = false;
-        continue;
-      }
-      const cutoff = (fl.light.distance || 24) + 18;
-      const dx = fl.light.position.x - pPos.x;
-      const dz = fl.light.position.z - pPos.z;
+      const cutoff = fl.distance + 14;
+      const dx = fl.x - pPos.x;
+      const dz = fl.z - pPos.z;
       const dSq = dx * dx + dz * dz;
-      if (dSq > cutoff * cutoff) {
-        fl.light.visible = false;
+      if (dSq > cutoff * cutoff) continue;
+
+      // Insert into top-K closest slots (K <= 4) with zero allocations
+      if (dSq < this.poolTopDist[poolCap - 1]) {
+        let pos = poolCap - 1;
+        while (pos > 0 && dSq < this.poolTopDist[pos - 1]) {
+          this.poolTopDist[pos] = this.poolTopDist[pos - 1];
+          this.poolTopIdx[pos] = this.poolTopIdx[pos - 1];
+          this.poolTopMult[pos] = this.poolTopMult[pos - 1];
+          pos--;
+        }
+        this.poolTopDist[pos] = dSq;
+        this.poolTopIdx[pos] = i;
+        this.poolTopMult[pos] = mult;
+      }
+    }
+    for (let k = 0; k < pool.length; k++) {
+      const pl = pool[k];
+      const idx = k < poolCap ? this.poolTopIdx[k] : -1;
+      if (idx === -1) {
+        pl.intensity = 0;
       } else {
-        fl.light.visible = true;
-        fl.light.intensity = fl.baseIntensity * mult * lqScale;
+        const fl = stageLights[idx];
+        pl.position.set(fl.x, fl.y, fl.z);
+        pl.color.setHex(fl.colorHex);
+        pl.distance = fl.distance;
+        pl.decay = fl.decay;
+        pl.intensity = fl.baseIntensity * this.poolTopMult[k] * lqScale;
       }
     }
 
@@ -6917,8 +8585,30 @@ export class DeadZoneEngine {
     if (simActive) {
       this.pausedNetSyncAccum = 0;
       this.stepPlaying(dt, tSec);
-      this.radarTick = (this.radarTick + 1) % 3;
+      this.radarTick = (this.radarTick + 1) % 4;
       if (this.radarTick === 0 && this.screen === 'playing') this.drawRadar();
+
+      // Auto-adaptive pixel ratio scaling to keep frame rates silky smooth on any GPU
+      if (!this.isSoftwareGl) {
+        this.adaptiveFpsFrames++;
+        this.adaptiveFpsAccum += dt;
+        if (this.adaptiveFpsAccum >= 1.5) {
+          const avgFps = this.adaptiveFpsFrames / this.adaptiveFpsAccum;
+          this.adaptiveFpsFrames = 0;
+          this.adaptiveFpsAccum = 0;
+          const maxDpr = Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.0 : 1.25);
+          let nextDpr = this.adaptivePixelRatio;
+          if (avgFps < 44 && nextDpr > 0.72) {
+            nextDpr = Math.max(0.72, Math.round((nextDpr - 0.1) * 100) / 100);
+          } else if (avgFps >= 57 && nextDpr < maxDpr) {
+            nextDpr = Math.min(maxDpr, Math.round((nextDpr + 0.06) * 100) / 100);
+          }
+          if (Math.abs(nextDpr - this.adaptivePixelRatio) >= 0.04) {
+            this.adaptivePixelRatio = nextDpr;
+            this.renderer.setPixelRatio(this.adaptivePixelRatio);
+          }
+        }
+      }
     } else if (isCoopPaused) {
       this.updateRemotePlayers(dt, tSec);
       this.pausedNetSyncAccum += dt;
@@ -6932,7 +8622,7 @@ export class DeadZoneEngine {
     }
 
     if (this.renderer.shadowMap.enabled && simActive) {
-      this.shadowTick = (this.shadowTick + 1) % 3;
+      this.shadowTick = (this.shadowTick + 1) % 10;
       if (this.shadowTick === 0) this.renderer.shadowMap.needsUpdate = true;
     }
 
@@ -6942,7 +8632,9 @@ export class DeadZoneEngine {
     }
 
     this.hudSyncAccum += dt;
-    if (this.hudDirty || this.hudSyncAccum >= 0.11) {
+    const hudInterval =
+      this.screen === 'playing' || this.screen === 'shop' || this.screen === 'npc' ? 0.09 : 0.45;
+    if (this.hudDirty || this.hudSyncAccum >= hudInterval) {
       this.hudSyncAccum = 0;
       this.hudDirty = false;
       this.emitHud();
@@ -6989,18 +8681,46 @@ export class DeadZoneEngine {
     }
 
     // Timers & regen
+    if (this.reviveGraceTimer > 0) this.reviveGraceTimer = Math.max(0, this.reviveGraceTimer - dt);
+    const awaitingAdminNow = this.isAllDownedAwaitingAdmin() && admin;
+    if (awaitingAdminNow && !this.wasAwaitingAdminLastStand) {
+      this.wasAwaitingAdminLastStand = true;
+      this.mouseDown = false;
+      this.fFireDown = false;
+      this.mobileFireDown = false;
+      this.isAds = false;
+      this.cancelDeployPreview();
+      this.exitPointerLock();
+      this.showBanner('ADMIN LAST STAND', 'All officers down — Revive or End Mission!', 'amber');
+      this.hudDirty = true;
+    } else if (!awaitingAdminNow && this.wasAwaitingAdminLastStand) {
+      this.wasAwaitingAdminLastStand = false;
+    }
     if (this.fireCooldown > 0) this.fireCooldown -= dt;
     if (this.camoFireImpulse > 0) this.camoFireImpulse = Math.max(0, this.camoFireImpulse - dt * 3.2);
     if (this.outOfAmmoToastCd > 0) this.outOfAmmoToastCd = Math.max(0, this.outOfAmmoToastCd - dt);
     if (this.meleeCd > 0) this.meleeCd = Math.max(0, this.meleeCd - dt);
     if (this.abilityActiveTimer > 0) {
       this.abilityActiveTimer = Math.max(0, this.abilityActiveTimer - dt);
-      if (this.abilityActiveTimer === 0) this.abilityActiveId = null;
+      if (this.abilityActiveTimer === 0) {
+        if (this.abilityActiveId === 'flight' && !this.hasPermanentFlight()) {
+          this.mobileFlyDir = 0;
+        }
+        this.abilityActiveId = null;
+      }
     }
     if (this.abilityCooldownTimer > 0) this.abilityCooldownTimer = Math.max(0, this.abilityCooldownTimer - dt);
     if (this.rapidFireTimer > 0) this.rapidFireTimer = Math.max(0, this.rapidFireTimer - dt);
     if (this.instaKillTimer > 0) this.instaKillTimer = Math.max(0, this.instaKillTimer - dt);
     if (this.doubleCreditsTimer > 0) this.doubleCreditsTimer = Math.max(0, this.doubleCreditsTimer - dt);
+    if (this.activeRandomEvent) {
+      this.activeRandomEvent.timer = Math.max(0, this.activeRandomEvent.timer - dt);
+      if (this.activeRandomEvent.timer <= 0) {
+        const endedDef = RANDOM_EVENTS[this.activeRandomEvent.id];
+        this.activeRandomEvent = null;
+        this.showToast(`${endedDef.name} Event Ended`, 2.0);
+      }
+    }
     if (
       !this.isCoopClient() &&
       this.bounty &&
@@ -7072,6 +8792,7 @@ export class DeadZoneEngine {
         const take = Math.min(need, this.weaponReserve[this.currentWeapon]);
         this.weaponAmmo[this.currentWeapon] += take;
         this.weaponReserve[this.currentWeapon] -= take;
+        if (this.isCoopActive()) this.sendLocalNetState(false, true);
       }
     }
 
@@ -7085,7 +8806,9 @@ export class DeadZoneEngine {
       (this.keys.has('KeyW') || this.keys.has('KeyS') || this.keys.has('KeyA') || this.keys.has('KeyD'));
     const moving = keyMoving || stickMag > 0.08;
     const stickSprint = this.mobileMoveY > 0.78 && stickMag > 0.82;
-    const canSprintByStamina = superSpeed || devSpdMult > 1 || zeroCd || (!this.staminaExhausted && this.stamina > 0.5);
+    const overdriveEvent = this.isOverdriveEventActive();
+    const canSprintByStamina =
+      superSpeed || overdriveEvent || devSpdMult > 1 || zeroCd || (!this.staminaExhausted && this.stamina > 0.5);
     const wantsSprint =
       allowLocalControl &&
       !this.localDowned &&
@@ -7094,7 +8817,7 @@ export class DeadZoneEngine {
       !this.isAds &&
       canSprintByStamina;
 
-    if (devSpdMult > 1 || zeroCd) {
+    if (devSpdMult > 1 || zeroCd || overdriveEvent) {
       this.stamina = 100;
       this.staminaExhausted = false;
     } else if (wantsSprint && !superSpeed) {
@@ -7114,7 +8837,12 @@ export class DeadZoneEngine {
 
     const baseSpeed = this.localDowned
       ? 1.15
-      : (wantsSprint ? 10.6 : this.isAds ? 4.4 : 7.0) * armor.speedMult * agilityMult * (superSpeed ? 1.55 : 1) * devSpdMult;
+      : (wantsSprint ? 10.6 : this.isAds ? 4.4 : 7.0) *
+        armor.speedMult *
+        agilityMult *
+        (superSpeed ? 1.55 : 1) *
+        (overdriveEvent ? 1.3 : 1) *
+        devSpdMult;
     const fwdX = -Math.sin(this.yaw);
     const fwdZ = -Math.cos(this.yaw);
     const rightX = Math.cos(this.yaw);
@@ -7144,64 +8872,150 @@ export class DeadZoneEngine {
       }
     }
     const mLen = Math.hypot(mx, mz);
-    if (mLen > 0) {
-      const speedScale = keyMoving ? 1 : Math.min(1, stickMag);
-      this.playerPivot.position.x += (mx / mLen) * baseSpeed * speedScale * dt;
-      this.playerPivot.position.z += (mz / mLen) * baseSpeed * speedScale * dt;
-      if (devNoclip || (devFlight && this.playerPivot.position.y > 4.2)) {
-        this.playerPivot.position.x = THREE.MathUtils.clamp(this.playerPivot.position.x, -120, 120);
-        this.playerPivot.position.z = THREE.MathUtils.clamp(this.playerPivot.position.z, -120, 120);
-      } else {
-        this.resolveCollision(this.playerPivot.position, 0.55);
+    const halfExtent = getMapHalfExtent(this.mapStage);
+    const permFlight = this.hasPermanentFlight();
+    if (this.jumpPadCd > 0) this.jumpPadCd = Math.max(0, this.jumpPadCd - dt);
+    if (this.zipLineCd > 0) this.zipLineCd = Math.max(0, this.zipLineCd - dt);
+
+    if (this.activeZipLine) {
+      const spaceNow = allowLocalControl && this.keys.has('Space');
+      if (this.localDowned || this.activeZipLine.line.mapStage !== this.mapStage) {
+        this.dismountZipLine(false);
+      } else if (spaceNow && !this.zipDismountKeyWasDown) {
+        this.dismountZipLine(true);
       }
-      if (!this.localDowned) {
-        this.stepAccum += dt * (wantsSprint ? 1.5 : 1) * speedScale;
-        if (this.stepAccum >= 0.44 && this.onGround) {
-          this.stepAccum = 0;
-          this.sfx.playFootstep(wantsSprint);
-        }
-      }
+      this.zipDismountKeyWasDown = spaceNow;
     }
 
-    if (devFlight && !this.localDowned) {
-      const flyUp = allowLocalControl && (this.keys.has('Space') || this.mobileFlyDir > 0);
-      const flyDown =
-        allowLocalControl &&
-        (this.keys.has('ControlLeft') ||
-          this.keys.has('ControlRight') ||
-          this.keys.has('KeyQ') ||
-          this.mobileFlyDir < 0);
-      const vSpd = 12 * Math.max(1, devSpdMult * 0.65);
-      if (flyUp && !flyDown) {
-        this.velY = vSpd;
-      } else if (flyDown && !flyUp) {
-        this.velY = -vSpd;
-      } else {
-        this.velY = THREE.MathUtils.damp(this.velY, 0, 14, dt);
+    if (this.activeZipLine) {
+      const az = this.activeZipLine;
+      az.progress += (az.line.speed * dt) / az.totalDist;
+      const t = THREE.MathUtils.clamp(az.progress, 0, 1);
+      const a = az.fromEnd ? az.line.end : az.line.start;
+      const b = az.fromEnd ? az.line.start : az.line.end;
+      const px = THREE.MathUtils.lerp(a.x, b.x, t);
+      const pz = THREE.MathUtils.lerp(a.z, b.z, t);
+      this.playerPivot.position.set(px, az.line.cableY - 1.55, pz);
+      az.line.pulleyMesh.position.set(px, az.line.cableY, pz);
+      az.line.pulleyMesh.rotation.y += dt * 11;
+      this.velY = 0;
+      this.onGround = false;
+      this.wasOnGround = false;
+      if (az.progress >= 1) {
+        this.dismountZipLine(false);
       }
-      this.playerPivot.position.y = THREE.MathUtils.clamp(this.playerPivot.position.y + this.velY * dt, 0, 75);
-      this.onGround = this.playerPivot.position.y <= 0.02;
-      if (this.onGround && this.velY < 0) {
-        this.playerPivot.position.y = 0;
-        this.velY = 0;
-      }
-      this.wasOnGround = this.onGround;
     } else {
-      if (allowLocalControl && !this.localDowned && this.keys.has('Space') && this.onGround) {
-        this.velY = 7.4;
-        this.onGround = false;
-      }
-      this.velY -= 20 * dt;
-      this.playerPivot.position.y += this.velY * dt;
-      if (this.playerPivot.position.y <= 0) {
-        if (!this.wasOnGround && this.velY < -3.5) {
-          this.landingDip = Math.min(0.11, Math.abs(this.velY) * 0.011);
+      if (mLen > 0) {
+        const speedScale = keyMoving ? 1 : Math.min(1, stickMag);
+        this.playerPivot.position.x += (mx / mLen) * baseSpeed * speedScale * dt;
+        this.playerPivot.position.z += (mz / mLen) * baseSpeed * speedScale * dt;
+        if (devNoclip || (permFlight && this.playerPivot.position.y > 4.2)) {
+          const flyClamp = halfExtent + 70;
+          this.playerPivot.position.x = THREE.MathUtils.clamp(this.playerPivot.position.x, -flyClamp, flyClamp);
+          this.playerPivot.position.z = THREE.MathUtils.clamp(this.playerPivot.position.z, -flyClamp, flyClamp);
+        } else if (devFlight && this.playerPivot.position.y > 4.2) {
+          this.playerPivot.position.x = THREE.MathUtils.clamp(this.playerPivot.position.x, -halfExtent, halfExtent);
+          this.playerPivot.position.z = THREE.MathUtils.clamp(this.playerPivot.position.z, -halfExtent, halfExtent);
+        } else {
+          this.resolveCollision(this.playerPivot.position, 0.55);
         }
-        this.playerPivot.position.y = 0;
-        this.velY = 0;
-        this.onGround = true;
+        if (!this.localDowned) {
+          this.stepAccum += dt * (wantsSprint ? 1.5 : 1) * speedScale;
+          if (this.stepAccum >= 0.44 && this.onGround) {
+            this.stepAccum = 0;
+            this.sfx.playFootstep(wantsSprint);
+          }
+        }
       }
-      this.wasOnGround = this.onGround;
+
+      // Smooth horizontal momentum from Jump Pads & Zip-Line dismounts
+      if (Math.abs(this.padVelX) > 0.05 || Math.abs(this.padVelZ) > 0.05) {
+        this.playerPivot.position.x += this.padVelX * dt;
+        this.playerPivot.position.z += this.padVelZ * dt;
+        const drag = Math.exp(-(this.onGround ? 10.5 : 1.05) * dt);
+        this.padVelX *= drag;
+        this.padVelZ *= drag;
+        if (!devNoclip && this.playerPivot.position.y <= 4.2) {
+          this.resolveCollision(this.playerPivot.position, 0.55);
+        } else {
+          this.playerPivot.position.x = THREE.MathUtils.clamp(this.playerPivot.position.x, -halfExtent, halfExtent);
+          this.playerPivot.position.z = THREE.MathUtils.clamp(this.playerPivot.position.z, -halfExtent, halfExtent);
+        }
+      } else {
+        this.padVelX = 0;
+        this.padVelZ = 0;
+      }
+
+      if (devFlight && !this.localDowned) {
+        const flyUp = allowLocalControl && (this.keys.has('Space') || this.mobileFlyDir > 0);
+        const flyDown =
+          allowLocalControl &&
+          (this.keys.has('ControlLeft') ||
+            this.keys.has('ControlRight') ||
+            this.keys.has('KeyQ') ||
+            this.mobileFlyDir < 0);
+        const vSpd = 12 * Math.max(1, devSpdMult * 0.65);
+        if (flyUp && !flyDown) {
+          this.velY = vSpd;
+        } else if (flyDown && !flyUp) {
+          this.velY = -vSpd;
+        } else {
+          this.velY = THREE.MathUtils.damp(this.velY, 0, 14, dt);
+        }
+        this.playerPivot.position.y = THREE.MathUtils.clamp(this.playerPivot.position.y + this.velY * dt, 0, 75);
+        this.onGround = this.playerPivot.position.y <= 0.02;
+        if (this.onGround && this.velY < 0) {
+          this.playerPivot.position.y = 0;
+          this.velY = 0;
+        }
+        if (!devNoclip && this.playerPivot.position.y <= 4.2) {
+          this.resolveCollision(this.playerPivot.position, 0.55);
+        }
+        this.wasOnGround = this.onGround;
+      } else {
+        const lowGrav = this.isLowGravityActive();
+        if (allowLocalControl && !this.localDowned && this.keys.has('Space') && this.onGround) {
+          this.velY = lowGrav ? 9.1 : 7.4;
+          this.onGround = false;
+        }
+        this.velY -= (lowGrav ? 7.6 : 20) * dt;
+        this.playerPivot.position.y += this.velY * dt;
+        if (this.playerPivot.position.y <= 0) {
+          if (!this.wasOnGround && this.velY < -3.5) {
+            this.landingDip = Math.min(0.11, Math.abs(this.velY) * (lowGrav ? 0.006 : 0.011));
+          }
+          this.playerPivot.position.y = 0;
+          this.velY = 0;
+          this.onGround = true;
+        }
+        if (!devNoclip && this.playerPivot.position.y <= 4.2 && (!this.wasOnGround || !this.onGround)) {
+          this.resolveCollision(this.playerPivot.position, 0.55);
+        }
+        this.wasOnGround = this.onGround;
+      }
+
+      // Trigger high-impulse Jump Pads when stepped on
+      if (!this.localDowned && this.jumpPadCd <= 0 && this.playerPivot.position.y < 1.35) {
+        const px = this.playerPivot.position.x;
+        const pz = this.playerPivot.position.z;
+        for (let i = 0; i < this.world.jumpPads.length; i++) {
+          const pad = this.world.jumpPads[i];
+          if (pad.mapStage !== this.mapStage) continue;
+          if (Math.hypot(px - pad.x, pz - pad.z) < 1.85) {
+            this.velY = this.isLowGravityActive() ? pad.boostVy * 0.78 : pad.boostVy;
+            this.padVelX = pad.boostVx;
+            this.padVelZ = pad.boostVz;
+            this.onGround = false;
+            this.wasOnGround = false;
+            this.jumpPadCd = 0.65;
+            this.sfx.playJumpPad();
+            this.addCameraShake(0.14);
+            this.spawnParticles(new THREE.Vector3(pad.x, 0.35, pad.z), 0x38bdf8, 14);
+            this.spawnParticles(new THREE.Vector3(pad.x, 0.35, pad.z), 0x84cc16, 8);
+            break;
+          }
+        }
+      }
     }
 
     // Smooth camera shake decay + landing dip + orientation, 3rd-person SWAT over-shoulder camera, & ADS FOV
@@ -7286,7 +9100,7 @@ export class DeadZoneEngine {
       this.camera.position.set(shakeX, 1.72 - this.landingDip + shakeY, 0);
       this.camera.rotation.set(this.pitch + shakeY * 0.35, 0, shakeRoll);
     }
-    const targetFov = this.isAds ? WEAPONS[this.currentWeapon].adsFov : wantsSprint ? 78 : 72;
+    const targetFov = this.isAds ? WEAPONS[this.currentWeapon].adsFov : this.activeZipLine ? 84 : wantsSprint ? 78 : 72;
     if (Math.abs(this.camera.fov - targetFov) > 0.1) {
       this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 14, dt);
       this.camera.updateProjectionMatrix();
@@ -7491,16 +9305,23 @@ export class DeadZoneEngine {
     // Wave spawning & World Simulation (Host-authoritative in Co-op, Guest interpolates + syncs)
     if (!this.isCoopClient()) {
       if (!timeFrozen) {
-        if (this.spawnQueue.length > 0 && this.zombies.length < 48) {
+        if (this.spawnQueue.length > 0 && this.zombies.length < 56) {
           this.spawnTimer -= dt;
           if (this.spawnTimer <= 0) {
-            this.spawnTimer = Math.max(0.28, 1.35 - this.wave * 0.045);
-            const next = this.spawnQueue.shift();
-            if (next) this.spawnZombie(next);
+            this.spawnTimer = Math.max(0.11, 0.44 - this.wave * 0.02);
+            const batchSize = Math.min(
+              this.spawnQueue.length,
+              56 - this.zombies.length,
+              this.wave <= 2 ? 1 : Math.min(3, 1 + Math.floor((this.wave + 2) / 5))
+            );
+            for (let s = 0; s < batchSize; s++) {
+              const next = this.spawnQueue.shift();
+              if (next) this.spawnZombie(next);
+            }
           }
         } else if (this.spawnQueue.length === 0 && this.zombies.length === 0) {
           this.waveDelayTimer += dt;
-          if (this.waveDelayTimer >= 3.2) {
+          if (this.waveDelayTimer >= 1.4) {
             this.waveDelayTimer = 0;
             this.advanceBounty('blitz_clear');
             this.advanceBounty('untouchable_clear');
@@ -7540,22 +9361,51 @@ export class DeadZoneEngine {
     }
     this.updateDyingZombies(dt);
 
+    // Drive dynamic map-themed GLSL zombie eye emission shaders with live atmospheric tension
+    let hasBoss = false;
+    let hasEnragedBoss = false;
+    let closestSq = 9999;
+    const pX = this.playerPivot.position.x;
+    const pZ = this.playerPivot.position.z;
+    for (let i = 0; i < this.zombies.length; i++) {
+      const z = this.zombies[i];
+      if (z.hp <= 0) continue;
+      if (z.isBoss) {
+        hasBoss = true;
+        if (z.enraged) hasEnragedBoss = true;
+      }
+      const dx = z.rig.group.position.x - pX;
+      const dz = z.rig.group.position.z - pZ;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < closestSq) closestSq = dSq;
+    }
+    const waveTension = Math.min(0.28, Math.max(0, (this.wave - 1) * 0.015));
+    const bossTension = hasBoss ? (hasEnragedBoss ? 0.5 : 0.35) : 0;
+    const proxFactor = closestSq < 484 ? 1 - Math.sqrt(closestSq) / 22 : 0;
+    const crowdFactor = Math.min(1, this.zombies.length / 26);
+    const hordeTension = proxFactor * 0.28 + crowdFactor * 0.14;
+    const lowHpTension = this.hp < this.maxHp * 0.35 ? 0.16 : 0;
+    const nightTension = this.currentNightFactor * 0.14;
+    const eyeTension = Math.min(1, waveTension + bossTension + hordeTension + lowHpTension + nightTension);
+    updateZombieEyeShaders(elapsed, eyeTension);
+
     this.updateRemotePlayers(dt, elapsed);
     this.updateTeammateRevive(dt);
     this.updateProjectiles(dt, timeFrozen);
     this.updatePickups(dt, elapsed);
     this.updateFx(dt);
+    this.updateWorldInteractables(dt, elapsed, timeFrozen);
 
-    // Network State & World Snapshot Broadcasts
+    // Network State & World Snapshot Broadcasts (60 Hz player / ~22 Hz world snapshot)
     if (this.isCoopActive()) {
       this.netStateAccum += dt;
-      if (this.netStateAccum >= 0.065) {
+      if (this.netStateAccum >= 0.016) {
         this.netStateAccum = 0;
         this.sendLocalNetState(mLen > 0);
       }
       if (this.isCoopHost()) {
         this.netSnapshotAccum += dt;
-        if (this.netSnapshotAccum >= 0.10) {
+        if (this.netSnapshotAccum >= 0.045) {
           this.netSnapshotAccum = 0;
           this.sendWorldSnapshot();
         }
@@ -7563,20 +9413,194 @@ export class DeadZoneEngine {
     }
   }
 
+  private updateWorldInteractables(dt: number, elapsed: number, timeFrozen: boolean): void {
+    // 1. Animate Jump Pads (pulsing energy ring & glowing directional chevron)
+    for (let i = 0; i < this.world.jumpPads.length; i++) {
+      const pad = this.world.jumpPads[i];
+      if (pad.mapStage !== this.mapStage) continue;
+      const pulse = (elapsed * 1.45 + i * 0.37) % 1;
+      pad.pulseRing.position.y = 0.14 + pulse * 0.85;
+      const sc = 0.78 + pulse * 0.45;
+      pad.pulseRing.scale.set(sc, sc, 1);
+      const rMat = pad.pulseRing.material as THREE.MeshBasicMaterial;
+      if (rMat) rMat.opacity = (1 - pulse) * 0.78;
+      pad.chevronMesh.position.y = 0.2 + Math.sin(elapsed * 5.2 + i) * 0.04;
+    }
+
+    // 2. Idle Zip-Line trolley rotation
+    for (let i = 0; i < this.world.zipLines.length; i++) {
+      const zl = this.world.zipLines[i];
+      if (zl.mapStage !== this.mapStage) continue;
+      if (!this.activeZipLine || this.activeZipLine.line !== zl) {
+        zl.pulleyMesh.rotation.y += dt * 1.1;
+      }
+    }
+
+    // 3. Explosive Fuel Barrels (staggered chain detonation & timed respawn)
+    for (let i = 0; i < this.world.barrels.length; i++) {
+      const b = this.world.barrels[i];
+      if (b.mapStage !== this.mapStage) continue;
+      if (b.intact) {
+        if (b.chainDelay > 0) {
+          b.chainDelay -= dt;
+          if (b.chainDelay <= 0) {
+            this.detonateBarrel(b);
+          }
+        }
+      } else {
+        b.respawnTimer -= dt;
+        if (b.respawnTimer <= 0) {
+          b.intact = true;
+          b.chainDelay = 0;
+          b.mesh.visible = true;
+          this.spawnParticles(this.tmpV7.set(b.x, 0.8, b.z), 0xfacc15, 6);
+        }
+      }
+    }
+
+    // 4. Interactive Sector Traps (Tesla / Cryo / Flame hazard pylons + 60s per-trap & 12s grid cooldowns)
+    if (this.globalTrapCooldown > 0) {
+      this.globalTrapCooldown = Math.max(0, this.globalTrapCooldown - dt);
+    }
+    const zeroCd = this.hasZeroCooldowns();
+    for (let i = 0; i < this.world.traps.length; i++) {
+      const t = this.world.traps[i];
+      if (t.mapStage !== this.mapStage) continue;
+      const fxColor = t.kind === 'tesla' ? 0x38bdf8 : t.kind === 'cryo' ? 0x67e8f9 : 0xf97316;
+      if (t.activeTimer > 0) {
+        t.activeTimer = Math.max(0, t.activeTimer - dt);
+        t.fxGroup.visible = true;
+        t.fxGroup.rotation.y += dt * (t.kind === 'tesla' ? 4.8 : t.kind === 'cryo' ? 2.4 : 3.6);
+        const s = 0.94 + Math.sin(elapsed * 14 + i) * 0.08;
+        t.ringMesh.scale.set(s, s, 1);
+        t.statusLedMat.color.setHex(fxColor);
+        t.hazardRingMat.color.setHex(fxColor);
+        t.hazardRingMat.opacity = 0.65 + Math.sin(elapsed * 14) * 0.2;
+        t.halo.scale.setScalar(3.4 + Math.sin(elapsed * 16 + i) * 0.65);
+
+        if (!timeFrozen) {
+          t.tickAccum -= dt;
+          if (t.tickAccum <= 0) {
+            t.tickAccum = 0.45;
+            const ang = Math.random() * Math.PI * 2;
+            const rr = Math.random() * t.radius * 0.78;
+            this.spawnParticles(
+              this.tmpV7.set(t.x + Math.cos(ang) * rr, 0.8 + Math.random() * 1.1, t.z + Math.sin(ang) * rr),
+              fxColor,
+              6
+            );
+            const tickDmg = Math.round((78 + this.wave * 11) * this.getActiveDamageMult());
+            const rSq = t.radius * t.radius;
+            if (this.isCoopClient()) {
+              let anyInside = false;
+              for (let zi = 0; zi < this.zombies.length; zi++) {
+                const z = this.zombies[zi];
+                if (z.hp <= 0) continue;
+                const dx = z.rig.group.position.x - t.x;
+                const dz = z.rig.group.position.z - t.z;
+                if (dx * dx + dz * dz <= rSq) {
+                  anyInside = true;
+                  z.hitFlash = Math.max(z.hitFlash, 0.12);
+                }
+              }
+              if (anyInside) {
+                this.net.send({
+                  type: 'combat:explosion_req',
+                  pos: [t.x, 1.0, t.z],
+                  radius: t.radius,
+                  maxDamage: tickDmg,
+                  colorHex: fxColor,
+                });
+              }
+            } else {
+              for (let zi = 0; zi < this.zombies.length; zi++) {
+                const z = this.zombies[zi];
+                if (z.hp <= 0) continue;
+                const zPos = z.rig.group.position;
+                const dx = zPos.x - t.x;
+                const dz = zPos.z - t.z;
+                if (dx * dx + dz * dz > rSq) continue;
+                this.damageZombie(
+                  z,
+                  tickDmg,
+                  false,
+                  true,
+                  this.tmpV6.set(zPos.x, zPos.y + 1.15, zPos.z),
+                  true
+                );
+                if (t.kind === 'tesla') {
+                  z.empStunTimer = Math.max(z.empStunTimer, z.isBoss ? 0.35 : 0.85);
+                } else if (t.kind === 'cryo') {
+                  z.slowTimer = Math.max(z.slowTimer, 2.8);
+                } else {
+                  z.burnTimer = Math.max(z.burnTimer, 3.6);
+                }
+              }
+            }
+          }
+        }
+
+        if (t.activeTimer <= 0) {
+          t.fxGroup.visible = false;
+          t.cooldownTimer = zeroCd ? 0 : this.trapCooldownSec;
+          t.ringMesh.scale.set(1, 1, 1);
+          if (!zeroCd) {
+            this.showToast(`${t.name} recharging (${this.trapCooldownSec}s cooldown)`);
+          }
+          this.emitHud();
+        }
+      } else {
+        t.fxGroup.visible = false;
+        if (t.cooldownTimer > 0) {
+          t.cooldownTimer = Math.max(0, t.cooldownTimer - dt);
+          const readyRatio = 1 - t.cooldownTimer / this.trapCooldownSec;
+          t.statusLedMat.color.setHex(readyRatio < 0.65 ? 0xef4444 : 0xf59e0b);
+          t.hazardRingMat.color.setHex(0xf59e0b);
+          t.hazardRingMat.opacity = 0.08 + readyRatio * 0.2;
+          t.halo.scale.setScalar(1.25 + readyRatio * 0.65);
+          if (t.cooldownTimer <= 0) {
+            this.showToast(`${t.name} READY!`);
+            this.emitHud();
+          }
+        } else if (!zeroCd && this.globalTrapCooldown > 0) {
+          t.statusLedMat.color.setHex(0xf59e0b);
+          t.hazardRingMat.color.setHex(0xf59e0b);
+          t.hazardRingMat.opacity = 0.16;
+          t.halo.scale.setScalar(1.65);
+        } else {
+          t.statusLedMat.color.setHex(0x22c55e);
+          t.hazardRingMat.color.setHex(t.accentHex);
+          t.hazardRingMat.opacity = 0.32;
+          t.halo.scale.setScalar(2.0 + Math.sin(elapsed * 3.5 + i) * 0.3);
+        }
+      }
+    }
+  }
+
   private updateRemotePlayers(dt: number, elapsed: number): void {
     const camPos = this.camera.getWorldPosition(this.tmpV3);
+    const nowMs = performance.now();
+    const posAlpha = 1 - Math.exp(-30 * dt);
+    const yawAlpha = 1 - Math.exp(-28 * dt);
     for (const rp of this.remotePlayers.values()) {
       rp.rig.hpBarBg.lookAt(camPos);
       const prevX = rp.rig.group.position.x;
       const prevZ = rp.rig.group.position.z;
-      rp.rig.group.position.lerp(rp.targetPos, Math.min(1, dt * 15));
+      const leadSec = Math.min(0.075, Math.max(0, (nowMs - rp.lastNetMs) * 0.001));
+      const decay = leadSec > 0.05 ? Math.max(0, 1 - (leadSec - 0.05) * 20) : 1;
+      const goalX = rp.targetPos.x + rp.velX * leadSec * decay;
+      const goalY = rp.targetPos.y + rp.velY * leadSec * decay;
+      const goalZ = rp.targetPos.z + rp.velZ * leadSec * decay;
+      rp.rig.group.position.x += (goalX - rp.rig.group.position.x) * posAlpha;
+      rp.rig.group.position.y += (goalY - rp.rig.group.position.y) * posAlpha;
+      rp.rig.group.position.z += (goalZ - rp.rig.group.position.z) * posAlpha;
       const moveD = Math.hypot(rp.rig.group.position.x - prevX, rp.rig.group.position.z - prevZ);
 
       const targetGroupYaw = rp.targetYaw + Math.PI;
       let diff = targetGroupYaw - rp.rig.group.rotation.y;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      rp.rig.group.rotation.y += diff * Math.min(1, dt * 16);
+      rp.rig.group.rotation.y += diff * yawAlpha;
 
       const downed = rp.state.downed;
       rp.rig.bodyGroup.rotation.x = THREE.MathUtils.damp(rp.rig.bodyGroup.rotation.x, downed ? -Math.PI / 2 : 0, 12, dt);
@@ -7710,6 +9734,8 @@ export class DeadZoneEngine {
   private updateClientZombiesVisuals(dt: number, timeFrozen = false): void {
     const camPos = this.camera.getWorldPosition(this.tmpV3);
     const nowMs = performance.now();
+    const posAlpha = 1 - Math.exp(-18 * dt);
+    const yawAlpha = 1 - Math.exp(-16 * dt);
     for (const z of this.zombies) {
       const zPos = z.rig.group.position;
       z.rig.hpBarBg.lookAt(camPos);
@@ -7734,12 +9760,17 @@ export class DeadZoneEngine {
         }
       }
 
-      // Smoothly interpolate toward lastPos (latest snapshot pos) and knockVel.x (targetYaw)
-      zPos.lerp(z.lastPos, Math.min(1, dt * 14));
+      // Frame-rate independent exponential smoothing + velocity lead toward host snapshot
+      const leadSec = timeFrozen ? 0 : Math.min(0.055, Math.max(0, (nowMs - (z.clientNetMs ?? nowMs)) * 0.001));
+      const goalX = z.lastPos.x + (z.clientVelX ?? 0) * leadSec;
+      const goalZ = z.lastPos.z + (z.clientVelZ ?? 0) * leadSec;
+      zPos.x += (goalX - zPos.x) * posAlpha;
+      zPos.y += (z.lastPos.y - zPos.y) * posAlpha;
+      zPos.z += (goalZ - zPos.z) * posAlpha;
       let diff = z.knockVel.x - z.rig.group.rotation.y;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      z.rig.group.rotation.y += diff * Math.min(1, dt * 12);
+      z.rig.group.rotation.y += diff * yawAlpha;
 
       // Freeze zombie gait/animations completely when Freeze All Zombies or Chrono Freeze is active
       if (timeFrozen) continue;
@@ -7926,7 +9957,7 @@ export class DeadZoneEngine {
       if (z.leapDur > 0) {
         z.leapTime += dt;
         const t = Math.min(1, z.leapTime / z.leapDur);
-        zPos.y = Math.sin(t * Math.PI) * (z.isBoss ? 1.85 : 2.3);
+        zPos.y = Math.sin(t * Math.PI) * (z.isBoss ? 1.85 : 2.3) * (this.isLowGravityActive() ? 1.55 : 1);
         if (t >= 1) {
           zPos.y = 0;
           z.leapDur = 0;
@@ -7969,24 +10000,78 @@ export class DeadZoneEngine {
         }
       }
 
+      let targetingHealingTurret: HealingTurretEntity | null = null;
+      for (let hi = 0; hi < this.healingTurrets.length; hi++) {
+        const ht = this.healingTurrets[hi];
+        if (ht.mapStage !== this.mapStage || ht.hp <= 0 || ht.disabled) continue;
+        const dHt = Math.hypot(ht.pos.x - zPos.x, ht.pos.z - zPos.z);
+        if (dHt < 8.5 || dHt < distPlayer * 0.9) {
+          if (dHt < Math.hypot(targetX - zPos.x, targetZ - zPos.z)) {
+            targetX = ht.pos.x;
+            targetZ = ht.pos.z;
+            targetVec = ht.pos;
+            targetingNpc = false;
+            targetRemoteId = null;
+            targetingHealingTurret = ht;
+          }
+        }
+      }
+
+      // Active World Trap Lure: activated Tesla/Cryo/Flame pylons draw nearby zombies straight into the hazard zone
+      let targetingActiveTrap = false;
+      if (!targetingHealingTurret && distPlayer > 3.5) {
+        const lureRange = z.isBoss ? 12 : this.mapStage === 7 ? 26 : 20;
+        let bestTrapDist = Infinity;
+        for (let ti = 0; ti < this.world.traps.length; ti++) {
+          const wt = this.world.traps[ti];
+          if (wt.mapStage !== this.mapStage || wt.activeTimer <= 0) continue;
+          const dTrap = Math.hypot(wt.x - zPos.x, wt.z - zPos.z);
+          if (dTrap <= lureRange && (dTrap < distPlayer + 6 || dTrap <= wt.radius + 9) && dTrap < bestTrapDist) {
+            bestTrapDist = dTrap;
+            targetX = wt.x;
+            targetZ = wt.z;
+            targetVec = this.tmpV5.set(wt.x, 0, wt.z);
+            targetingNpc = false;
+            targetRemoteId = null;
+            targetingActiveTrap = true;
+          }
+        }
+      }
+
       const dx = targetX - zPos.x;
       const dz = targetZ - zPos.z;
       const dist = Math.hypot(dx, dz) || 0.001;
       const hasLOS = dist < 24 && this.hasLineOfSight(zPos, targetVec);
 
-      // Doorway-aware Flow-Field Pathfinding: ALWAYS follow flow field when walls/houses separate zombie & player!
+      // Doorway-aware Flow-Field & House-Exit Pathfinding:
+      // NEVER let zombies press against house windows or walls when on the opposite side of a house from their target!
+      const zombieHouse = this.getHouseZoneAt(zPos.x, zPos.z);
+      const targetHouse = this.getHouseZoneAt(targetX, targetZ);
+      const differentHouseSide = zombieHouse !== targetHouse;
+
       let moveX = dx / dist;
       let moveZ = dz / dist;
       let usingFlowField = false;
       const targetIsFlowGoal =
         !targetingNpc &&
+        !targetingHealingTurret &&
+        !targetingActiveTrap &&
         (!targetRemoteId ||
           (this.localDowned && Math.hypot(targetX - this.lastFlowX, targetZ - this.lastFlowZ) < 2.2));
-      if (targetIsFlowGoal && (!hasLOS || dist > 2.4)) {
-        if (this.world.flowField.sample(zPos.x, zPos.z, this.flowScratch)) {
+      const mustPathfind = !hasLOS || dist > 2.4 || differentHouseSide;
+      if (mustPathfind) {
+        if (targetIsFlowGoal && this.world.flowField.sample(zPos.x, zPos.z, this.flowScratch)) {
           moveX = this.flowScratch.x;
           moveZ = this.flowScratch.z;
           usingFlowField = true;
+        } else if (differentHouseSide) {
+          // Explicit doorway staging/exit routing when flow field is unavailable or target is NPC/turret/remote player/trap
+          const exitHouse = zombieHouse ?? targetHouse;
+          if (exitHouse && this.computeHouseDoorWayVector(exitHouse, zPos.x, zPos.z, targetX, targetZ, zombieHouse !== null, this.flowScratch)) {
+            moveX = this.flowScratch.x;
+            moveZ = this.flowScratch.z;
+            usingFlowField = true;
+          }
         }
       }
 
@@ -7998,7 +10083,11 @@ export class DeadZoneEngine {
 
       const slowFactor = z.slowTimer > 0 ? (z.isBoss ? 0.75 : 0.55) : 1.0;
       const spd = z.speed * slowFactor;
-      const stopDist = z.typeKey === 'spitter' && hasLOS ? 11.5 : 1.45 * ZOMBIE_TYPES[z.typeKey].scale;
+      const stopDist = targetingActiveTrap
+        ? 2.25
+        : z.typeKey === 'spitter' && hasLOS
+          ? 11.5
+          : 1.45 * ZOMBIE_TYPES[z.typeKey].scale;
       let bashingDoor = false;
 
       if (dist > stopDist || !hasLOS) {
@@ -8041,14 +10130,20 @@ export class DeadZoneEngine {
           }
         }
 
-        // Stuck detection -> short flank around corner (never overrides door bashing)
+        // Stuck detection -> route out house doorway if stuck inside/outside a house, else short corner flank
         if (!bashingDoor) {
           z.stuckTimer += dt;
-          if (z.stuckTimer >= 0.7) {
-            if (zPos.distanceToSquared(z.lastPos) < 0.0484) {
-              const sign = Math.random() < 0.5 ? 1 : -1;
-              z.flankDir.set(-moveZ * sign, moveX * sign);
-              z.flankTimer = 0.55;
+          if (z.stuckTimer >= 0.65) {
+            if (zPos.distanceToSquared(z.lastPos) < 0.055) {
+              const exitHouse = differentHouseSide ? (zombieHouse ?? targetHouse) : null;
+              if (exitHouse && this.computeHouseDoorWayVector(exitHouse, zPos.x, zPos.z, targetX, targetZ, zombieHouse !== null, this.flowScratch)) {
+                z.flankDir.set(this.flowScratch.x, this.flowScratch.z);
+                z.flankTimer = 0.9;
+              } else {
+                const sign = Math.random() < 0.5 ? 1 : -1;
+                z.flankDir.set(-moveZ * sign, moveX * sign);
+                z.flankTimer = 0.55;
+              }
             }
             z.lastPos.copy(zPos);
             z.stuckTimer = 0;
@@ -8103,17 +10198,18 @@ export class DeadZoneEngine {
       // Melee attack (requires line of sight so zombies can't hit through closed doors/walls)
       z.attackCd -= dt;
       const meleeRange = 1.95 * ZOMBIE_TYPES[z.typeKey].scale;
-      if (dist <= meleeRange && hasLOS && z.attackCd <= 0) {
+      if (!targetingActiveTrap && dist <= meleeRange && hasLOS && z.attackCd <= 0) {
         z.attackCd = z.enraged ? 0.75 : 1.05;
         z.attackAnim = 1.0;
-        if (targetingNpc) this.damageNpc(z.damage);
+        if (targetingHealingTurret) this.damageHealingTurret(targetingHealingTurret, z.damage);
+        else if (targetingNpc) this.damageNpc(z.damage);
         else if (targetRemoteId) this.net.send({ type: 'player:damage', targetId: targetRemoteId, dmg: z.damage, sx: zPos.x, sz: zPos.z });
         else this.damagePlayer(z.damage, zPos.x, zPos.z);
       }
 
       // Special zombie & boss abilities
       z.abilityCd -= dt;
-      if (z.abilityCd <= 0) {
+      if (!targetingActiveTrap && z.abilityCd <= 0) {
         if (z.typeKey === 'spitter' && dist < 24 && hasLOS) {
           z.abilityCd = 3.2;
           z.attackAnim = 0.85;
@@ -8203,7 +10299,7 @@ export class DeadZoneEngine {
       const dz = this.dyingZombies[i];
       dz.life -= dt;
       const progress = 1 - Math.max(0, dz.life / dz.maxLife);
-      dz.vel.y -= 17 * dt;
+      dz.vel.y -= (this.isLowGravityActive() ? 6.5 : 17) * dt;
       dz.group.position.addScaledVector(dz.vel, dt);
       if (dz.group.position.y < 0.08) {
         dz.group.position.y = 0.08;
@@ -8385,6 +10481,73 @@ export class DeadZoneEngine {
         }
       }
     }
+
+    // Healing Turrets (3D green healing bubble, rapid health restoration, billboard HP bar)
+    const camPos = this.camera.getWorldPosition(this.tmpV3);
+    const pPos = this.playerPivot.position;
+    for (let hi = 0; hi < this.healingTurrets.length; hi++) {
+      const ht = this.healingTurrets[hi];
+      if (ht.mapStage !== this.mapStage) {
+        ht.rig.group.visible = false;
+        continue;
+      }
+      ht.rig.group.visible = true;
+      ht.rig.hpBarGroup.lookAt(camPos);
+
+      if (ht.hp <= 0 || ht.disabled) {
+        ht.rig.healingBubble.visible = false;
+        ht.rig.bubbleRing.visible = false;
+        if (ht.rig.light) ht.rig.light.visible = false;
+        continue;
+      }
+
+      // Active healing turret: lively pulse on 3D green bubble & rotation
+      ht.animTime = (ht.animTime || 0) + dt;
+      const pulse = 1 + Math.sin(ht.animTime * 3.4) * 0.032;
+      ht.rig.healingBubble.scale.setScalar(pulse);
+      ht.rig.healingBubble.visible = true;
+      ht.rig.bubbleRing.visible = true;
+      ht.rig.bubbleRing.rotation.z += dt * 0.9;
+      if (ht.rig.light) ht.rig.light.visible = true;
+
+      // Rapid healing bubble radius: 5.5 meters
+      const bubbleRadius = 5.5;
+      const distToPlayer = pPos.distanceTo(ht.pos);
+      if (distToPlayer <= bubbleRadius && !this.localDowned) {
+        if (this.hp < this.maxHp) {
+          const healPerSec = Math.max(55, this.maxHp * 0.42);
+          const healAmount = healPerSec * dt;
+          this.hp = Math.min(this.maxHp, this.hp + healAmount);
+          ht.healFxAccum = (ht.healFxAccum || 0) + dt;
+          if (ht.healFxAccum >= 0.16) {
+            ht.healFxAccum = 0;
+            this.spawnParticles(new THREE.Vector3(pPos.x, pPos.y + 0.9, pPos.z), 0x10b981, 3);
+          }
+        }
+      }
+
+      // Heal AI Squad Mate if inside bubble
+      if (this.npc.unlocked && !this.npc.downed && this.npc.hp < this.npc.maxHp) {
+        const distToNpc = this.npcRig.group.position.distanceTo(ht.pos);
+        if (distToNpc <= bubbleRadius) {
+          const npcHealPerSec = Math.max(55, this.npc.maxHp * 0.42);
+          this.npc.hp = Math.min(this.npc.maxHp, this.npc.hp + npcHealPerSec * dt);
+        }
+      }
+
+      // Heal remote teammates if inside bubble (Co-op Host)
+      if (this.isCoopHost()) {
+        for (const rp of this.remotePlayers.values()) {
+          if (!rp.state.downed && rp.state.hp > 0 && rp.state.hp < rp.state.maxHp) {
+            const distToRemote = rp.rig.group.position.distanceTo(ht.pos);
+            if (distToRemote <= bubbleRadius) {
+              const mateHealPerSec = Math.max(55, rp.state.maxHp * 0.42);
+              rp.state.hp = Math.min(rp.state.maxHp, rp.state.hp + mateHealPerSec * dt);
+            }
+          }
+        }
+      }
+    }
   }
 
   private damageNpc(rawDmg: number): void {
@@ -8555,7 +10718,7 @@ export class DeadZoneEngine {
       const p = this.projectiles[i];
       if (timeFrozen && p.kind === 'acid') continue;
       p.life -= dt;
-      if (p.kind === 'grenade') p.vel.y -= 18 * dt;
+      if (p.kind === 'grenade') p.vel.y -= (this.isLowGravityActive() ? 7.2 : 18) * dt;
       p.mesh.position.addScaledVector(p.vel, dt);
 
       const mPos = p.mesh.position;
@@ -8712,7 +10875,7 @@ export class DeadZoneEngine {
         fx.mesh.rotation.z += fx.spinVel.z * dt;
       }
       if (fx.vel) {
-        if (fx.gravity) fx.vel.y -= fx.gravity * dt;
+        if (fx.gravity) fx.vel.y -= fx.gravity * (this.isLowGravityActive() ? 0.42 : 1) * dt;
         fx.mesh.position.addScaledVector(fx.vel, dt);
         if (fx.gravity && fx.mesh.position.y < 0.04) {
           fx.mesh.position.y = 0.04;
@@ -8787,8 +10950,9 @@ export class DeadZoneEngine {
   // COLLISION, RAYCASTING & LINE OF SIGHT
   // =========================================================================
   private resolveCollision(pos: THREE.Vector3, radius: number): InteractiveDoor | null {
-    pos.x = THREE.MathUtils.clamp(pos.x, -52.5, 52.5);
-    pos.z = THREE.MathUtils.clamp(pos.z, -52.5, 52.5);
+    const halfExtent = getMapHalfExtent(this.mapStage);
+    pos.x = THREE.MathUtils.clamp(pos.x, -halfExtent, halfExtent);
+    pos.z = THREE.MathUtils.clamp(pos.z, -halfExtent, halfExtent);
     let touchedDoor: InteractiveDoor | null = null;
     const obsList = this.world.stageObstacles[this.mapStage];
 
@@ -8857,246 +11021,839 @@ export class DeadZoneEngine {
     return tmax >= Math.max(0, tmin) ? tmin : null;
   }
 
+  private getHouseZoneAt(x: number, z: number) {
+    const zones = this.world.houseZones;
+    for (let i = 0; i < zones.length; i++) {
+      const hz = zones[i];
+      if (hz.mapStage !== this.mapStage) continue;
+      if (x >= hz.minX && x <= hz.maxX && z >= hz.minZ && z <= hz.maxZ) return hz;
+    }
+    return null;
+  }
+
+  private computeHouseDoorWayVector(
+    house: { minX: number; maxX: number; minZ: number; maxZ: number; name: string },
+    fromX: number,
+    fromZ: number,
+    goalX: number,
+    goalZ: number,
+    exiting: boolean,
+    out: { x: number; z: number }
+  ): boolean {
+    const doors = this.world.doors;
+    let bestDoor: (typeof doors)[number] | null = null;
+    let bestCost = Infinity;
+    for (let i = 0; i < doors.length; i++) {
+      const d = doors[i];
+      if (d.mapStage !== this.mapStage || d.name !== house.name) continue;
+      const dToDoor = Math.hypot(d.cx - fromX, d.cz - fromZ);
+      const dDoorToGoal = Math.hypot(goalX - d.cx, goalZ - d.cz);
+      const openBonus = d.isOpen || d.isBroken ? -2.5 : 0;
+      const cost = dToDoor + dDoorToGoal + openBonus;
+      if (cost < bestCost) {
+        bestCost = cost;
+        bestDoor = d;
+      }
+    }
+    if (!bestDoor) return false;
+
+    const hcx = (house.minX + house.maxX) * 0.5;
+    const hcz = (house.minZ + house.maxZ) * 0.5;
+    const outX = bestDoor.isNS ? 0 : bestDoor.cx >= hcx ? 1 : -1;
+    const outZ = bestDoor.isNS ? (bestDoor.cz >= hcz ? 1 : -1) : 0;
+
+    // Staging point just inside the door & exit point just outside the door
+    const inX = bestDoor.cx - outX * 1.45;
+    const inZ = bestDoor.cz - outZ * 1.45;
+    const extX = bestDoor.cx + outX * 2.15;
+    const extZ = bestDoor.cz + outZ * 2.15;
+
+    const latOffset = bestDoor.isNS ? Math.abs(fromX - bestDoor.cx) : Math.abs(fromZ - bestDoor.cz);
+    const alongOut = (fromX - bestDoor.cx) * outX + (fromZ - bestDoor.cz) * outZ;
+    let wpX: number;
+    let wpZ: number;
+    if (exiting) {
+      if (latOffset > bestDoor.doorW * 0.34 && alongOut < -0.5) {
+        wpX = inX;
+        wpZ = inZ;
+      } else {
+        wpX = extX;
+        wpZ = extZ;
+      }
+    } else {
+      if (latOffset > bestDoor.doorW * 0.34 && alongOut > 0.5) {
+        wpX = extX;
+        wpZ = extZ;
+      } else {
+        wpX = inX;
+        wpZ = inZ;
+      }
+    }
+
+    const vx = wpX - fromX;
+    const vz = wpZ - fromZ;
+    const len = Math.hypot(vx, vz);
+    if (len < 0.01) return false;
+    out.x = vx / len;
+    out.z = vz / len;
+    return true;
+  }
+
   private hasLineOfSight(a: THREE.Vector3, b: THREE.Vector3): boolean {
-    const origin = this.tmpV1.set(a.x, 1.3, a.z);
-    const dir = this.tmpV2.set(b.x - a.x, 0, b.z - a.z);
-    const dist = dir.length();
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const dist = Math.hypot(dx, dz);
     if (dist < 0.2) return true;
-    dir.divideScalar(dist);
+    const dirX = dx / dist;
+    const dirZ = dz / dist;
+    const invX = dirX !== 0 ? 1 / dirX : 1e9;
+    const invZ = dirZ !== 0 ? 1 / dirZ : 1e9;
     const obsList = this.world.stageObstacles[this.mapStage];
     for (let i = 0; i < obsList.length; i++) {
       const ob = obsList[i];
       if (ob.isDoor && ob.doorRef && (ob.doorRef.isOpen || ob.doorRef.isBroken)) continue;
-      if (this.rayIntersectsBox(origin, dir, ob, dist) !== null) return false;
+      // Block walkable/combat LOS if obstacle covers EITHER waist/window-sill height (0.65m) OR chest height (1.55m)
+      const hitsLow = ob.minY <= 0.65 && ob.maxY >= 0.65;
+      const hitsHigh = ob.minY <= 1.55 && ob.maxY >= 1.55;
+      if (!hitsLow && !hitsHigh) continue;
+
+      let t1 = (ob.minX - a.x) * invX;
+      let t2 = (ob.maxX - a.x) * invX;
+      let tmin = Math.min(t1, t2);
+      let tmax = Math.max(t1, t2);
+
+      t1 = (ob.minZ - a.z) * invZ;
+      t2 = (ob.maxZ - a.z) * invZ;
+      tmin = Math.max(tmin, Math.min(t1, t2));
+      tmax = Math.min(tmax, Math.max(t1, t2));
+
+      if (tmax >= Math.max(0, tmin) && tmin <= dist) return false;
     }
     return true;
   }
 
   // =========================================================================
-  // BIO-RADAR MINIMAP & HUD SNAPSHOT
+  // REAL-TIME TACTICAL MINIMAP, ZOMBIE CLUSTERS & FULL-MAP OVERLAY
   // =========================================================================
+  private getHeadingLabel(): string {
+    // Forward direction is (-sin(yaw), -cos(yaw)); north is -Z (yaw = 0)
+    const deg = (((-this.yaw * 180) / Math.PI) % 360 + 360) % 360;
+    const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+    return dirs[Math.round(deg / 45) % 8];
+  }
+
+  private computeZombieClusters(): void {
+    const zList = this.zombies;
+    const n = zList.length;
+    if (this.clusterUsed.length < n) {
+      this.clusterUsed = new Uint8Array(Math.max(512, n * 2));
+    }
+    this.clusterUsed.fill(0, 0, n);
+    this.zombieClusters.length = 0;
+
+    const clusterRadius = this.mapStage === 7 ? 16 : 11;
+    const rSq = clusterRadius * clusterRadius;
+    let bossCount = 0;
+    let clusterCount = 0;
+    let largestCluster = 0;
+
+    for (let i = 0; i < n; i++) {
+      if (zList[i].isBoss) bossCount += 1;
+    }
+
+    for (let i = 0; i < n; i++) {
+      if (this.clusterUsed[i]) continue;
+      this.clusterUsed[i] = 1;
+      const seedPos = zList[i].rig.group.position;
+      let sumX = seedPos.x;
+      let sumZ = seedPos.z;
+      let count = 1;
+      let hasBoss = zList[i].isBoss;
+      let maxDistSq = 0;
+
+      for (let j = i + 1; j < n; j++) {
+        if (this.clusterUsed[j]) continue;
+        const pj = zList[j].rig.group.position;
+        const dx = pj.x - seedPos.x;
+        const dz = pj.z - seedPos.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq <= rSq) {
+          this.clusterUsed[j] = 1;
+          sumX += pj.x;
+          sumZ += pj.z;
+          count += 1;
+          if (zList[j].isBoss) hasBoss = true;
+          if (dSq > maxDistSq) maxDistSq = dSq;
+        }
+      }
+
+      if (count >= 3) {
+        clusterCount += 1;
+        if (count > largestCluster) largestCluster = count;
+        this.zombieClusters.push({
+          x: sumX / count,
+          z: sumZ / count,
+          count,
+          radius: Math.max(4.5, Math.sqrt(maxDistSq) + 2.5),
+          hasBoss,
+        });
+      }
+    }
+
+    this.zombieClusterStats.clusterCount = clusterCount;
+    this.zombieClusterStats.largestCluster = largestCluster;
+    this.zombieClusterStats.bossCount = bossCount;
+  }
+
   private drawRadar(): void {
-    const c = this.radarCanvas;
-    if (!c) return;
+    this.computeZombieClusters();
+    if (this.radarCanvas) {
+      this.drawTacticalMap(this.radarCanvas, this.minimapMode, false);
+    }
+    if (this.minimapExpanded && this.fullMapCanvas) {
+      this.drawTacticalMap(this.fullMapCanvas, 'full', true);
+    }
+  }
+
+  private drawTacticalMap(c: HTMLCanvasElement, mode: 'follow' | 'full', detailed: boolean): void {
     const ctx = c.getContext('2d');
     if (!ctx) return;
     const w = c.width;
     const h = c.height;
     const cx = w / 2;
     const cy = h / 2;
-    const radius = cx - 2;
-    const scale = 1.65;
-
-    const dimKey = `${w}x${h}`;
-    if (!this.radarBgGrad || !this.radarSweepGrad || this.radarDimKey !== dimKey) {
-      this.radarDimKey = dimKey;
-      const bgGrad = ctx.createRadialGradient(cx, cy, 4, cx, cy, radius);
-      bgGrad.addColorStop(0, 'rgba(6, 30, 24, 0.92)');
-      bgGrad.addColorStop(1, 'rgba(2, 6, 23, 0.96)');
-      this.radarBgGrad = bgGrad;
-
-      const sweepGrad = ctx.createLinearGradient(0, 0, radius, 0);
-      sweepGrad.addColorStop(0, 'rgba(16, 185, 129, 0.28)');
-      sweepGrad.addColorStop(1, 'rgba(16, 185, 129, 0.02)');
-      this.radarSweepGrad = sweepGrad;
-    }
-
-    ctx.clearRect(0, 0, w, h);
-
-    // Clip to circular radar aperture
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-    ctx.clip();
-
-    // Deep radar background
-    ctx.fillStyle = this.radarBgGrad;
-    ctx.fillRect(0, 0, w, h);
-
-    // Rotating tactical sweep cone
-    const sweepAng = (performance.now() * 0.0022) % (Math.PI * 2);
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(sweepAng);
-    ctx.fillStyle = this.radarSweepGrad;
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.arc(0, 0, radius, -0.45, 0);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(52, 211, 153, 0.65)';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(radius, 0);
-    ctx.stroke();
-    ctx.restore();
-
-    // Range rings & crosshairs
-    ctx.strokeStyle = 'rgba(16, 185, 129, 0.22)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius * 0.38, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius * 0.72, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(cx - radius, cy);
-    ctx.lineTo(cx + radius, cy);
-    ctx.moveTo(cx, cy - radius);
-    ctx.lineTo(cx, cy + radius);
-    ctx.stroke();
+    const halfExtent = getMapHalfExtent(this.mapStage);
+    const pad = detailed ? 20 : 8;
+    const scale =
+      mode === 'full'
+        ? (Math.min(w, h) - pad * 2) / (halfExtent * 2)
+        : this.mapStage === 7
+          ? w / 145
+          : w / 76;
 
     const pPos = this.playerPivot.position;
     const cosY = Math.cos(this.yaw);
     const sinY = Math.sin(this.yaw);
+    const nowMs = performance.now();
+    const pulse = 0.5 + 0.5 * Math.sin(nowMs * 0.0065);
 
-    // Map buildings (subtle cyan footprints so player can orient immediately)
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.42)';
-    ctx.fillStyle = 'rgba(14, 116, 144, 0.18)';
-    ctx.lineWidth = 1;
-    const bw = 12 * scale;
-    const bd = 10.5 * scale;
-    for (let i = 0; i < this.world.houseSpots.length; i++) {
-      const hs = this.world.houseSpots[i];
-      if (hs.mapStage !== this.mapStage) continue;
-      const dx = hs.x - pPos.x;
-      const dz = hs.z - pPos.z;
-      const hx = cx + (dx * cosY - dz * sinY) * scale;
-      const hy = cy + (dx * sinY + dz * cosY) * scale;
+    const toScreenX = (wx: number, wz: number): number => {
+      if (mode === 'full') return cx + wx * scale;
+      const dx = wx - pPos.x;
+      const dz = wz - pPos.z;
+      return cx + (dx * cosY - dz * sinY) * scale;
+    };
+    const toScreenY = (wx: number, wz: number): number => {
+      if (mode === 'full') return cy + wz * scale;
+      const dx = wx - pPos.x;
+      const dz = wz - pPos.z;
+      return cy + (dx * sinY + dz * cosY) * scale;
+    };
+
+    ctx.clearRect(0, 0, w, h);
+    ctx.save();
+
+    // Tactical rounded viewport clip
+    const cornerR = detailed ? 12 : 10;
+    ctx.beginPath();
+    ctx.moveTo(cornerR, 0);
+    ctx.lineTo(w - cornerR, 0);
+    ctx.quadraticCurveTo(w, 0, w, cornerR);
+    ctx.lineTo(w, h - cornerR);
+    ctx.quadraticCurveTo(w, h, w - cornerR, h);
+    ctx.lineTo(cornerR, h);
+    ctx.quadraticCurveTo(0, h, 0, h - cornerR);
+    ctx.lineTo(0, cornerR);
+    ctx.quadraticCurveTo(0, 0, cornerR, 0);
+    ctx.closePath();
+    ctx.clip();
+
+    // Deep dark tactical ground fill
+    const dimKey = `${w}x${h}:${detailed ? 1 : 0}`;
+    if (!this.radarBgGrad || !this.radarSweepGrad || this.radarDimKey !== dimKey) {
+      this.radarDimKey = dimKey;
+      const bgGrad = ctx.createRadialGradient(cx, cy, 8, cx, cy, Math.max(w, h) * 0.72);
+      bgGrad.addColorStop(0, 'rgba(6, 26, 26, 0.94)');
+      bgGrad.addColorStop(1, 'rgba(2, 8, 18, 0.97)');
+      this.radarBgGrad = bgGrad;
+
+      const sweepGrad = ctx.createLinearGradient(0, 0, Math.min(w, h) * 0.5, 0);
+      sweepGrad.addColorStop(0, 'rgba(16, 185, 129, 0.2)');
+      sweepGrad.addColorStop(1, 'rgba(16, 185, 129, 0.01)');
+      this.radarSweepGrad = sweepGrad;
+    }
+    ctx.fillStyle = this.radarBgGrad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle rotating radar scan beam on corner follow mode
+    if (!detailed && mode === 'follow') {
+      const sweepAng = (nowMs * 0.0021) % (Math.PI * 2);
       ctx.save();
-      ctx.translate(hx, hy);
-      ctx.rotate(this.yaw);
-      ctx.fillRect(-bw / 2, -bd / 2, bw, bd);
-      ctx.strokeRect(-bw / 2, -bd / 2, bw, bd);
+      ctx.translate(cx, cy);
+      ctx.rotate(sweepAng);
+      ctx.fillStyle = this.radarSweepGrad;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, w * 0.72, -0.4, 0);
+      ctx.closePath();
+      ctx.fill();
       ctx.restore();
+    }
+
+    // World-space tactical layer (grid, roads, perimeter, cover, houses)
+    ctx.save();
+    if (mode === 'full') {
+      ctx.translate(cx, cy);
+    } else {
+      ctx.translate(cx, cy);
+      ctx.rotate(this.yaw);
+      ctx.translate(-pPos.x * scale, -pPos.z * scale);
+    }
+
+    // Playable sector terrain tint
+    const arenaSpan = halfExtent * 2 * scale;
+    ctx.fillStyle =
+      this.mapStage === 7
+        ? 'rgba(22, 46, 28, 0.34)'
+        : this.mapStage === 5
+          ? 'rgba(14, 48, 72, 0.3)'
+          : this.mapStage === 6
+            ? 'rgba(46, 16, 82, 0.28)'
+            : this.mapStage === 4
+              ? 'rgba(56, 18, 28, 0.28)'
+              : 'rgba(15, 36, 40, 0.26)';
+    ctx.fillRect(-halfExtent * scale, -halfExtent * scale, arenaSpan, arenaSpan);
+
+    // Coordinate Grid
+    const gridStep = this.mapStage === 7 ? 25 : 15;
+    ctx.strokeStyle = 'rgba(52, 211, 153, 0.12)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let g = -Math.floor(halfExtent / gridStep) * gridStep; g <= halfExtent; g += gridStep) {
+      const gp = g * scale;
+      ctx.moveTo(gp, -halfExtent * scale);
+      ctx.lineTo(gp, halfExtent * scale);
+      ctx.moveTo(-halfExtent * scale, gp);
+      ctx.lineTo(halfExtent * scale, gp);
+    }
+    ctx.stroke();
+
+    // Roads & Highways
+    if (this.mapStage === 7) {
+      // Main Valley Highways
+      ctx.fillStyle = 'rgba(100, 116, 139, 0.36)';
+      ctx.fillRect((-2 - 4.3) * scale, -112 * scale, 8.6 * scale, 224 * scale);
+      ctx.fillRect(-112 * scale, (2 - 4.1) * scale, 224 * scale, 8.2 * scale);
+
+      // 5 Asymmetric Dirt Connector Spurs
+      const spurs: Array<[number, number, number, number, number]> = [
+        [-48, -50, 6.2, 86, 0.62],
+        [44, -62, 6.0, 92, -0.52],
+        [-62, 46, 5.8, 90, -0.58],
+        [58, 48, 6.2, 92, 0.56],
+        [8, 38, 5.4, 56, 0.12],
+      ];
+      ctx.fillStyle = 'rgba(146, 112, 74, 0.32)';
+      for (let i = 0; i < spurs.length; i++) {
+        const [rx, rz, rw, rl, rot] = spurs[i];
+        ctx.save();
+        ctx.translate(rx * scale, rz * scale);
+        ctx.rotate(-rot);
+        ctx.fillRect((-rw / 2) * scale, (-rl / 2) * scale, rw * scale, rl * scale);
+        ctx.restore();
+      }
+
+      // Sector 7 Landmarks: Ruined Clocktower, Windmills, Water Tower
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.35)';
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.72)';
+      ctx.lineWidth = 1;
+      ctx.fillRect((-2 - 2.6) * scale, (-4 - 2.6) * scale, 5.2 * scale, 5.2 * scale);
+      ctx.strokeRect((-2 - 2.6) * scale, (-4 - 2.6) * scale, 5.2 * scale, 5.2 * scale);
+
+      const landmarks: Array<[number, number]> = [
+        [-42, -78],
+        [62, 16],
+        [46, -42],
+      ];
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.65)';
+      for (let i = 0; i < landmarks.length; i++) {
+        const [lx, lz] = landmarks[i];
+        ctx.beginPath();
+        ctx.arc(lx * scale, lz * scale, Math.max(2.2, 2.2 * scale), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    } else {
+      // Standard Sectors 1-6 crossroads + central landmark ring
+      ctx.fillStyle = 'rgba(100, 116, 139, 0.32)';
+      ctx.fillRect(-4.5 * scale, -halfExtent * scale, 9 * scale, arenaSpan);
+      ctx.fillRect(-halfExtent * scale, -4.5 * scale, arenaSpan, 9 * scale);
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(0, 0, 5.5 * scale, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Perimeter Boundary Frame
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
+    ctx.lineWidth = detailed ? 1.8 : 1.2;
+    ctx.setLineDash([5, 4]);
+    ctx.strokeRect(-halfExtent * scale, -halfExtent * scale, arenaSpan, arenaSpan);
+    ctx.setLineDash([]);
+
+    // Solid cover props / obstacles (subtle structural accents)
+    const obsList = this.world.stageObstacles[this.mapStage];
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.24)';
+    for (let i = 0; i < obsList.length; i++) {
+      const ob = obsList[i];
+      if (ob.isDoor) continue;
+      const ow = ob.maxX - ob.minX;
+      const od = ob.maxZ - ob.minZ;
+      // Skip thin perimeter fence segments & huge outer walls
+      if (ow > 45 || od > 45 || (ow < 0.7 && od < 0.7)) continue;
+      ctx.fillRect(ob.minX * scale, ob.minZ * scale, ow * scale, od * scale);
+    }
+
+    // Enterable Houses / Buildings (exact footprints)
+    ctx.fillStyle = 'rgba(14, 116, 144, 0.34)';
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
+    ctx.lineWidth = detailed ? 1.4 : 1;
+    for (let i = 0; i < this.world.houseZones.length; i++) {
+      const hz = this.world.houseZones[i];
+      if (hz.mapStage !== this.mapStage) continue;
+      const bw = (hz.maxX - hz.minX) * scale;
+      const bd = (hz.maxZ - hz.minZ) * scale;
+      ctx.fillRect(hz.minX * scale, hz.minZ * scale, bw, bd);
+      ctx.strokeRect(hz.minX * scale, hz.minZ * scale, bw, bd);
+    }
+
+    ctx.restore(); // End world-space transform
+
+    // House labels on Expanded Full-Map Overlay
+    if (detailed) {
+      ctx.font = '700 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (let i = 0; i < this.world.houseZones.length; i++) {
+        const hz = this.world.houseZones[i];
+        if (hz.mapStage !== this.mapStage) continue;
+        const lx = toScreenX((hz.minX + hz.maxX) * 0.5, (hz.minZ + hz.maxZ) * 0.5);
+        const ly = toScreenY((hz.minX + hz.maxX) * 0.5, (hz.minZ + hz.maxZ) * 0.5);
+        const shortName = hz.name.replace(/^(Sector \d+ |Old |Hillcrest |Lakeside |Crossroads |Roadside |Watchman |Ranger |Canyon |Rusty |Timber |Botanical |Blacksmith )/i, '').toUpperCase().slice(0, 12);
+        const tw = ctx.measureText(shortName).width;
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.76)';
+        ctx.fillRect(lx - tw / 2 - 3, ly - 5.5, tw + 6, 11);
+        ctx.fillStyle = '#bae6fd';
+        ctx.fillText(shortName, lx, ly + 0.5);
+      }
     }
 
     // Interactive Doors (cyan=closed, emerald=open, red=broken)
     for (let i = 0; i < this.world.doors.length; i++) {
       const d = this.world.doors[i];
       if (d.mapStage !== this.mapStage) continue;
-      const ddx = d.cx - pPos.x;
-      const ddz = d.cz - pPos.z;
-      const dx = cx + (ddx * cosY - ddz * sinY) * scale;
-      const dy = cy + (ddx * sinY + ddz * cosY) * scale;
-      if (Math.hypot(dx - cx, dy - cy) < radius - 2) {
+      const dx = toScreenX(d.cx, d.cz);
+      const dy = toScreenY(d.cx, d.cz);
+      if (dx >= 2 && dx <= w - 2 && dy >= 2 && dy <= h - 2) {
         ctx.fillStyle = d.isBroken ? '#f43f5e' : d.isOpen ? '#34d399' : '#38bdf8';
-        ctx.fillRect(dx - 2, dy - 2, 4, 4);
+        const ds = detailed ? 4 : 3;
+        ctx.fillRect(dx - ds / 2, dy - ds / 2, ds, ds);
       }
     }
 
-    // Pickups & House Ammo Crates (bright gold/emerald diamonds)
+    // Aerial Zip-Lines (dashed gold sky cables + anchor dots)
+    ctx.save();
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.78)';
+    ctx.lineWidth = detailed ? 1.8 : 1.25;
+    ctx.setLineDash([4, 3]);
+    for (let i = 0; i < this.world.zipLines.length; i++) {
+      const zl = this.world.zipLines[i];
+      if (zl.mapStage !== this.mapStage) continue;
+      const ax = toScreenX(zl.start.x, zl.start.z);
+      const ay = toScreenY(zl.start.x, zl.start.z);
+      const bx = toScreenX(zl.end.x, zl.end.z);
+      const by = toScreenY(zl.end.x, zl.end.z);
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#fde047';
+      const ar = detailed ? 3.2 : 2.3;
+      if (ax >= 2 && ax <= w - 2 && ay >= 2 && ay <= h - 2) {
+        ctx.beginPath();
+        ctx.arc(ax, ay, ar, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (bx >= 2 && bx <= w - 2 && by >= 2 && by <= h - 2) {
+        ctx.beginPath();
+        ctx.arc(bx, by, ar, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.setLineDash([4, 3]);
+    }
+    ctx.restore();
+
+    // Jump Pads (bright lime/cyan launch rings)
+    for (let i = 0; i < this.world.jumpPads.length; i++) {
+      const pad = this.world.jumpPads[i];
+      if (pad.mapStage !== this.mapStage) continue;
+      const jx = toScreenX(pad.x, pad.z);
+      const jy = toScreenY(pad.x, pad.z);
+      if (jx >= 3 && jx <= w - 3 && jy >= 3 && jy <= h - 3) {
+        ctx.strokeStyle = '#a3e635';
+        ctx.lineWidth = detailed ? 1.8 : 1.3;
+        ctx.beginPath();
+        ctx.arc(jx, jy, detailed ? 4.2 : 3.0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(jx, jy, detailed ? 1.8 : 1.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Interactive World Traps (colored hazard diamonds)
+    for (let i = 0; i < this.world.traps.length; i++) {
+      const t = this.world.traps[i];
+      if (t.mapStage !== this.mapStage) continue;
+      const tx = toScreenX(t.x, t.z);
+      const ty = toScreenY(t.x, t.z);
+      if (tx >= 4 && tx <= w - 4 && ty >= 4 && ty <= h - 4) {
+        const col = t.kind === 'tesla' ? '#38bdf8' : t.kind === 'cryo' ? '#67e8f9' : '#fb923c';
+        const r = detailed ? 5.2 : 3.8;
+        ctx.fillStyle = t.cooldownTimer > 0 && t.activeTimer <= 0 ? 'rgba(148,163,184,0.65)' : col;
+        ctx.beginPath();
+        ctx.moveTo(tx, ty - r);
+        ctx.lineTo(tx + r, ty);
+        ctx.lineTo(tx, ty + r);
+        ctx.lineTo(tx - r, ty);
+        ctx.closePath();
+        ctx.fill();
+        if (t.activeTimer > 0) {
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(tx, ty, r + 3, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Intact Explosive Fuel Barrels (hazard red dots)
+    for (let i = 0; i < this.world.barrels.length; i++) {
+      const b = this.world.barrels[i];
+      if (!b.intact || b.mapStage !== this.mapStage) continue;
+      const bx = toScreenX(b.x, b.z);
+      const by = toScreenY(b.x, b.z);
+      if (bx >= 2 && bx <= w - 2 && by >= 2 && by <= h - 2) {
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.arc(bx, by, detailed ? 2.8 : 2.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Pickups & House Ammo Crates
     for (let i = 0; i < this.pickups.length; i++) {
       const pk = this.pickups[i];
-      const pdx = pk.mesh.position.x - pPos.x;
-      const pdz = pk.mesh.position.z - pPos.z;
-      const px = cx + (pdx * cosY - pdz * sinY) * scale;
-      const py = cy + (pdx * sinY + pdz * cosY) * scale;
-      if (Math.hypot(px - cx, py - cy) < radius - 3) {
+      const px = toScreenX(pk.mesh.position.x, pk.mesh.position.z);
+      const py = toScreenY(pk.mesh.position.x, pk.mesh.position.z);
+      if (px >= 3 && px <= w - 3 && py >= 3 && py <= h - 3) {
         ctx.fillStyle = pk.type === 'ammo' ? '#f59e0b' : pk.type === 'medkit' ? '#22c55e' : '#38bdf8';
+        const r = detailed ? 3.8 : 2.8;
         ctx.beginPath();
-        ctx.moveTo(px, py - 3.5);
-        ctx.lineTo(px + 3.5, py);
-        ctx.lineTo(px, py + 3.5);
-        ctx.lineTo(px - 3.5, py);
+        ctx.moveTo(px, py - r);
+        ctx.lineTo(px + r, py);
+        ctx.lineTo(px, py + r);
+        ctx.lineTo(px - r, py);
         ctx.closePath();
         ctx.fill();
       }
     }
 
-    // Mystery Box (gold square, rim-clamped if off-range)
+    // Mystery Box (gold square, edge-clamped in follow mode)
     const mb = this.world.animatedProps.mysteryBox.position;
-    const mbdx = mb.x - pPos.x;
-    const mbdz = mb.z - pPos.z;
-    let mx = cx + (mbdx * cosY - mbdz * sinY) * scale;
-    let my = cy + (mbdx * sinY + mbdz * cosY) * scale;
-    const md = Math.hypot(mx - cx, my - cy);
-    if (md > radius - 4) {
-      mx = cx + ((mx - cx) / md) * (radius - 4);
-      my = cy + ((my - cy) / md) * (radius - 4);
+    let mx = toScreenX(mb.x, mb.z);
+    let my = toScreenY(mb.x, mb.z);
+    if (mode === 'follow') {
+      mx = THREE.MathUtils.clamp(mx, 6, w - 6);
+      my = THREE.MathUtils.clamp(my, 6, h - 6);
     }
     ctx.fillStyle = '#facc15';
-    ctx.fillRect(mx - 3, my - 3, 6, 6);
+    const ms = detailed ? 7 : 5.5;
+    ctx.fillRect(mx - ms / 2, my - ms / 2, ms, ms);
+    if (detailed) {
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(mx - ms / 2, my - ms / 2, ms, ms);
+    }
+
+    // C4 Mines (small amber dots)
+    ctx.fillStyle = '#fb923c';
+    for (let i = 0; i < this.mines.length; i++) {
+      const mn = this.mines[i];
+      if (mn.mapStage !== this.mapStage) continue;
+      const mnx = toScreenX(mn.pos.x, mn.pos.z);
+      const mny = toScreenY(mn.pos.x, mn.pos.z);
+      if (mnx >= 2 && mnx <= w - 2 && mny >= 2 && mny <= h - 2) {
+        ctx.beginPath();
+        ctx.arc(mnx, mny, detailed ? 2.6 : 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
 
     // Auto-Turrets (cyan squares)
     ctx.fillStyle = '#22d3ee';
     for (let i = 0; i < this.turrets.length; i++) {
       const t = this.turrets[i];
       if (t.mapStage !== this.mapStage) continue;
-      const tdx = t.pos.x - pPos.x;
-      const tdz = t.pos.z - pPos.z;
-      const tx = cx + (tdx * cosY - tdz * sinY) * scale;
-      const ty = cy + (tdx * sinY + tdz * cosY) * scale;
-      if (Math.hypot(tx - cx, ty - cy) < radius - 3) ctx.fillRect(tx - 2.5, ty - 2.5, 5, 5);
+      const tx = toScreenX(t.pos.x, t.pos.z);
+      const ty = toScreenY(t.pos.x, t.pos.z);
+      if (tx >= 3 && tx <= w - 3 && ty >= 3 && ty <= h - 3) {
+        ctx.fillRect(tx - 2.5, ty - 2.5, 5, 5);
+      }
     }
 
-    // Co-op SWAT Squad Teammates (badge color or pulsing red when downed)
+    // Healing Bots (emerald crosses + healing bubble)
+    for (let i = 0; i < this.healingTurrets.length; i++) {
+      const ht = this.healingTurrets[i];
+      if (ht.mapStage !== this.mapStage) continue;
+      const htx = toScreenX(ht.pos.x, ht.pos.z);
+      const hty = toScreenY(ht.pos.x, ht.pos.z);
+      if (htx >= 3 && htx <= w - 3 && hty >= 3 && hty <= h - 3) {
+        if (ht.hp > 0 && !ht.disabled) {
+          ctx.strokeStyle = 'rgba(16, 185, 129, 0.42)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.arc(htx, hty, Math.max(4.5, 5.5 * scale), 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.fillStyle = ht.hp <= 0 || ht.disabled ? '#f43f5e' : '#10b981';
+        ctx.fillRect(htx - 1.5, hty - 4, 3, 8);
+        ctx.fillRect(htx - 4, hty - 1.5, 8, 3);
+      }
+    }
+
+    // ZOMBIE CLUSTER HEAT ZONES & SWARM INDICATORS (>= 3 zombies grouped)
+    for (let i = 0; i < this.zombieClusters.length; i++) {
+      const cl = this.zombieClusters[i];
+      const clx = toScreenX(cl.x, cl.z);
+      const cly = toScreenY(cl.x, cl.z);
+      const severe = cl.count >= 10 || cl.hasBoss;
+      const medium = cl.count >= 6;
+      const offScreen = clx < 6 || clx > w - 6 || cly < 6 || cly > h - 6;
+
+      if (!offScreen) {
+        const heatR = Math.max(detailed ? 14 : 10, cl.radius * scale * (1 + pulse * 0.08));
+        const grad = ctx.createRadialGradient(clx, cly, 1, clx, cly, heatR);
+        if (severe) {
+          grad.addColorStop(0, `rgba(244, 63, 94, ${(0.48 + pulse * 0.18).toFixed(2)})`);
+          grad.addColorStop(0.65, 'rgba(239, 68, 68, 0.22)');
+          grad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+        } else if (medium) {
+          grad.addColorStop(0, 'rgba(249, 115, 22, 0.44)');
+          grad.addColorStop(0.65, 'rgba(234, 88, 12, 0.18)');
+          grad.addColorStop(1, 'rgba(234, 88, 12, 0)');
+        } else {
+          grad.addColorStop(0, 'rgba(245, 158, 11, 0.36)');
+          grad.addColorStop(0.7, 'rgba(245, 158, 11, 0.14)');
+          grad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+        }
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(clx, cly, heatR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Dashed cluster perimeter ring
+        ctx.strokeStyle = severe
+          ? 'rgba(251, 113, 133, 0.85)'
+          : medium
+            ? 'rgba(251, 146, 60, 0.78)'
+            : 'rgba(251, 191, 36, 0.72)';
+        ctx.lineWidth = detailed ? 1.4 : 1;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.arc(clx, cly, heatR * 0.76, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Cluster size badge (×N)
+        const label = `×${cl.count}`;
+        ctx.font = detailed
+          ? '800 10px ui-monospace, SFMono-Regular, Menlo, monospace'
+          : '800 8px ui-monospace, SFMono-Regular, Menlo, monospace';
+        const tw = ctx.measureText(label).width;
+        const bx = clx;
+        const by = cly - heatR * 0.55 - (detailed ? 5 : 3);
+        ctx.fillStyle = severe ? 'rgba(136, 19, 55, 0.92)' : 'rgba(15, 23, 42, 0.88)';
+        ctx.fillRect(bx - tw / 2 - 3, by - (detailed ? 6 : 5), tw + 6, detailed ? 12 : 10);
+        ctx.strokeStyle = severe ? '#fb7185' : medium ? '#fb923c' : '#fbbf24';
+        ctx.lineWidth = 0.8;
+        ctx.strokeRect(bx - tw / 2 - 3, by - (detailed ? 6 : 5), tw + 6, detailed ? 12 : 10);
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, bx, by + 0.5);
+      } else if (mode === 'follow') {
+        // Off-screen horde directional edge beacon in Follow mode!
+        const ex = THREE.MathUtils.clamp(clx, 11, w - 11);
+        const ey = THREE.MathUtils.clamp(cly, 11, h - 11);
+        ctx.fillStyle = severe ? `rgba(244, 63, 94, ${(0.72 + pulse * 0.25).toFixed(2)})` : 'rgba(249, 115, 22, 0.86)';
+        ctx.beginPath();
+        ctx.arc(ex, ey, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '800 7px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`${cl.count}`, ex, ey + 0.5);
+      }
+    }
+
+    // Individual Zombies & Bosses
+    for (let i = 0; i < this.zombies.length; i++) {
+      const z = this.zombies[i];
+      let zx = toScreenX(z.rig.group.position.x, z.rig.group.position.z);
+      let zy = toScreenY(z.rig.group.position.x, z.rig.group.position.z);
+      const offRange = zx < 4 || zx > w - 4 || zy < 4 || zy > h - 4;
+      if (offRange && mode === 'follow') {
+        zx = THREE.MathUtils.clamp(zx, 4, w - 4);
+        zy = THREE.MathUtils.clamp(zy, 4, h - 4);
+      }
+      if (z.isBoss) {
+        const br = detailed ? 6.2 + pulse * 1.4 : 4.6 + pulse * 0.9;
+        ctx.fillStyle = '#e879f9';
+        ctx.beginPath();
+        ctx.moveTo(zx, zy - br);
+        ctx.lineTo(zx + br, zy);
+        ctx.lineTo(zx, zy + br);
+        ctx.lineTo(zx - br, zy);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = offRange ? 'rgba(239, 68, 68, 0.65)' : '#ef4444';
+        ctx.beginPath();
+        ctx.arc(zx, zy, detailed ? 2.9 : offRange ? 1.8 : 2.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Co-op SWAT Squad Teammates
     for (const rp of this.remotePlayers.values()) {
-      const rdx = rp.rig.group.position.x - pPos.x;
-      const rdz = rp.rig.group.position.z - pPos.z;
-      let rx = cx + (rdx * cosY - rdz * sinY) * scale;
-      let ry = cy + (rdx * sinY + rdz * cosY) * scale;
-      const rd = Math.hypot(rx - cx, ry - cy);
-      if (rd > radius - 4) {
-        rx = cx + ((rx - cx) / rd) * (radius - 4);
-        ry = cy + ((ry - cy) / rd) * (radius - 4);
+      let rx = toScreenX(rp.rig.group.position.x, rp.rig.group.position.z);
+      let ry = toScreenY(rp.rig.group.position.x, rp.rig.group.position.z);
+      if (mode === 'follow') {
+        rx = THREE.MathUtils.clamp(rx, 6, w - 6);
+        ry = THREE.MathUtils.clamp(ry, 6, h - 6);
       }
       const hex = `#${rp.badgeColor.toString(16).padStart(6, '0')}`;
       ctx.fillStyle = rp.state.downed ? '#f43f5e' : hex;
       ctx.beginPath();
-      ctx.arc(rx, ry, 4.0, 0, Math.PI * 2);
+      ctx.arc(rx, ry, detailed ? 5.0 : 3.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      if (detailed) {
+        ctx.font = '700 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillStyle = '#f8fafc';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText(rp.name.slice(0, 10), rx, ry - 6);
+      }
+    }
+
+    // AI Squad Mate
+    if (this.npc.unlocked) {
+      let nx = toScreenX(this.npcRig.group.position.x, this.npcRig.group.position.z);
+      let ny = toScreenY(this.npcRig.group.position.x, this.npcRig.group.position.z);
+      if (mode === 'follow') {
+        nx = THREE.MathUtils.clamp(nx, 6, w - 6);
+        ny = THREE.MathUtils.clamp(ny, 6, h - 6);
+      }
+      ctx.fillStyle = this.npc.downed ? '#f43f5e' : '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(nx, ny, detailed ? 4.4 : 3.4, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 1;
       ctx.stroke();
     }
 
-    // Squad Mate (sky blue circle)
-    if (this.npc.unlocked) {
-      const ndx = this.npcRig.group.position.x - pPos.x;
-      const ndz = this.npcRig.group.position.z - pPos.z;
-      let nx = cx + (ndx * cosY - ndz * sinY) * scale;
-      let ny = cy + (ndx * sinY + ndz * cosY) * scale;
-      const nd = Math.hypot(nx - cx, ny - cy);
-      if (nd > radius - 4) {
-        nx = cx + ((nx - cx) / nd) * (radius - 4);
-        ny = cy + ((ny - cy) / nd) * (radius - 4);
-      }
-      ctx.fillStyle = this.npc.downed ? '#f43f5e' : '#38bdf8';
-      ctx.beginPath();
-      ctx.arc(nx, ny, 3.6, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Zombies (red) & Bosses (pulsing magenta), clamped to edge when out of radar range!
-    for (let i = 0; i < this.zombies.length; i++) {
-      const z = this.zombies[i];
-      const zdx = z.rig.group.position.x - pPos.x;
-      const zdz = z.rig.group.position.z - pPos.z;
-      let zx = cx + (zdx * cosY - zdz * sinY) * scale;
-      let zy = cy + (zdx * sinY + zdz * cosY) * scale;
-      const d = Math.hypot(zx - cx, zy - cy);
-      const offRange = d > radius - 3.5;
-      if (offRange) {
-        zx = cx + ((zx - cx) / d) * (radius - 3.5);
-        zy = cy + ((zy - cy) / d) * (radius - 3.5);
-      }
-      ctx.fillStyle = z.isBoss ? '#e879f9' : offRange ? 'rgba(239, 68, 68, 0.72)' : '#ef4444';
-      ctx.beginPath();
-      ctx.arc(zx, zy, z.isBoss ? 4.4 : offRange ? 2.1 : 2.7, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Player directional triangle (center facing up)
-    ctx.fillStyle = '#34d399';
+    // Local Player Position + Vision Cone + Directional Arrow
+    const px = toScreenX(pPos.x, pPos.z);
+    const py = toScreenY(pPos.x, pPos.z);
+    // In 'follow' mode player always faces UP (-PI/2); in 'full' north-up mode forward is (-sin(yaw), -cos(yaw)) => angle -PI/2 - yaw
+    const facingAngle = mode === 'follow' ? -Math.PI / 2 : -Math.PI / 2 - this.yaw;
+    const coneLen = detailed ? 32 : 22;
+    const coneHalf = 0.56;
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(facingAngle);
+    const coneGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, coneLen);
+    coneGrad.addColorStop(0, 'rgba(52, 211, 153, 0.36)');
+    coneGrad.addColorStop(1, 'rgba(52, 211, 153, 0)');
+    ctx.fillStyle = coneGrad;
     ctx.beginPath();
-    ctx.moveTo(cx, cy - 5.5);
-    ctx.lineTo(cx - 4, cy + 4);
-    ctx.lineTo(cx + 4, cy + 4);
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, coneLen, -coneHalf, coneHalf);
     ctx.closePath();
     ctx.fill();
+
+    // Crisp player directional chevron
+    const ps = detailed ? 6.5 : 5.2;
+    ctx.fillStyle = '#34d399';
+    ctx.beginPath();
+    ctx.moveTo(ps, 0);
+    ctx.lineTo(-ps * 0.72, -ps * 0.68);
+    ctx.lineTo(-ps * 0.35, 0);
+    ctx.lineTo(-ps * 0.72, ps * 0.68);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+    ctx.restore();
+
+    // Compass North Indicator
+    const northAngle = mode === 'follow' ? -Math.PI / 2 + this.yaw : -Math.PI / 2;
+    const nr = Math.min(w, h) * 0.5 - (detailed ? 11 : 8);
+    const ncx = mode === 'full' ? cx : THREE.MathUtils.clamp(cx + Math.cos(northAngle) * nr, 11, w - 11);
+    const ncy = mode === 'full' ? (detailed ? 11 : 9) : THREE.MathUtils.clamp(cy + Math.sin(northAngle) * nr, 10, h - 10);
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.85)';
+    ctx.beginPath();
+    ctx.arc(ncx, ncy, detailed ? 8.5 : 6.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fbbf24';
+    ctx.font = detailed ? '900 10px ui-monospace, monospace' : '900 8px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('N', ncx, ncy + 0.5);
+
+    // Distance Scale Bar (on Expanded Full-Map Overlay)
+    if (detailed) {
+      const meters = this.mapStage === 7 ? 50 : 25;
+      const barPx = meters * scale;
+      const sx0 = 14;
+      const sy0 = h - 14;
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(sx0, sy0 - 4);
+      ctx.lineTo(sx0, sy0);
+      ctx.lineTo(sx0 + barPx, sy0);
+      ctx.lineTo(sx0 + barPx, sy0 - 4);
+      ctx.stroke();
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = '700 10px ui-monospace, monospace';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(`${meters}m`, sx0 + 2, sy0 - 5);
+    }
 
     ctx.restore();
   }
@@ -9124,8 +11881,19 @@ export class DeadZoneEngine {
   }
 
   private emitHud(): void {
-    const bossEntity = this.zombies.find((z) => z.isBoss && z.hp > 0);
-    const door = this.screen === 'playing' ? this.getNearestDoor() : null;
+    const activeBosses = this.zombies
+      .filter((z) => z.isBoss && z.hp > 0)
+      .map((b) => ({
+        id: b.id,
+        name: ZOMBIE_TYPES[b.typeKey].name,
+        hp: Math.max(0, Math.ceil(b.hp)),
+        maxHp: b.maxHp,
+        enraged: b.enraged,
+      }));
+    const bossEntity = activeBosses[0] ?? null;
+    const door = this.screen === 'playing' && !this.activeZipLine ? this.getNearestDoor() : null;
+    const nearTrap = this.screen === 'playing' && !this.activeZipLine ? this.getNearestWorldTrap() : null;
+    const nearZip = this.screen === 'playing' ? this.getNearestZipLine() : null;
     const mbDist = this.playerPivot.position.distanceTo(this.world.animatedProps.mysteryBox.position);
     const activeTurret =
       this.turrets.find((t) => t.mapStage === this.mapStage && this.isLocallyOwnedDeployable(t.ownerId)) ??
@@ -9140,6 +11908,24 @@ export class DeadZoneEngine {
     for (const key of Object.keys(this.npc.upgrades)) {
       npcUpgradesClone[key] = { ...this.npc.upgrades[key] };
     }
+
+    const damagedHealingTurret =
+      this.screen === 'playing'
+        ? this.healingTurrets.find(
+            (h) => h.mapStage === this.mapStage && h.pos.distanceTo(this.playerPivot.position) < 3.8
+          )
+        : null;
+    const healingTurretPrompt = damagedHealingTurret
+      ? {
+          id: damagedHealingTurret.id,
+          hp: Math.max(0, Math.ceil(damagedHealingTurret.hp)),
+          maxHp: damagedHealingTurret.maxHp,
+          repairCost:
+            damagedHealingTurret.hp < damagedHealingTurret.maxHp
+              ? Math.max(50, Math.ceil((damagedHealingTurret.maxHp - damagedHealingTurret.hp) * 0.5))
+              : 0,
+        }
+      : null;
 
     this.onHudUpdate({
       screen: this.screen,
@@ -9181,6 +11967,8 @@ export class DeadZoneEngine {
       minesPlaced: this.countOwnedMines(),
       turretsOwned: this.turretsOwned,
       turretsPlaced: this.countOwnedTurrets(),
+      healingTurretsOwned: this.healingTurretsOwned,
+      healingTurretsPlaced: this.countOwnedHealingTurrets(),
       deployPreview: this.deployPreview,
       turretOverheat: activeTurret ? Math.round(activeTurret.heat) : 0,
       turretCooling: activeTurret ? activeTurret.overheated : false,
@@ -9193,19 +11981,23 @@ export class DeadZoneEngine {
       rapidFireTimer: this.rapidFireTimer,
       instaKillTimer: this.instaKillTimer,
       doubleCreditsTimer: this.doubleCreditsTimer,
+      randomEvent: this.activeRandomEvent ? { ...this.activeRandomEvent } : null,
       flashlightOn: this.flashlightOn,
       musicEnabled: this.sfx.musicEnabled,
       sfxEnabled: this.sfx.sfxEnabled,
       lightQuality: this.lightQuality,
+      dynamicLights: this.dynamicLights,
+      dayCyclePhase: this.dayCyclePhase,
       fps: this.fps,
       boss: bossEntity
         ? {
-            name: ZOMBIE_TYPES[bossEntity.typeKey].name,
-            hp: Math.max(0, Math.ceil(bossEntity.hp)),
+            name: bossEntity.name,
+            hp: bossEntity.hp,
             maxHp: bossEntity.maxHp,
             enraged: bossEntity.enraged,
           }
         : null,
+      bosses: activeBosses,
       doorPrompt: door
         ? {
             name: door.name,
@@ -9218,6 +12010,7 @@ export class DeadZoneEngine {
             upgradeCost: 350 * door.level,
           }
         : null,
+      healingTurretPrompt,
       mysteryPrompt:
         mbDist < 4.2
           ? {
@@ -9225,6 +12018,46 @@ export class DeadZoneEngine {
               cost: 1500,
               cooldownWaves: Math.max(0, this.mysteryCooldownWave - this.wave),
               rolling: this.mysteryRolling,
+            }
+          : null,
+      trapPrompt: nearTrap
+        ? {
+            id: nearTrap.id,
+            name: nearTrap.name,
+            kind: nearTrap.kind,
+            cost: nearTrap.cost,
+            activeTimer: nearTrap.activeTimer,
+            activeMax: this.trapActiveSec,
+            cooldownTimer: nearTrap.cooldownTimer,
+            cooldownMax: this.trapCooldownSec,
+            globalCooldown: this.hasZeroCooldowns() ? 0 : this.globalTrapCooldown,
+          }
+        : null,
+      trapStatuses:
+        this.screen === 'playing'
+          ? this.world.traps
+              .filter((t) => t.mapStage === this.mapStage && (t.activeTimer > 0 || t.cooldownTimer > 0))
+              .map((t) => ({
+                id: t.id,
+                name: t.name,
+                kind: t.kind,
+                activeTimer: t.activeTimer,
+                activeMax: this.trapActiveSec,
+                cooldownTimer: t.cooldownTimer,
+                cooldownMax: this.trapCooldownSec,
+              }))
+          : [],
+      zipLinePrompt: this.activeZipLine
+        ? {
+            id: this.activeZipLine.line.id,
+            label: this.activeZipLine.line.label,
+            riding: true,
+          }
+        : nearZip
+          ? {
+              id: nearZip.line.id,
+              label: nearZip.line.label,
+              riding: false,
             }
           : null,
       bounty: this.bounty
@@ -9293,7 +12126,8 @@ export class DeadZoneEngine {
       isAdminDev: this.canUseDevTools(),
       devPanelOpen: this.canUseDevTools() && this.devPanelOpen,
       godMode: this.hasGodMode(),
-      devFlight: this.hasFlight(),
+      devFlight: this.hasPermanentFlight(),
+      abilityFlightActive: this.hasAbilityFlight(),
       devNoclip: this.canUseDevTools() && this.devNoclip,
       devSpeedMult: this.getEffectiveSpeedMult(),
       devZeroCooldowns: this.hasZeroCooldowns(),
@@ -9309,13 +12143,59 @@ export class DeadZoneEngine {
       unlockedCamos: { ...this.unlockedCamos },
       weaponCamos: { ...this.weaponCamos },
       localDowned: this.localDowned,
+      allDownedAwaitingAdmin: this.isAllDownedAwaitingAdmin(),
       reviveTeammatePrompt: this.reviveTargetName
         ? { name: this.reviveTargetName, progress: this.reviveTargetProgress }
         : null,
       revivedByProgress: this.revivedByProgress
         ? { byName: this.revivedByProgress.byName, progress: this.revivedByProgress.progress }
         : null,
-      coop: { ...this.coopState, players: [...this.coopState.players] },
+      minimapMode: this.minimapMode,
+      minimapExpanded: this.minimapExpanded && this.screen === 'playing',
+      playerCoords: {
+        x: Math.round(this.playerPivot.position.x),
+        z: Math.round(this.playerPivot.position.z),
+        heading: this.getHeadingLabel(),
+      },
+      zombieClusterStats: { ...this.zombieClusterStats },
+      missionFailSaveDeleted: this.missionFailSaveDeleted,
+      runMode: this.activeRunMode,
+      coop: {
+        ...this.coopState,
+        players: this.coopState.players.map((p) => {
+          if (p.id === this.coopState.selfId && this.isCoopActive()) {
+            const localHp = Math.max(0, Math.ceil(this.hp));
+            return {
+              ...p,
+              hp: localHp,
+              maxHp: this.maxHp,
+              downed: this.localDowned,
+              alive: localHp > 0 && !this.localDowned,
+              weapon: this.currentWeapon,
+              kills: this.kills,
+              headshots: Math.max(0, Math.floor(this.headshots)),
+              credits: Math.max(0, Math.floor(this.credits)),
+              score: Math.floor(this.score),
+            };
+          }
+          const rp = this.remotePlayers.get(p.id);
+          if (rp) {
+            return {
+              ...p,
+              hp: rp.state.hp,
+              maxHp: rp.state.maxHp,
+              downed: rp.state.downed,
+              alive: rp.state.hp > 0 && !rp.state.downed,
+              weapon: rp.state.weapon,
+              kills: rp.state.kills,
+              headshots: rp.state.headshots ?? p.headshots,
+              credits: rp.state.credits ?? p.credits,
+              score: rp.state.score,
+            };
+          }
+          return p;
+        }),
+      },
       equippedTitle: this.equippedTitles[0] ?? null,
       equippedTitles: [...this.equippedTitles],
     });
@@ -9365,6 +12245,11 @@ export class DeadZoneEngine {
       disposeObjectSafe(this.turrets[i].rig.group);
     }
     this.turrets = [];
+    for (let i = 0; i < this.healingTurrets.length; i++) {
+      this.scene.remove(this.healingTurrets[i].rig.group);
+      disposeObjectSafe(this.healingTurrets[i].rig.group);
+    }
+    this.healingTurrets = [];
     this.damageNumbers = [];
     this.clearFloatingDamage();
     this.comboCredits = 0;
@@ -9382,7 +12267,12 @@ export class DeadZoneEngine {
       this.controlMode === 'auto' &&
       this.isMobile &&
       !this.mobileCustomizerOpen &&
-      performance.now() - this.lastTouchTime > 600
+      (performance.now() - this.lastTouchTime > 250 ||
+        e.code.startsWith('Key') ||
+        e.code.startsWith('Digit') ||
+        e.code === 'Space' ||
+        e.code === 'ShiftLeft' ||
+        e.code === 'ControlLeft')
     ) {
       this.switchAutoToPc();
     }
@@ -9451,8 +12341,23 @@ export class DeadZoneEngine {
       Minus: 'railgun',
     };
     if (wepByKey[e.code]) this.equipWeapon(wepByKey[e.code]);
-    else if (e.code === 'KeyR') this.startReload();
-    else if (e.code === 'KeyC') this.isAds = !this.isAds;
+    else if (e.code === 'Tab') {
+      e.preventDefault();
+      if (!e.repeat) this.toggleMinimapExpanded();
+    } else if (e.code === 'KeyR') this.startReload();
+    else if (e.code === 'KeyC') {
+      if (!e.repeat) {
+        if (this.deployPreview) {
+          this.cancelDeployPreview();
+          this.emitHud();
+        } else {
+          this.cAdsDownAt = performance.now();
+          this.cAdsWasActive = this.isAds;
+          this.isAds = !this.isAds;
+          this.emitHud();
+        }
+      }
+    } else if (e.code === 'KeyM') this.toggleDeployPreview('healingTurret');
     else if (e.code === 'KeyG') this.throwGrenade();
     else if (e.code === 'KeyE') this.interactNearestDoor();
     else if (e.code === 'KeyU') this.upgradeNearestDoor();
@@ -9483,6 +12388,12 @@ export class DeadZoneEngine {
   private onKeyUp = (e: KeyboardEvent): void => {
     this.keys.delete(e.code);
     if (e.code === 'KeyF') this.fFireDown = false;
+    if (e.code === 'KeyC') {
+      if (!this.cAdsWasActive && this.isAds && performance.now() - this.cAdsDownAt >= 280) {
+        this.isAds = false;
+        this.emitHud();
+      }
+    }
   };
 
   private onWindowBlur = (): void => {
@@ -9511,7 +12422,12 @@ export class DeadZoneEngine {
 
   private onTouchDetect = (): void => {
     this.lastTouchTime = performance.now();
-    if (this.controlMode === 'auto' && !this.isMobile && !this.mobileCustomizerOpen) {
+    if (
+      this.controlMode === 'auto' &&
+      !this.isMobile &&
+      !this.mobileCustomizerOpen &&
+      detectIsMobileDevice()
+    ) {
       this.isMobile = true;
       this.mouseDown = false;
       this.fFireDown = false;
@@ -9555,6 +12471,7 @@ export class DeadZoneEngine {
     }
     if (this.isMobile) return;
     if (this.screen !== 'playing' || this.devPanelOpen) return;
+    if (this.isAllDownedAwaitingAdmin() && this.canUseDevTools()) return;
     if (e.target !== this.renderer.domElement) return;
     this.sfx.init();
     if (!this.pointerLocked) this.requestPointerLock();
@@ -9630,6 +12547,7 @@ export class DeadZoneEngine {
       !this.isMobile &&
       !this.docsCoverActive &&
       !this.devPanelOpen &&
+      !(this.isAllDownedAwaitingAdmin() && this.canUseDevTools()) &&
       !(this.isCoopActive() && this.coopState.pausedBy)
     ) {
       this.togglePause();

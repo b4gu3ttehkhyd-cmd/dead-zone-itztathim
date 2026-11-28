@@ -188,7 +188,7 @@
         },
         "mapStage": {
           "type": "number",
-          "description": "Arena stage (1, 2, or 3)."
+          "description": "Arena stage (1 to 7)."
         },
         "mode": {
           "type": "string",
@@ -297,7 +297,7 @@
         },
         "mapStage": {
           "type": "number",
-          "description": "Current arena sector (1, 2, or 3)."
+          "description": "Current arena sector (1 to 7)."
         },
         "coopRoomCode": {
           "type": ["string", "null"],
@@ -361,7 +361,7 @@
         },
         "mapStage": {
           "type": "number",
-          "description": "Arena sector reached (1, 2, or 3)."
+          "description": "Arena sector reached (1 to 7)."
         },
         "combinedScore": {
           "type": "number",

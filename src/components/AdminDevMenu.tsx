@@ -34,6 +34,8 @@ import {
   HudSnapshot,
   isAdminDeveloper,
   LeaderboardEntry,
+  RANDOM_EVENT_ORDER,
+  RANDOM_EVENTS,
   ZOMBIE_TYPES,
   ZombieTypeKey,
 } from '../game/config';
@@ -70,6 +72,51 @@ function badgeCssHex(colorNum: number): string {
   return `#${colorNum.toString(16).padStart(6, '0')}`;
 }
 
+interface ToggleCardProps {
+  active: boolean;
+  label: string;
+  hint: string;
+  icon: React.ReactNode;
+  onClick: () => void;
+}
+
+const ToggleCard: React.FC<ToggleCardProps> = React.memo(({ active, label, hint, icon, onClick }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    className={`flex cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-colors duration-150 ${
+      active
+        ? 'border-amber-400/90 bg-gradient-to-r from-amber-500/20 via-emerald-500/15 to-cyan-500/20 shadow-[0_0_16px_rgba(251,191,36,0.2)]'
+        : 'border-slate-700/80 bg-slate-900/90 hover:border-slate-500 hover:bg-slate-800/80'
+    }`}
+  >
+    <div className="flex min-w-0 items-center gap-2.5">
+      <div
+        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
+          active
+            ? 'border-amber-300/80 bg-amber-400/20 text-amber-200'
+            : 'border-slate-700 bg-slate-800 text-slate-400'
+        }`}
+      >
+        {icon}
+      </div>
+      <div className="min-w-0">
+        <div className={`truncate font-display text-xs font-black ${active ? 'text-white' : 'text-slate-200'}`}>
+          {label}
+        </div>
+        <div className="truncate text-[10px] text-slate-400">{hint}</div>
+      </div>
+    </div>
+    <span
+      className={`shrink-0 rounded-md px-2 py-0.5 font-display text-[10px] font-black ${
+        active ? 'bg-emerald-400 text-slate-950' : 'bg-slate-800 text-slate-400'
+      }`}
+    >
+      {active ? 'ON' : 'OFF'}
+    </span>
+  </button>
+));
+
 export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
   hud,
   engine,
@@ -103,9 +150,13 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
       return;
     }
     if (selectedTargetId === 'all' || selectedTargetId === 'teammates') return;
+    if (selectedTargetId === 'self') {
+      setSelectedTargetId(teammates.length > 0 ? 'teammates' : hud.coop.selfId ?? 'all');
+      return;
+    }
     const stillExists = players.some((p) => p.id === selectedTargetId);
     if (!stillExists) {
-      setSelectedTargetId(teammates[0]?.id ?? hud.coop.selfId ?? 'all');
+      setSelectedTargetId(teammates.length > 0 ? teammates[0].id : hud.coop.selfId ?? 'all');
     }
   }, [isCoop, players, teammates, selectedTargetId, hud.coop.selfId]);
 
@@ -113,25 +164,32 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
     return null;
   }
 
-  const resolvedTargetName = (() => {
-    if (!isCoop || selectedTargetId === 'self' || selectedTargetId === hud.coop.selfId) {
+  const resolveTargetNameFor = (targetId: string): string => {
+    if (!isCoop || targetId === 'self' || targetId === hud.coop.selfId) {
       return `${hud.coop.selfName || 'Itztathim'} (You)`;
     }
-    if (selectedTargetId === 'teammates') {
+    if (targetId === 'teammates') {
       return `All Teammates (${teammates.length})`;
     }
-    if (selectedTargetId === 'all') {
+    if (targetId === 'all') {
       return `Everyone (${players.length})`;
     }
-    return players.find((p) => p.id === selectedTargetId)?.name || 'Selected Player';
-  })();
+    return players.find((p) => p.id === targetId)?.name || 'Selected Player';
+  };
+
+  const resolvedTargetName = resolveTargetNameFor(selectedTargetId);
+
+  const sendGiftToTarget = (targetId: string, gift: AdminPlayerGiftPayload, summaryLabel: string) => {
+    engine.devGivePlayerGift(targetId, gift);
+    const msg = `Sent ${summaryLabel} → ${resolveTargetNameFor(targetId)}`;
+    setGiftFeedback(msg);
+    window.setTimeout(() => {
+      setGiftFeedback((prev) => (prev === msg ? null : prev));
+    }, 2600);
+  };
 
   const sendGift = (gift: AdminPlayerGiftPayload, summaryLabel: string) => {
-    engine.devGivePlayerGift(selectedTargetId, gift);
-    setGiftFeedback(`Sent ${summaryLabel} → ${resolvedTargetName}`);
-    window.setTimeout(() => {
-      setGiftFeedback((prev) => (prev === `Sent ${summaryLabel} → ${resolvedTargetName}` ? null : prev));
-    }, 2600);
+    sendGiftToTarget(selectedTargetId, gift, summaryLabel);
   };
 
   const handleLeaderboardClear = async (targetUid: string, targetName: string) => {
@@ -202,58 +260,9 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  const ToggleCard = ({
-    active,
-    label,
-    hint,
-    icon,
-    onClick,
-  }: {
-    active: boolean;
-    label: string;
-    hint: string;
-    icon: React.ReactNode;
-    onClick: () => void;
-  }) => (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`flex cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition ${
-        active
-          ? 'border-amber-400/90 bg-gradient-to-r from-amber-500/20 via-emerald-500/15 to-cyan-500/20 shadow-[0_0_16px_rgba(251,191,36,0.2)]'
-          : 'border-slate-700/80 bg-slate-900/90 hover:border-slate-500 hover:bg-slate-800/80'
-      }`}
-    >
-      <div className="flex min-w-0 items-center gap-2.5">
-        <div
-          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
-            active
-              ? 'border-amber-300/80 bg-amber-400/20 text-amber-200'
-              : 'border-slate-700 bg-slate-800 text-slate-400'
-          }`}
-        >
-          {icon}
-        </div>
-        <div className="min-w-0">
-          <div className={`truncate font-display text-xs font-black ${active ? 'text-white' : 'text-slate-200'}`}>
-            {label}
-          </div>
-          <div className="truncate text-[10px] text-slate-400">{hint}</div>
-        </div>
-      </div>
-      <span
-        className={`shrink-0 rounded-md px-2 py-0.5 font-display text-[10px] font-black ${
-          active ? 'bg-emerald-400 text-slate-950' : 'bg-slate-800 text-slate-400'
-        }`}
-      >
-        {active ? 'ON' : 'OFF'}
-      </span>
-    </button>
-  );
-
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-3 backdrop-blur-sm"
+      className="fixed inset-0 z-[75] flex items-center justify-center bg-slate-950/90 p-3"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) engine.devTogglePanel(false);
       }}
@@ -507,10 +516,17 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                           p.badgeColor ?? SWAT_BADGE_COLORS[p.slotIndex % SWAT_BADGE_COLORS.length]
                         );
                         return (
-                          <button
+                          <div
                             key={p.id}
-                            type="button"
+                            role="button"
+                            tabIndex={0}
                             onClick={() => setSelectedTargetId(p.id)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                setSelectedTargetId(p.id);
+                              }
+                            }}
                             className={`flex cursor-pointer items-center justify-between gap-2 rounded-xl border p-2.5 text-left transition ${
                               selected
                                 ? 'border-emerald-300 bg-emerald-500/20 shadow-[0_0_14px_rgba(52,211,153,0.28)]'
@@ -555,14 +571,28 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                                 </div>
                               </div>
                             </div>
-                            <span
-                              className={`shrink-0 rounded-md px-2 py-0.5 font-display text-[9px] font-black ${
-                                selected ? 'bg-emerald-400 text-slate-950' : 'bg-slate-800 text-slate-400'
-                              }`}
-                            >
-                              {selected ? 'SELECTED' : 'SELECT'}
-                            </span>
-                          </button>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              {p.downed && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    sendGiftToTarget(p.id, { kind: 'heal_revive' }, 'Full Heal & Revive');
+                                  }}
+                                  className="cursor-pointer rounded-md border border-emerald-300 bg-emerald-400 px-2 py-0.5 font-display text-[9px] font-black text-slate-950 hover:bg-emerald-300"
+                                >
+                                  REVIVE
+                                </button>
+                              )}
+                              <span
+                                className={`rounded-md px-2 py-0.5 font-display text-[9px] font-black ${
+                                  selected ? 'bg-emerald-400 text-slate-950' : 'bg-slate-800 text-slate-400'
+                                }`}
+                              >
+                                {selected ? 'SELECTED' : 'SELECT'}
+                              </span>
+                            </div>
+                          </div>
                         );
                       })}
                     </div>
@@ -1142,12 +1172,16 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                   <MapPin className="h-4 w-4 text-amber-300" />
                   <span>SWITCH SECTOR MAP (ACTIVE: SECTOR {hud.mapStage})</span>
                 </div>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                   {(
                     [
                       { s: 1, name: 'SECTOR 1: SUBURBAN' },
                       { s: 2, name: 'SECTOR 2: BIO-LAB' },
                       { s: 3, name: 'SECTOR 3: DARK CORE' },
+                      { s: 4, name: 'SECTOR 4: OBSIDIAN RIFT' },
+                      { s: 5, name: 'SECTOR 5: CRYO SPIRE' },
+                      { s: 6, name: 'SECTOR 6: ASTRAL VOID' },
+                      { s: 7, name: 'SECTOR 7: FRONTIER VALLEY' },
                     ] as const
                   ).map((m) => (
                     <button
@@ -1173,7 +1207,7 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                   <span>JUMP TO ANY WAVE (CURRENT: WAVE {hud.wave})</span>
                 </div>
                 <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-8">
-                  {[1, 5, 10, 11, 20, 21, 50, 100].map((w) => (
+                  {[1, 11, 21, 31, 41, 51, 61, 100].map((w) => (
                     <button
                       key={w}
                       type="button"
@@ -1201,6 +1235,48 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                   >
                     JUMP WAVE
                   </button>
+                </div>
+              </div>
+
+              {/* Random Event Trigger (Wave 5, 10, 15... / Sandbox) */}
+              <div className="rounded-xl border border-cyan-500/40 bg-slate-900/85 p-3">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-display text-xs font-black text-cyan-200">
+                    <Sparkles className="h-4 w-4 text-cyan-300" />
+                    <span>TRIGGER RANDOM EVENT (30s)</span>
+                  </div>
+                  {hud.randomEvent && (
+                    <span className="rounded bg-cyan-500/20 px-2 py-0.5 font-mono text-[10px] font-bold text-cyan-200">
+                      {RANDOM_EVENTS[hud.randomEvent.id].shortName} {hud.randomEvent.timer.toFixed(1)}s
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
+                  <button
+                    type="button"
+                    onClick={() => engine.devTriggerRandomEvent()}
+                    className="cursor-pointer rounded-lg border border-amber-400/70 bg-amber-500/20 px-2 py-2 font-display text-[11px] font-black text-amber-200 transition-colors hover:bg-amber-500/35"
+                  >
+                    RANDOM PICK
+                  </button>
+                  {RANDOM_EVENT_ORDER.map((evtId) => {
+                    const def = RANDOM_EVENTS[evtId];
+                    const active = hud.randomEvent?.id === evtId;
+                    return (
+                      <button
+                        key={evtId}
+                        type="button"
+                        onClick={() => engine.devTriggerRandomEvent(evtId)}
+                        className={`cursor-pointer rounded-lg border px-2 py-2 font-display text-[11px] font-black transition-colors ${
+                          active
+                            ? 'border-cyan-300 bg-cyan-500/30 text-white'
+                            : 'border-slate-700 bg-slate-950 text-slate-200 hover:border-cyan-400/70 hover:text-cyan-200'
+                        }`}
+                      >
+                        {def.shortName}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 

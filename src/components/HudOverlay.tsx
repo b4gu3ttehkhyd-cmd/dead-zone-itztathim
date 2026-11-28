@@ -6,6 +6,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Compass,
   Cpu,
   Crosshair,
   Crown,
@@ -15,6 +16,10 @@ import {
   Flame,
   Flashlight,
   Hand,
+  HeartPulse,
+  Map as MapIcon,
+  Maximize2,
+  Minimize2,
   Move,
   Pause,
   Radio,
@@ -24,7 +29,9 @@ import {
   ShieldAlert,
   ShoppingBag,
   SlidersHorizontal,
+  Sparkles,
   Users,
+  X,
   Zap,
 } from 'lucide-react';
 import {
@@ -44,6 +51,7 @@ import {
   MOBILE_CONTROL_META,
   MobileControlId,
   MobileHudLayout,
+  RANDOM_EVENTS,
   sanitizePlayerTitles,
   UiScaleSettings,
   WEAPON_MASTERY_RANKS,
@@ -80,6 +88,7 @@ const ABILITY_SHORT_LABELS: Record<AbilityId, string> = {
   heal: 'HEAL',
   speed: 'SPEED',
   overdrive: 'OVERDRV',
+  flight: 'FLIGHT',
 };
 
 function describeArc(cx: number, cy: number, r: number, startDeg: number, endDeg: number): string {
@@ -221,13 +230,13 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
   }, [customizing]);
 
   useEffect(() => {
-    if (!hud.devFlight || customizing) {
+    if ((!hud.devFlight && !hud.abilityFlightActive) || customizing) {
       flyTouchIdRef.current = null;
       flyMouseActiveRef.current = false;
       setFlyHeldDir(0);
       engine?.devSetMobileFlyDir(0);
     }
-  }, [hud.devFlight, customizing, engine]);
+  }, [hud.devFlight, hud.abilityFlightActive, customizing, engine]);
 
   useEffect(() => {
     return () => {
@@ -885,10 +894,45 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
             transformOrigin: 'top left',
           }}
         >
-          <div className="relative h-20 w-20 shrink-0 rounded-full border-2 border-emerald-500/55 bg-slate-950/90 p-0.5 shadow-[0_0_16px_rgba(16,185,129,0.22)] sm:h-24 sm:w-24">
-            <canvas ref={onBindRadar} width={120} height={120} className="h-full w-full rounded-full" />
-            <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 rounded border border-emerald-500/40 bg-slate-950 px-1 py-0.2 font-display text-[7px] font-bold tracking-widest text-emerald-300">
-              RADAR
+          <div
+            data-keep-mobile="true"
+            className="pointer-events-auto relative h-24 w-24 shrink-0 overflow-hidden rounded-xl border-2 border-emerald-500/60 bg-slate-950/92 p-0.5 shadow-[0_0_16px_rgba(16,185,129,0.25)] sm:h-28 sm:w-28"
+            onTouchStart={(e) => {
+              e.stopPropagation();
+              handleTouchTap(e, () => engine?.toggleMinimapExpanded());
+            }}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleClickTap(() => engine?.toggleMinimapExpanded());
+            }}
+          >
+            <canvas ref={onBindRadar} width={160} height={160} className="h-full w-full rounded-lg" />
+            <button
+              type="button"
+              data-keep-mobile="true"
+              aria-label="Toggle minimap follow or full view"
+              onTouchStart={(e) => {
+                e.stopPropagation();
+                handleTouchTap(e, () => engine?.toggleMinimapMode());
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleClickTap(() => engine?.toggleMinimapMode());
+              }}
+              className="absolute left-1 top-1 rounded border border-emerald-400/50 bg-slate-950/90 px-1 py-0.5 font-display text-[7px] font-black tracking-wider text-emerald-300"
+            >
+              {hud.minimapMode === 'full' ? 'ALL' : 'LOC'}
+            </button>
+            <span className="pointer-events-none absolute right-1 top-1 rounded bg-slate-950/85 p-0.5 text-emerald-300">
+              <Maximize2 className="h-2.5 w-2.5" />
+            </span>
+            {hud.zombieClusterStats.largestCluster >= 3 && (
+              <span className="pointer-events-none absolute bottom-1 right-1 rounded border border-rose-400/60 bg-rose-950/90 px-1 py-0.2 font-mono text-[7px] font-black text-rose-200">
+                ×{hud.zombieClusterStats.largestCluster}
+              </span>
+            )}
+            <span className="pointer-events-none absolute bottom-1 left-1 rounded bg-slate-950/85 px-1 py-0.2 font-mono text-[7px] font-bold text-slate-300">
+              {hud.playerCoords.heading}
             </span>
           </div>
 
@@ -1175,21 +1219,28 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
             transformOrigin: 'top center',
           }}
         >
-          <div className="flex items-center gap-2.5 rounded-xl border border-slate-700/80 bg-slate-950/88 px-3 py-1 shadow-lg sm:gap-3.5 sm:px-4">
+          <div className="flex items-center gap-2 rounded-xl border border-slate-700/80 bg-slate-950/92 px-2.5 py-1 shadow-lg sm:gap-3.5 sm:px-4">
             <div className="text-center">
-              <div className="text-[8px] font-bold tracking-widest text-slate-400">WAVE</div>
-              <div className="font-display text-sm font-black leading-tight text-emerald-400">{hud.wave}</div>
+              <div className="text-[7px] sm:text-[8px] font-bold tracking-widest text-slate-400">WAVE</div>
+              <div className="font-display text-xs sm:text-sm font-black leading-tight text-emerald-400">{hud.wave}</div>
             </div>
-            <div className="h-5 w-px bg-slate-800" />
+            <div className="h-4 sm:h-5 w-px bg-slate-800" />
             <div className="text-center">
-              <div className="text-[8px] font-bold tracking-widest text-slate-400">LEFT</div>
-              <div className="font-display text-sm font-black leading-tight text-rose-400">{hud.zombiesRemaining}</div>
+              <div className="text-[7px] sm:text-[8px] font-bold tracking-widest text-slate-400">LEFT</div>
+              <div className="font-display text-xs sm:text-sm font-black leading-tight text-rose-400">{hud.zombiesRemaining}</div>
             </div>
-            <div className="h-5 w-px bg-slate-800" />
+            <div className="h-4 sm:h-5 w-px bg-slate-800" />
             <div className="text-center">
-              <div className="text-[8px] font-bold tracking-widest text-slate-400">CREDITS</div>
-              <div className="font-display text-sm font-black leading-tight text-amber-300">
+              <div className="text-[7px] sm:text-[8px] font-bold tracking-widest text-slate-400">CREDITS</div>
+              <div className="font-display text-xs sm:text-sm font-black leading-tight text-amber-300">
                 ${hud.credits.toLocaleString()}
+              </div>
+            </div>
+            <div className="h-4 sm:h-5 w-px bg-slate-800" />
+            <div className="text-center">
+              <div className="text-[7px] sm:text-[8px] font-bold tracking-widest text-slate-400">POINTS</div>
+              <div className="font-display text-xs sm:text-sm font-black leading-tight text-sky-300">
+                {hud.score.toLocaleString()}
               </div>
             </div>
           </div>
@@ -1214,20 +1265,73 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
             </div>
           )}
 
-          {hud.boss && (
-            <div className="w-52 rounded-lg border border-rose-500/75 bg-slate-950/92 px-2.5 py-1 shadow-lg sm:w-64">
-              <div className="flex items-center justify-between font-display text-[9px] font-black text-rose-300">
-                <span className="truncate">{hud.boss.name}</span>
-                <span>{hud.boss.hp.toLocaleString()}</span>
+          {hud.randomEvent && hud.randomEvent.timer > 0 && (() => {
+            const evtDef = RANDOM_EVENTS[hud.randomEvent.id];
+            const pct = Math.max(0, Math.min(100, (hud.randomEvent.timer / Math.max(1, hud.randomEvent.duration)) * 100));
+            const themeClass =
+              evtDef.accentColor === 'cyan'
+                ? 'border-cyan-400/80 bg-cyan-950/90 text-cyan-200'
+                : evtDef.accentColor === 'amber'
+                  ? 'border-amber-400/80 bg-amber-950/90 text-amber-200'
+                  : evtDef.accentColor === 'emerald'
+                    ? 'border-emerald-400/80 bg-emerald-950/90 text-emerald-200'
+                    : 'border-fuchsia-400/80 bg-fuchsia-950/90 text-fuchsia-200';
+            const barClass =
+              evtDef.accentColor === 'cyan'
+                ? 'bg-cyan-400'
+                : evtDef.accentColor === 'amber'
+                  ? 'bg-amber-400'
+                  : evtDef.accentColor === 'emerald'
+                    ? 'bg-emerald-400'
+                    : 'bg-fuchsia-400';
+            return (
+              <div className={`w-52 rounded-lg border px-2.5 py-1 shadow-lg sm:w-64 ${themeClass}`}>
+                <div className="flex items-center justify-between gap-1 font-display text-[9px] font-black">
+                  <span className="flex items-center gap-1 truncate">
+                    <Sparkles className="h-3 w-3 shrink-0" />
+                    <span className="truncate">EVENT: {evtDef.name}</span>
+                  </span>
+                  <span className="shrink-0 font-mono">{hud.randomEvent.timer.toFixed(1)}s</span>
+                </div>
+                <div className="mt-0.5 h-1 w-full overflow-hidden rounded bg-slate-900/90">
+                  <div className={`h-full transition-all duration-100 ${barClass}`} style={{ width: `${pct}%` }} />
+                </div>
               </div>
-              <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded bg-slate-800">
-                <div
-                  className="h-full bg-rose-500 transition-all duration-100"
-                  style={{ width: `${(hud.boss.hp / Math.max(1, hud.boss.maxHp)) * 100}%` }}
-                />
+            );
+          })()}
+
+          {(() => {
+            const activeBosses =
+              hud.bosses && hud.bosses.length > 0
+                ? hud.bosses
+                : hud.boss
+                  ? [{ id: 0, ...hud.boss }]
+                  : [];
+            if (activeBosses.length === 0) return null;
+            return (
+              <div className="flex flex-col items-center gap-1">
+                {activeBosses.map((b) => (
+                  <div
+                    key={b.id}
+                    className="w-52 rounded-lg border border-rose-500/75 bg-slate-950/92 px-2.5 py-1 shadow-lg sm:w-64"
+                  >
+                    <div className="flex items-center justify-between font-display text-[9px] font-black text-rose-300">
+                      <span className="truncate">
+                        {b.name} {b.enraged ? '• ENRAGED' : ''}
+                      </span>
+                      <span>{b.hp.toLocaleString()}</span>
+                    </div>
+                    <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded bg-slate-800">
+                      <div
+                        className="h-full bg-rose-500 transition-all duration-100"
+                        style={{ width: `${(b.hp / Math.max(1, b.maxHp)) * 100}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {isLowHealth && (
             <div className="warn-flash rounded-lg border-2 border-rose-500 bg-rose-950/92 px-3 py-1 text-center shadow-[0_0_16px_rgba(244,63,94,0.5)]">
@@ -1288,6 +1392,9 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
             hud.npc.nearDowned ||
             Boolean(hud.reviveTeammatePrompt) ||
             Boolean(hud.doorPrompt) ||
+            Boolean(hud.healingTurretPrompt) ||
+            Boolean(hud.trapPrompt) ||
+            Boolean(hud.zipLinePrompt) ||
             Boolean(hud.mysteryPrompt)))) &&
         renderSlot(
           'interactPrompts',
@@ -1396,6 +1503,83 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                         style={{ width: `${Math.round(hud.reviveTeammatePrompt.progress * 100)}%` }}
                       />
                     </div>
+                  </button>
+                )}
+
+                {hud.zipLinePrompt && (
+                  <button
+                    type="button"
+                    onTouchStart={(e) => handleTouchTap(e, () => engine?.interactNearestZipLine())}
+                    onClick={() => handleClickTap(() => engine?.interactNearestZipLine())}
+                    className="min-h-[44px] rounded-xl border-2 border-yellow-400/90 bg-slate-950/92 px-4 py-1.5 font-display text-[11px] font-black text-yellow-200 shadow-xl active:scale-95"
+                  >
+                    {hud.zipLinePrompt.riding
+                      ? `DROP OFF ZIP-LINE (${hud.zipLinePrompt.label.toUpperCase()})`
+                      : `RIDE ZIP-LINE • ${hud.zipLinePrompt.label.toUpperCase()}`}
+                  </button>
+                )}
+
+                {hud.trapPrompt && (
+                  <button
+                    type="button"
+                    disabled={
+                      hud.trapPrompt.activeTimer > 0 ||
+                      hud.trapPrompt.cooldownTimer > 0 ||
+                      hud.trapPrompt.globalCooldown > 0
+                    }
+                    onTouchStart={(e) => handleTouchTap(e, () => engine?.activateNearestTrap())}
+                    onClick={() => handleClickTap(() => engine?.activateNearestTrap())}
+                    className={`min-h-[44px] min-w-[215px] rounded-xl border-2 px-4 py-1.5 font-display text-[11px] font-black shadow-xl active:scale-95 disabled:opacity-85 ${
+                      hud.trapPrompt.cooldownTimer > 0 || hud.trapPrompt.globalCooldown > 0
+                        ? 'border-amber-400/80 bg-slate-950/92 text-amber-200'
+                        : hud.trapPrompt.kind === 'flame'
+                          ? 'border-orange-400/90 bg-orange-950/90 text-orange-100'
+                          : hud.trapPrompt.kind === 'cryo'
+                            ? 'border-cyan-300/90 bg-cyan-950/90 text-cyan-100'
+                            : 'border-sky-400/90 bg-sky-950/90 text-sky-100'
+                    }`}
+                  >
+                    <div>
+                      {hud.trapPrompt.activeTimer > 0
+                        ? `${hud.trapPrompt.name.toUpperCase()} ACTIVE (${Math.ceil(hud.trapPrompt.activeTimer)}s)`
+                        : hud.trapPrompt.cooldownTimer > 0
+                          ? `COOLDOWN • ${hud.trapPrompt.name.toUpperCase()} (${Math.ceil(hud.trapPrompt.cooldownTimer)}s)`
+                          : hud.trapPrompt.globalCooldown > 0
+                            ? `TRAP GRID COOLING (${Math.ceil(hud.trapPrompt.globalCooldown)}s)`
+                            : `ACTIVATE ${hud.trapPrompt.name.toUpperCase()} (${hud.trapPrompt.cost > 0 ? `$${hud.trapPrompt.cost.toLocaleString()}` : 'FREE'})`}
+                    </div>
+                    {(hud.trapPrompt.activeTimer > 0 || hud.trapPrompt.cooldownTimer > 0) && (
+                      <div className="mt-1 h-1.5 w-full overflow-hidden rounded bg-slate-800">
+                        <div
+                          className={hud.trapPrompt.activeTimer > 0 ? 'h-full bg-emerald-400' : 'h-full bg-amber-400'}
+                          style={{
+                            width: `${Math.round(
+                              hud.trapPrompt.activeTimer > 0
+                                ? (hud.trapPrompt.activeTimer / Math.max(1, hud.trapPrompt.activeMax)) * 100
+                                : (1 - hud.trapPrompt.cooldownTimer / Math.max(1, hud.trapPrompt.cooldownMax)) * 100
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                    )}
+                  </button>
+                )}
+
+                {hud.healingTurretPrompt && (
+                  <button
+                    type="button"
+                    disabled={hud.healingTurretPrompt.repairCost <= 0}
+                    onTouchStart={(e) => handleTouchTap(e, () => engine?.repairHealingTurret(hud.healingTurretPrompt!.id))}
+                    onClick={() => handleClickTap(() => engine?.repairHealingTurret(hud.healingTurretPrompt!.id))}
+                    className={`min-h-[44px] rounded-xl border-2 px-4 py-1.5 font-display text-[11px] font-black shadow-xl active:scale-95 ${
+                      hud.healingTurretPrompt.repairCost > 0
+                        ? 'border-emerald-400/85 bg-emerald-500/25 text-emerald-200'
+                        : 'border-slate-700 bg-slate-900/80 text-slate-400'
+                    }`}
+                  >
+                    {hud.healingTurretPrompt.repairCost > 0
+                      ? `REPAIR TURRET ($${hud.healingTurretPrompt.repairCost.toLocaleString()}) • HP ${hud.healingTurretPrompt.hp}/${hud.healingTurretPrompt.maxHp}`
+                      : `HEALING TURRET • 1,000/1,000 HP (OPTIMAL)`}
                   </button>
                 )}
 
@@ -1565,8 +1749,8 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
         </div>
       )}
 
-      {/* ADMIN / GIFTED FLIGHT CONTROLS FOR MOBILE */}
-      {hud.devFlight &&
+      {/* ADMIN / GIFTED / ABILITY FLIGHT CONTROLS FOR MOBILE */}
+      {(hud.devFlight || hud.abilityFlightActive) &&
         renderSlot(
           'flight',
           <div
@@ -1985,6 +2169,47 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                     : hud.turretsOwned > 0
                       ? '100%'
                       : '0%',
+              }}
+            />
+          </div>
+        </button>
+      )}
+
+      {/* 12b. HEALING TURRET BUTTON */}
+      {renderSlot(
+        'healingTurret',
+        <button
+          type="button"
+          onTouchStart={(e) => handleTouchTap(e, () => engine?.mobileDeploy('healingTurret'))}
+          onClick={() => handleClickTap(() => engine?.mobileDeploy('healingTurret'))}
+          className={`relative flex h-14 w-[64px] flex-col items-center justify-between overflow-hidden rounded-2xl border-2 px-1.5 py-1.5 font-display shadow-xl active:scale-95 ${
+            hud.deployPreview === 'healingTurret'
+              ? 'border-emerald-300 bg-emerald-500/40 text-white shadow-[0_0_18px_rgba(16,185,129,0.65)]'
+              : hud.healingTurretsOwned > 0 || hud.healingTurretsPlaced > 0
+                ? 'border-emerald-400/90 bg-slate-950/92 text-emerald-100'
+                : 'border-slate-700/90 bg-slate-950/80 text-slate-400'
+          }`}
+        >
+          <div className="flex items-center gap-0.5">
+            <HeartPulse className="h-3.5 w-3.5 text-emerald-400" />
+            <span className="text-[8px] font-black tracking-wide">HEAL</span>
+          </div>
+          <span className="font-mono text-[10px] font-black leading-none tabular-nums">
+            {hud.deployPreview === 'healingTurret'
+              ? 'PLACE'
+              : hud.healingTurretsOwned > 0
+                ? `${hud.healingTurretsOwned} RDY`
+                : hud.healingTurretsPlaced > 0
+                  ? `${hud.healingTurretsPlaced} LIVE`
+                  : '0'}
+          </span>
+          <div className="h-1 w-full overflow-hidden rounded-full bg-slate-800">
+            <div
+              className={`h-full transition-all duration-100 ${
+                hud.healingTurretsPlaced > 0 || hud.healingTurretsOwned > 0 ? 'bg-emerald-400' : 'bg-slate-700'
+              }`}
+              style={{
+                width: hud.healingTurretsPlaced > 0 || hud.healingTurretsOwned > 0 ? '100%' : '0%',
               }}
             />
           </div>
@@ -2604,27 +2829,81 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         </div>
       )}
 
-      {/* LOCAL SWAT DOWNED / BEING REVIVED OVERLAY (CO-OP) */}
+      {/* LOCAL SWAT DOWNED / ADMIN LAST STAND OVERLAY */}
       {hud.screen === 'playing' && !customizingMobileHud && hud.localDowned && (
-        <div className="pointer-events-none fixed left-1/2 top-1/3 z-20 -translate-x-1/2 -translate-y-1/2">
-          <div className="w-72 rounded-xl border-2 border-rose-500/90 bg-slate-950/92 px-4 py-2.5 text-center shadow-2xl">
-            <div className="font-display text-sm font-black tracking-wider text-rose-400">
-              OFFICER DOWN
-            </div>
-            <div className="mt-0.5 text-[11px] font-semibold text-slate-200">
-              {hud.revivedByProgress
-                ? `SWAT ${hud.revivedByProgress.byName} IS REVIVING YOU...`
-                : 'Awaiting SWAT teammate revive — hold still!'}
-            </div>
-            {hud.revivedByProgress && (
-              <div className="mt-2 h-2 w-full overflow-hidden rounded bg-slate-800">
-                <div
-                  className="h-full bg-emerald-400 transition-all duration-75"
-                  style={{ width: `${Math.round(hud.revivedByProgress.progress * 100)}%` }}
-                />
+        <div
+          className={`${
+            hud.allDownedAwaitingAdmin && hud.isAdminDev ? 'pointer-events-auto' : 'pointer-events-none'
+          } fixed left-1/2 top-1/3 z-30 -translate-x-1/2 -translate-y-1/2`}
+        >
+          {hud.allDownedAwaitingAdmin && hud.isAdminDev ? (
+            <div className="w-80 max-w-[92vw] rounded-xl border-2 border-amber-400/90 bg-slate-950/95 px-4 py-3.5 text-center shadow-2xl">
+              <div className="font-display text-xs font-black uppercase tracking-widest text-amber-400">
+                ADMIN LAST STAND
               </div>
-            )}
-          </div>
+              <div className="mt-1 text-xs font-semibold text-slate-200">
+                {hud.coop.inGame && hud.coop.players.length > 1
+                  ? 'All SWAT officers are down. Revive before mission failure?'
+                  : 'You are down. Use Admin Revive before mission failure?'}
+              </div>
+              <div className="mt-3 flex flex-col gap-2">
+                {hud.coop.inGame && hud.coop.players.length > 1 ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => engine?.devLastStandRevive(true)}
+                      className="w-full rounded-lg bg-emerald-500 px-3 py-2 font-display text-xs font-black tracking-wider text-slate-950 shadow transition hover:bg-emerald-400 active:scale-[0.98]"
+                    >
+                      REVIVE FULL SQUAD (FULL HP)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => engine?.devLastStandRevive(false)}
+                      className="w-full rounded-lg bg-amber-400 px-3 py-1.5 font-display text-[11px] font-black tracking-wider text-slate-950 shadow transition hover:bg-amber-300 active:scale-[0.98]"
+                    >
+                      REVIVE SELF ONLY
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => engine?.devLastStandRevive(false)}
+                    className="w-full rounded-lg bg-emerald-500 px-3 py-2 font-display text-xs font-black tracking-wider text-slate-950 shadow transition hover:bg-emerald-400 active:scale-[0.98]"
+                  >
+                    ADMIN REVIVE (FULL HP)
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => engine?.devLastStandFailMission()}
+                  className="w-full rounded-lg border border-rose-500/70 bg-rose-950/80 px-3 py-1.5 font-display text-[11px] font-bold tracking-wider text-rose-200 transition hover:bg-rose-900/90 active:scale-[0.98]"
+                >
+                  FAIL MISSION
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="w-72 rounded-xl border-2 border-rose-500/90 bg-slate-950/92 px-4 py-2.5 text-center shadow-2xl">
+              <div className="font-display text-sm font-black tracking-wider text-rose-400">
+                {hud.allDownedAwaitingAdmin ? 'ALL OFFICERS DOWN' : 'OFFICER DOWN'}
+              </div>
+              <div className="mt-0.5 text-[11px] font-semibold text-slate-200">
+                {hud.revivedByProgress
+                  ? `SWAT ${hud.revivedByProgress.byName} IS REVIVING YOU...`
+                  : hud.allDownedAwaitingAdmin
+                    ? 'Awaiting Admin Developer revive decision...'
+                    : 'Awaiting SWAT teammate revive — hold still!'}
+              </div>
+              {hud.revivedByProgress && (
+                <div className="mt-2 h-2 w-full overflow-hidden rounded bg-slate-800">
+                  <div
+                    className="h-full bg-emerald-400 transition-all duration-75"
+                    style={{ width: `${Math.round(hud.revivedByProgress.progress * 100)}%` }}
+                  />
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -2655,11 +2934,57 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             className="fixed left-3 top-3 flex flex-col gap-2"
             style={{ transform: `scale(${uiScale.hudScale})`, transformOrigin: 'top left' }}
           >
-            <div className="relative h-32 w-32 rounded-full border-2 border-emerald-500/55 bg-slate-950/92 p-1 shadow-[0_0_24px_rgba(16,185,129,0.22)]">
-              <canvas ref={onBindRadar} width={120} height={120} className="h-full w-full rounded-full" />
-              <span className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 rounded border border-emerald-500/40 bg-slate-950 px-1.5 py-0.5 font-display text-[8px] font-bold tracking-widest text-emerald-300">
-                BIO-RADAR
-              </span>
+            <div className="pointer-events-auto relative w-44 overflow-hidden rounded-xl border-2 border-emerald-500/60 bg-slate-950/92 shadow-[0_0_24px_rgba(16,185,129,0.24)]">
+              <div className="flex items-center justify-between border-b border-emerald-500/25 bg-slate-900/90 px-2 py-1">
+                <span className="flex items-center gap-1 font-display text-[8px] font-black tracking-wider text-emerald-300">
+                  <MapIcon className="h-2.5 w-2.5" />
+                  <span>MINIMAP</span>
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onClick={() => engine?.toggleMinimapMode()}
+                    title="Switch between Follow Radar and Full-Arena Overview"
+                    className="cursor-pointer rounded border border-emerald-500/45 bg-slate-950 px-1.5 py-0.5 font-display text-[7px] font-black tracking-wider text-emerald-200 transition hover:bg-emerald-950/70"
+                  >
+                    {hud.minimapMode === 'full' ? 'FULL' : 'FOLLOW'}
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onClick={() => engine?.toggleMinimapExpanded()}
+                    title="Expand Full Tactical Map [TAB]"
+                    className="cursor-pointer rounded border border-cyan-500/45 bg-slate-950 px-1 py-0.5 font-mono text-[7px] font-bold text-cyan-200 transition hover:bg-cyan-950/70"
+                  >
+                    TAB
+                  </button>
+                </div>
+              </div>
+              <div
+                onMouseDown={(e) => e.stopPropagation()}
+                onClick={() => engine?.toggleMinimapExpanded()}
+                title="Click or press [TAB] to toggle Full Tactical Map Overlay"
+                className="relative h-40 w-full cursor-pointer p-1"
+              >
+                <canvas ref={onBindRadar} width={220} height={220} className="h-full w-full rounded-lg" />
+                {hud.zombieClusterStats.clusterCount > 0 && (
+                  <span className="pointer-events-none absolute right-2 top-2 rounded border border-rose-400/70 bg-rose-950/90 px-1.5 py-0.5 font-mono text-[8px] font-black text-rose-200 shadow">
+                    {hud.zombieClusterStats.clusterCount} SWARM{hud.zombieClusterStats.clusterCount > 1 ? 'S' : ''} • MAX ×
+                    {hud.zombieClusterStats.largestCluster}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center justify-between border-t border-slate-800/90 bg-slate-950/95 px-2 py-1 font-mono text-[8px] text-slate-300">
+                <span className="flex items-center gap-1 text-emerald-300">
+                  <Compass className="h-2.5 w-2.5" />
+                  {hud.playerCoords.heading}
+                </span>
+                <span>
+                  X:{hud.playerCoords.x} Z:{hud.playerCoords.z}
+                </span>
+                <span className="text-amber-300">{hud.mapStage === 7 ? '228m' : '108m'}</span>
+              </div>
             </div>
 
             {hud.bounty && (
@@ -2783,25 +3108,78 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               </div>
             )}
 
-            {/* Boss Health Bar */}
-            {hud.boss && (
-              <div className="w-80 rounded-lg border border-rose-500/70 bg-slate-950/92 px-3 py-1.5 shadow-lg">
-                <div className="flex items-center justify-between font-display text-[11px] font-black text-rose-300">
-                  <span>
-                    {hud.boss.name} {hud.boss.enraged ? '• ENRAGED' : ''}
-                  </span>
-                  <span>
-                    {hud.boss.hp.toLocaleString()} / {hud.boss.maxHp.toLocaleString()}
-                  </span>
+            {/* Active Random Event Banner (Every 5 Waves) */}
+            {hud.randomEvent && hud.randomEvent.timer > 0 && (() => {
+              const evtDef = RANDOM_EVENTS[hud.randomEvent.id];
+              const pct = Math.max(0, Math.min(100, (hud.randomEvent.timer / Math.max(1, hud.randomEvent.duration)) * 100));
+              const themeClass =
+                evtDef.accentColor === 'cyan'
+                  ? 'border-cyan-400/80 bg-cyan-950/92 text-cyan-200 shadow-[0_0_18px_rgba(34,211,238,0.28)]'
+                  : evtDef.accentColor === 'amber'
+                    ? 'border-amber-400/80 bg-amber-950/92 text-amber-200 shadow-[0_0_18px_rgba(251,191,36,0.28)]'
+                    : evtDef.accentColor === 'emerald'
+                      ? 'border-emerald-400/80 bg-emerald-950/92 text-emerald-200 shadow-[0_0_18px_rgba(52,211,153,0.28)]'
+                      : 'border-fuchsia-400/80 bg-fuchsia-950/92 text-fuchsia-200 shadow-[0_0_18px_rgba(232,121,249,0.28)]';
+              const barClass =
+                evtDef.accentColor === 'cyan'
+                  ? 'bg-cyan-400'
+                  : evtDef.accentColor === 'amber'
+                    ? 'bg-amber-400'
+                    : evtDef.accentColor === 'emerald'
+                      ? 'bg-emerald-400'
+                      : 'bg-fuchsia-400';
+              return (
+                <div className={`w-80 rounded-lg border px-3 py-1.5 ${themeClass}`}>
+                  <div className="flex items-center justify-between gap-2 font-display text-[11px] font-black">
+                    <span className="flex items-center gap-1.5">
+                      <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                      <span>RANDOM EVENT: {evtDef.name}</span>
+                    </span>
+                    <span className="font-mono text-xs">{hud.randomEvent.timer.toFixed(1)}s</span>
+                  </div>
+                  <div className="mt-0.5 text-[10px] font-medium text-slate-200/90">{evtDef.summary}</div>
+                  <div className="mt-1 h-1.5 w-full overflow-hidden rounded bg-slate-900/90">
+                    <div className={`h-full transition-all duration-100 ${barClass}`} style={{ width: `${pct}%` }} />
+                  </div>
                 </div>
-                <div className="mt-1 h-2 w-full overflow-hidden rounded bg-slate-800">
-                  <div
-                    className="h-full bg-rose-500 transition-all duration-100"
-                    style={{ width: `${(hud.boss.hp / Math.max(1, hud.boss.maxHp)) * 100}%` }}
-                  />
+              );
+            })()}
+
+            {/* Boss Health Bar(s) — supports Dual Boss Waves on Wave 51+ */}
+            {(() => {
+              const activeBosses =
+                hud.bosses && hud.bosses.length > 0
+                  ? hud.bosses
+                  : hud.boss
+                    ? [{ id: 0, ...hud.boss }]
+                    : [];
+              if (activeBosses.length === 0) return null;
+              return (
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {activeBosses.map((b) => (
+                    <div
+                      key={b.id}
+                      className={`${activeBosses.length > 1 ? 'w-64' : 'w-80'} rounded-lg border border-rose-500/70 bg-slate-950/92 px-3 py-1.5 shadow-lg`}
+                    >
+                      <div className="flex items-center justify-between font-display text-[11px] font-black text-rose-300">
+                        <span className="truncate">
+                          {b.name} {b.enraged ? '• ENRAGED' : ''}
+                        </span>
+                        <span className="ml-2 shrink-0">
+                          {b.hp.toLocaleString()} / {b.maxHp.toLocaleString()}
+                        </span>
+                      </div>
+                      <div className="mt-1 h-2 w-full overflow-hidden rounded bg-slate-800">
+                        <div
+                          className="h-full bg-rose-500 transition-all duration-100"
+                          style={{ width: `${(b.hp / Math.max(1, b.maxHp)) * 100}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              </div>
-            )}
+              );
+            })()}
 
             {isLowHealth && (
               <div className="warn-flash rounded-lg border-2 border-rose-500 bg-rose-950/92 px-4 py-1.5 text-center shadow-[0_0_20px_rgba(244,63,94,0.55)]">
@@ -2964,6 +3342,119 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             {hud.reviveTeammatePrompt && (
               <div className="rounded-lg border border-sky-400/80 bg-slate-950/92 px-3.5 py-1.5 text-center text-xs font-bold text-sky-200">
                 Hold [H] to Revive SWAT {hud.reviveTeammatePrompt.name} — {Math.round(hud.reviveTeammatePrompt.progress * 100)}%
+              </div>
+            )}
+
+            {hud.zipLinePrompt && (
+              <div className="rounded-lg border border-yellow-400/85 bg-slate-950/92 px-3.5 py-1.5 text-center text-xs shadow-lg">
+                <div className="font-display text-[11px] font-bold text-yellow-300">
+                  {hud.zipLinePrompt.riding
+                    ? `RIDING ZIP-LINE • ${hud.zipLinePrompt.label.toUpperCase()}`
+                    : `AERIAL ZIP-LINE • ${hud.zipLinePrompt.label.toUpperCase()}`}
+                </div>
+                <div className="mt-0.5 text-slate-200">
+                  {hud.zipLinePrompt.riding
+                    ? '[SPACE] or [E] Drop Off Early • Free Aim & Fire Enabled'
+                    : '[E] Latch & Ride Across Sector'}
+                </div>
+              </div>
+            )}
+
+            {hud.trapPrompt && (
+              <div
+                className={`min-w-[260px] rounded-lg border bg-slate-950/94 px-3.5 py-1.5 text-center text-xs shadow-lg ${
+                  hud.trapPrompt.cooldownTimer > 0 || hud.trapPrompt.globalCooldown > 0
+                    ? 'border-amber-400/80'
+                    : hud.trapPrompt.kind === 'flame'
+                      ? 'border-orange-400/85'
+                      : hud.trapPrompt.kind === 'cryo'
+                        ? 'border-cyan-300/85'
+                        : 'border-sky-400/85'
+                }`}
+              >
+                <div
+                  className={`font-display text-[11px] font-bold ${
+                    hud.trapPrompt.cooldownTimer > 0 || hud.trapPrompt.globalCooldown > 0
+                      ? 'text-amber-300'
+                      : hud.trapPrompt.kind === 'flame'
+                        ? 'text-orange-300'
+                        : hud.trapPrompt.kind === 'cryo'
+                          ? 'text-cyan-200'
+                          : 'text-sky-300'
+                  }`}
+                >
+                  {hud.trapPrompt.name.toUpperCase()} ({hud.trapPrompt.kind.toUpperCase()} TRAP)
+                </div>
+                <div className="mt-0.5 text-slate-200">
+                  {hud.trapPrompt.activeTimer > 0
+                    ? `ACTIVE — ${Math.ceil(hud.trapPrompt.activeTimer)}s / ${hud.trapPrompt.activeMax}s`
+                    : hud.trapPrompt.cooldownTimer > 0
+                      ? `ON COOLDOWN — Recharging (${Math.ceil(hud.trapPrompt.cooldownTimer)}s / ${hud.trapPrompt.cooldownMax}s)`
+                      : hud.trapPrompt.globalCooldown > 0
+                        ? `TRAP GRID COOLING — Ready in ${Math.ceil(hud.trapPrompt.globalCooldown)}s`
+                        : `[E] Activate Hazard Trap (${hud.trapPrompt.cost > 0 ? `$${hud.trapPrompt.cost.toLocaleString()}` : 'FREE'}) • ${hud.trapPrompt.activeMax}s / ${hud.trapPrompt.cooldownMax}s CD`}
+                </div>
+                {(hud.trapPrompt.activeTimer > 0 || hud.trapPrompt.cooldownTimer > 0) && (
+                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded bg-slate-800">
+                    <div
+                      className={hud.trapPrompt.activeTimer > 0 ? 'h-full bg-emerald-400' : 'h-full bg-amber-400'}
+                      style={{
+                        width: `${Math.round(
+                          hud.trapPrompt.activeTimer > 0
+                            ? (hud.trapPrompt.activeTimer / Math.max(1, hud.trapPrompt.activeMax)) * 100
+                            : (1 - hud.trapPrompt.cooldownTimer / Math.max(1, hud.trapPrompt.cooldownMax)) * 100
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {!hud.trapPrompt && hud.trapStatuses.length > 0 && (
+              <div className="flex flex-wrap items-center justify-center gap-1.5">
+                {hud.trapStatuses.map((ts) => {
+                  const active = ts.activeTimer > 0;
+                  const pct = Math.round(
+                    active
+                      ? (ts.activeTimer / Math.max(1, ts.activeMax)) * 100
+                      : (1 - ts.cooldownTimer / Math.max(1, ts.cooldownMax)) * 100
+                  );
+                  return (
+                    <div
+                      key={ts.id}
+                      className={`min-w-[165px] rounded-lg border bg-slate-950/90 px-2.5 py-1 text-[10px] shadow ${
+                        active ? 'border-emerald-400/75 text-emerald-200' : 'border-amber-400/65 text-amber-200'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 font-display font-bold">
+                        <span className="truncate">{ts.name.toUpperCase()}</span>
+                        <span className="font-mono">
+                          {active ? `${Math.ceil(ts.activeTimer)}s` : `CD ${Math.ceil(ts.cooldownTimer)}s`}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 h-1 w-full overflow-hidden rounded bg-slate-800">
+                        <div
+                          className={active ? 'h-full bg-emerald-400' : 'h-full bg-amber-400'}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {hud.healingTurretPrompt && (
+              <div className="rounded-lg border border-emerald-400/80 bg-slate-950/92 px-3.5 py-1.5 text-center text-xs">
+                <div className="font-display text-[11px] font-bold text-emerald-300">
+                  HEALING TURRET • HP {hud.healingTurretPrompt.hp}/{hud.healingTurretPrompt.maxHp}
+                </div>
+                <div className="mt-0.5 text-slate-200">
+                  {hud.healingTurretPrompt.repairCost > 0
+                    ? `[E] Repair Healing Turret ($${hud.healingTurretPrompt.repairCost.toLocaleString()})`
+                    : 'Healing Turret Active • Max Integrity (1,000 HP)'}
+                </div>
               </div>
             )}
 
@@ -3205,6 +3696,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 isTesterPlayer(hud.coop.selfName) ||
                 sanitizePlayerTitles(hud.equippedTitles, hud.equippedTitle).length > 0 ||
                 hud.devFlight ||
+                hud.abilityFlightActive ||
                 hud.devZeroCooldowns ||
                 hud.devInfiniteAmmo ||
                 hud.devOneHitKill ||
@@ -3256,6 +3748,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                     </div>
                   )}
                   {(hud.devFlight ||
+                    hud.abilityFlightActive ||
                     hud.devZeroCooldowns ||
                     hud.devInfiniteAmmo ||
                     hud.devOneHitKill ||
@@ -3263,9 +3756,11 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                     hud.devFreezeZombies ||
                     hud.devSpeedMult > 1) && (
                     <div className="flex flex-wrap gap-1 pt-0.5 font-display text-[8px] font-black">
-                      {hud.devFlight && (
+                      {(hud.devFlight || hud.abilityFlightActive) && (
                         <span className="rounded bg-cyan-500/25 px-1 py-0.5 text-cyan-200">
-                          FLIGHT (SPACE/CTRL)
+                          {hud.devFlight
+                            ? 'FLIGHT (SPACE/Q)'
+                            : `AERO FLIGHT ${hud.abilityActiveTimer.toFixed(1)}s (SPACE/Q)`}
                         </span>
                       )}
                       {hud.devSpeedMult > 1 && (
@@ -3575,6 +4070,64 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               </div>
             </button>
 
+            {/* 3b. HEALING TURRET [M] */}
+            <button
+              type="button"
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={() => engine?.mobileDeploy('healingTurret')}
+              title="Deploy Healing Turret [M] • 1,000 HP • Green Healing Bubble"
+              className={`group flex min-w-[104px] cursor-pointer flex-col justify-between rounded-xl border-2 px-2.5 py-1.5 text-left shadow-lg transition hover:-translate-y-0.5 active:scale-95 ${
+                hud.deployPreview === 'healingTurret'
+                  ? 'border-emerald-300 bg-emerald-500/30 text-white shadow-[0_0_18px_rgba(16,185,129,0.55)]'
+                  : hud.healingTurretsOwned > 0 || hud.healingTurretsPlaced > 0
+                    ? 'border-emerald-400/85 bg-slate-950/92 text-emerald-100 hover:bg-emerald-950/40'
+                    : 'border-slate-700/85 bg-slate-950/88 text-slate-400'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5">
+                  <HeartPulse className={`h-3.5 w-3.5 ${hud.healingTurretsOwned > 0 || hud.healingTurretsPlaced > 0 ? 'text-emerald-400' : 'text-slate-500'}`} />
+                  <span className="font-display text-[10px] font-black tracking-wider">HEAL BOT</span>
+                </span>
+                <kbd className="rounded border border-slate-600/90 bg-slate-900 px-1.5 py-0.5 font-mono text-[9px] font-black leading-none text-slate-200">
+                  M
+                </kbd>
+              </div>
+              <div className="mt-1 flex items-baseline justify-between gap-1">
+                <span className="font-mono text-sm font-black leading-none tabular-nums text-white">
+                  {hud.healingTurretsOwned}
+                  {hud.healingTurretsPlaced > 0 && (
+                    <span className="ml-1 text-[10px] font-bold text-emerald-300">({hud.healingTurretsPlaced} ON)</span>
+                  )}
+                </span>
+                <span
+                  className={`font-display text-[9px] font-black tracking-wide ${
+                    hud.deployPreview === 'healingTurret'
+                      ? 'text-emerald-200'
+                      : hud.healingTurretsOwned > 0
+                        ? 'text-emerald-300'
+                        : hud.healingTurretsPlaced > 0
+                          ? 'text-emerald-300'
+                          : 'text-slate-500'
+                  }`}
+                >
+                  {hud.deployPreview === 'healingTurret'
+                    ? 'PLACING'
+                    : hud.healingTurretsOwned > 0
+                      ? 'READY'
+                      : hud.healingTurretsPlaced > 0
+                        ? '1000 HP'
+                        : 'SHOP'}
+                </span>
+              </div>
+              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                <div
+                  className="h-full bg-emerald-400 transition-all duration-150"
+                  style={{ width: hud.healingTurretsOwned > 0 || hud.healingTurretsPlaced > 0 ? '100%' : '0%' }}
+                />
+              </div>
+            </button>
+
             {/* 4. ORBITAL EMP [J] — Flashes Bright Electric Sky-Cyan When Ready */}
             <button
               type="button"
@@ -3807,6 +4360,87 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             )}
           </div>
         </>
+      )}
+
+      {/* EXPANDED REAL-TIME FULL-MAP TACTICAL OVERLAY ([TAB] on PC / Tap Minimap on Mobile) */}
+      {hud.screen === 'playing' && hud.minimapExpanded && !customizingMobileHud && (
+        <div
+          data-keep-mobile="true"
+          className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center p-3"
+        >
+          <div
+            data-keep-mobile="true"
+            onMouseDown={(e) => e.stopPropagation()}
+            onTouchStart={(e) => e.stopPropagation()}
+            className="pointer-events-auto flex w-full max-w-[460px] flex-col overflow-hidden rounded-2xl border-2 border-emerald-400/70 bg-slate-950/95 shadow-[0_0_48px_rgba(16,185,129,0.3)]"
+          >
+            <div className="flex items-center justify-between border-b border-emerald-500/30 bg-slate-900/95 px-3 py-2">
+              <div>
+                <div className="flex items-center gap-1.5 font-display text-xs font-black tracking-wider text-emerald-300">
+                  <MapIcon className="h-3.5 w-3.5" />
+                  <span>
+                    SECTOR {hud.mapStage}: {MAP_NAMES[hud.mapStage].toUpperCase()}
+                  </span>
+                </div>
+                <div className="mt-0.5 font-mono text-[10px] text-slate-400">
+                  {hud.mapStage === 7
+                    ? '228m × 228m HUGE VALLEY • 12 HOUSES'
+                    : '108m × 108m SECTOR • HUGE MAP AT WAVE 61'}{' '}
+                  • POS X:
+                  {hud.playerCoords.x} Z:{hud.playerCoords.z} ({hud.playerCoords.heading})
+                </div>
+              </div>
+              <button
+                type="button"
+                data-keep-mobile="true"
+                onClick={() => engine?.toggleMinimapExpanded(false)}
+                onTouchStart={(e) => {
+                  e.stopPropagation();
+                  engine?.toggleMinimapExpanded(false);
+                }}
+                className="flex cursor-pointer items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 font-display text-[10px] font-black text-slate-200 transition hover:border-emerald-400 hover:text-white"
+              >
+                <Minimize2 className="h-3 w-3" />
+                <span>{hud.isMobile ? 'CLOSE' : 'TAB'}</span>
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+
+            <div className="relative flex items-center justify-center bg-slate-950/70 p-2">
+              <canvas
+                ref={(el) => engine?.setFullMapCanvas(el)}
+                width={420}
+                height={420}
+                className="aspect-square w-full max-w-[420px] rounded-xl border border-emerald-500/30"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 bg-slate-900/95 px-3 py-2 text-[10px]">
+              <div className="flex flex-wrap items-center gap-2.5 font-mono text-slate-300">
+                <span className="flex items-center gap-1">
+                  <span className="inline-block h-2 w-2 rounded-full bg-emerald-400" />
+                  YOU
+                </span>
+                <span className="flex items-center gap-1">
+                  <span className="inline-block h-2 w-2 rounded-full bg-rose-500" />
+                  ZOMBIES ({hud.zombiesRemaining})
+                </span>
+                <span className="flex items-center gap-1 text-amber-300">
+                  <span className="inline-block h-2 w-2 rounded-full border border-amber-400 bg-amber-500/40" />
+                  CLUSTERS: {hud.zombieClusterStats.clusterCount}
+                  {hud.zombieClusterStats.largestCluster >= 3 ? ` (MAX ×${hud.zombieClusterStats.largestCluster})` : ''}
+                </span>
+                {hud.zombieClusterStats.bossCount > 0 && (
+                  <span className="flex items-center gap-1 font-bold text-fuchsia-300">
+                    <span className="inline-block h-2 w-2 rotate-45 bg-fuchsia-400" />
+                    BOSS ×{hud.zombieClusterStats.bossCount}
+                  </span>
+                )}
+              </div>
+              <span className="font-mono text-[9px] text-amber-300">■ MYSTERY BOX</span>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

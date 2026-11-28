@@ -13,6 +13,7 @@ export const DocsCoverOverlay: React.FC<DocsCoverOverlayProps> = ({ visible, onC
   const [fontSize, setFontSize] = useState(11);
   const [activeOutline, setActiveOutline] = useState('Tab 1');
   const paperRef = useRef<HTMLDivElement | null>(null);
+  const mainScrollRef = useRef<HTMLElement | null>(null);
   const prevTitleRef = useRef<string>('');
   const lastIconTapRef = useRef<number>(0);
 
@@ -169,19 +170,19 @@ export const DocsCoverOverlay: React.FC<DocsCoverOverlayProps> = ({ visible, onC
           </button>
           <button
             type="button"
-            className="ml-1 inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#c2e7ff] px-3.5 py-2 text-[14px] font-medium text-[#001d35] hover:bg-[#b0dfff] sm:gap-2 sm:px-5"
+            className="ml-0.5 inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#c2e7ff] px-3 py-2 text-[14px] font-medium text-[#001d35] hover:bg-[#b0dfff] sm:ml-1 sm:gap-2 sm:px-5"
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="#001d35">
               <path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z" />
             </svg>
-            <span>Share</span>
+            <span className="hidden sm:inline">Share</span>
           </button>
           <button
             type="button"
             onClick={() => onClose?.()}
             aria-label="Google Account (Return to Game)"
             title="Google Account"
-            className="ml-1 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-[#1a73e8] text-[14px] font-medium text-white hover:bg-[#1765cc] active:scale-95"
+            className="ml-0.5 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-[#1a73e8] text-[14px] font-medium text-white hover:bg-[#1765cc] active:scale-95 sm:ml-1"
           >
             S
           </button>
@@ -499,7 +500,7 @@ export const DocsCoverOverlay: React.FC<DocsCoverOverlayProps> = ({ visible, onC
         </aside>
 
         {/* Center Scrollable Document Page */}
-        <main className="flex flex-1 justify-center overflow-y-auto bg-[#f9fbfd] px-4 pt-5 pb-14">
+        <main ref={mainScrollRef} className="flex flex-1 justify-center overflow-y-auto bg-[#f9fbfd] px-4 pt-5 pb-14">
           <div
             ref={paperRef}
             contentEditable

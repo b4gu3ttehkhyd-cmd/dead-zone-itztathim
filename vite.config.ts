@@ -23,7 +23,12 @@ export default defineConfig(({command}) => {
   let devStandaloneBuildPromise: Promise<void> | null = null;
 
   return {
-    define: isBuild ? {'process.env.NODE_ENV': JSON.stringify('production')} : undefined,
+    define: {
+      ...(isBuild ? {'process.env.NODE_ENV': JSON.stringify('production')} : {}),
+      __DZ_DEFAULT_API_BASE__: JSON.stringify(
+        (process.env.SHARED_APP_URL || process.env.APP_URL || '').replace(/\/+$/, '')
+      ),
+    },
     plugins: [
       react(),
       tailwindcss(),

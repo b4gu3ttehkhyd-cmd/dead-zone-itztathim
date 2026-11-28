@@ -2,7 +2,10 @@ import type {
   AmmoModId,
   ArmorId,
   CamoId,
+  MapStage,
   PlayerTitleId,
+  RandomEventId,
+  RandomEventState,
   SavedCoopPlayerSnapshot,
   WeaponId,
   ZombieTypeKey,
@@ -50,9 +53,13 @@ export interface MultiplayerLobbyState {
 
 export interface RemotePlayerNetState {
   id: string;
+  seq?: number;
   x: number;
   y: number;
   z: number;
+  vx?: number;
+  vy?: number;
+  vz?: number;
   yaw: number;
   pitch: number;
   weapon: WeaponId;
@@ -78,11 +85,11 @@ export interface NetZombieSnap {
   ry: number;
   hp: number;
   mhp: number;
-  enraged: boolean;
-  slow: boolean;
-  burn: boolean;
-  stun: boolean;
-  atk: boolean;
+  enraged?: boolean;
+  slow?: boolean;
+  burn?: boolean;
+  stun?: boolean;
+  atk?: boolean;
 }
 
 export interface NetDoorSnap {
@@ -110,7 +117,7 @@ export interface NetTurretSnap {
   ry: number;
   heat: number;
   overheated: boolean;
-  mapStage: 1 | 2 | 3;
+  mapStage: MapStage;
 }
 
 export interface NetMineSnap {
@@ -118,19 +125,21 @@ export interface NetMineSnap {
   ownerId: string;
   x: number;
   z: number;
-  mapStage: 1 | 2 | 3;
+  mapStage: MapStage;
 }
 
 export interface WorldSnapshotPayload {
+  seq?: number;
   wave: number;
-  mapStage: 1 | 2 | 3;
+  mapStage: MapStage;
   queuedToSpawn: number;
   zombies: NetZombieSnap[];
-  doors: NetDoorSnap[];
-  pickups: NetPickupSnap[];
+  doors?: NetDoorSnap[];
+  pickups?: NetPickupSnap[];
   turrets?: NetTurretSnap[];
   mines?: NetMineSnap[];
   timeFrozen?: boolean;
+  randomEvent?: RandomEventState | null;
   teamGameOver: boolean;
   boss: { name: string; hp: number; maxHp: number; enraged: boolean } | null;
   objective?: {
@@ -147,6 +156,7 @@ export interface WorldSnapshotPayload {
 }
 
 export interface ShootFxPayload {
+  seq?: number;
   fromId?: string;
   kind: 'bullet' | 'railgun' | 'rpg' | 'grenade' | 'melee' | 'emp' | 'acid' | 'turret' | 'shockwave' | 'lightning';
   start: [number, number, number];
@@ -159,12 +169,14 @@ export interface ShootFxPayload {
 
 export type AdminWorldActionPayload =
   | { kind: 'jump_wave'; wave: number }
-  | { kind: 'switch_map'; mapStage: 1 | 2 | 3 }
+  | { kind: 'switch_map'; mapStage: MapStage }
   | { kind: 'repair_doors' }
   | { kind: 'kill_all'; clearWaveQueue: boolean }
   | { kind: 'spawn_zombie'; zombieType: ZombieTypeKey; count: number }
   | { kind: 'freeze_zombies'; enabled: boolean }
-  | { kind: 'nuke' };
+  | { kind: 'random_event'; eventId?: RandomEventId }
+  | { kind: 'nuke' }
+  | { kind: 'fail_mission' };
 
 export type AdminPlayerGiftPayload =
   | { kind: 'credits'; amount: number }
@@ -235,8 +247,8 @@ export type ClientToServerMsg =
   | { type: 'admin:grant_player'; targetId: string; gift: AdminPlayerGiftPayload }
   | { type: 'admin:world_action'; action: AdminWorldActionPayload }
   | { type: 'coop:time_freeze'; duration: number }
-  | { type: 'deploy:placed'; id?: string; kind: 'mine' | 'turret'; x: number; z: number; mapStage: 1 | 2 | 3 }
-  | { type: 'deploy:removed'; id: string; kind: 'mine' | 'turret' }
+  | { type: 'deploy:placed'; id?: string; kind: 'mine' | 'turret' | 'healingTurret'; x: number; z: number; mapStage: MapStage }
+  | { type: 'deploy:removed'; id: string; kind: 'mine' | 'turret' | 'healingTurret' }
   | { type: 'objective:claim'; wave: number }
   | { type: 'coop:ammo_bought'; buyerName: string }
   | {
@@ -248,7 +260,7 @@ export type ClientToServerMsg =
       bossName?: string;
     }
   | { type: 'combat:acid_spit'; start: [number, number, number]; vel: [number, number, number] }
-  | { type: 'coop:player_loadout'; loadout: SavedCoopPlayerSnapshot }
+  | { type: 'coop:player_loadout'; loadout: SavedCoopPlayerSnapshot; restored?: boolean }
   | { type: 'coop:restore_player'; targetId: string; loadout: SavedCoopPlayerSnapshot }
   | { type: 'world:snapshot'; snapshot: WorldSnapshotPayload };
 
@@ -316,8 +328,8 @@ export type ServerToClientMsg =
   | { type: 'admin:grant_player'; fromName: string; gift: AdminPlayerGiftPayload }
   | { type: 'admin:world_action'; fromName: string; action: AdminWorldActionPayload }
   | { type: 'coop:time_freeze'; fromId: string; fromName: string; duration: number }
-  | { type: 'deploy:placed'; fromId: string; id?: string; kind: 'mine' | 'turret'; x: number; z: number; mapStage: 1 | 2 | 3 }
-  | { type: 'deploy:removed'; fromId: string; id: string; kind: 'mine' | 'turret' }
+  | { type: 'deploy:placed'; fromId: string; id?: string; kind: 'mine' | 'turret' | 'healingTurret'; x: number; z: number; mapStage: MapStage }
+  | { type: 'deploy:removed'; fromId: string; id: string; kind: 'mine' | 'turret' | 'healingTurret' }
   | { type: 'coop:ammo_share'; fromId: string; buyerName: string }
   | {
       type: 'combat:team_credit';
@@ -328,6 +340,6 @@ export type ServerToClientMsg =
     }
   | { type: 'objective:won'; wave: number; winnerId: string; winnerName: string }
   | { type: 'combat:acid_spit'; start: [number, number, number]; vel: [number, number, number] }
-  | { type: 'coop:player_loadout'; fromId: string; loadout: SavedCoopPlayerSnapshot }
+  | { type: 'coop:player_loadout'; fromId: string; loadout: SavedCoopPlayerSnapshot; restored?: boolean }
   | { type: 'coop:restore_player'; loadout: SavedCoopPlayerSnapshot }
   | { type: 'world:snapshot'; snapshot: WorldSnapshotPayload };

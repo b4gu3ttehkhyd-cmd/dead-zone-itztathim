@@ -511,6 +511,34 @@ export class SoundEngine {
     this.playNoise(0.045, sprinting ? 480 : 320, sprinting ? 0.065 : 0.04, 'lowpass');
   }
 
+  public playJumpPad(): void {
+    if (!this.sfxEnabled) return;
+    this.playTone(190, 760, 0.24, 0.22, 'sine');
+    this.playTone(320, 1180, 0.2, 0.12, 'triangle');
+    this.playNoise(0.18, 1200, 0.14, 'bandpass');
+  }
+
+  public playZipLineStart(): void {
+    if (!this.sfxEnabled) return;
+    this.playTone(620, 980, 0.09, 0.14, 'square');
+    this.playNoise(0.24, 2100, 0.12, 'bandpass');
+    setTimeout(() => this.playTone(880, 1340, 0.12, 0.09, 'triangle'), 70);
+  }
+
+  public playTrapActivate(kind: 'tesla' | 'cryo' | 'flame'): void {
+    if (!this.sfxEnabled) return;
+    if (kind === 'tesla') {
+      this.playTone(240, 1420, 0.22, 0.18, 'sawtooth');
+      this.playNoise(0.26, 2600, 0.16, 'bandpass');
+    } else if (kind === 'cryo') {
+      this.playNoise(0.38, 1800, 0.18, 'highpass');
+      this.playTone(920, 340, 0.28, 0.14, 'sine');
+    } else {
+      this.playNoise(0.36, 420, 0.24, 'lowpass');
+      this.playTone(160, 70, 0.3, 0.2, 'sawtooth');
+    }
+  }
+
   public dispose(): void {
     this.stopAmbientMusic();
     this.hatBuffer = null;

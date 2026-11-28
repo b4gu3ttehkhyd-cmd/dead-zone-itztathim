@@ -94,12 +94,27 @@ export function createRoadTexture(): THREE.CanvasTexture {
     (ctx, w, h) => {
       ctx.fillStyle = '#191e26';
       ctx.fillRect(0, 0, w, h);
-      for (let i = 0; i < 2200; i++) {
-        ctx.fillStyle = i % 2 ? '#252c37' : '#11151b';
+      for (let i = 0; i < 3200; i++) {
+        ctx.fillStyle = i % 3 === 0 ? '#272f3b' : i % 3 === 1 ? '#1f2630' : '#11151b';
         ctx.fillRect(Math.random() * w, Math.random() * h, 2, 2);
       }
+      // Subtle weathered asphalt tar seams
+      ctx.strokeStyle = 'rgba(9,11,15,0.65)';
+      ctx.lineWidth = 1.5;
+      for (let c = 0; c < 6; c++) {
+        let cx = 24 + Math.random() * (w - 48);
+        let cy = Math.random() * h;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        for (let s = 0; s < 5; s++) {
+          cx += (Math.random() - 0.5) * 32;
+          cy += 12 + Math.random() * 24;
+          ctx.lineTo(cx, cy);
+        }
+        ctx.stroke();
+      }
       // Side road lines
-      ctx.fillStyle = 'rgba(226,232,240,0.42)';
+      ctx.fillStyle = 'rgba(226,232,240,0.45)';
       ctx.fillRect(14, 0, 6, h);
       ctx.fillRect(w - 20, 0, 6, h);
       // Dashed yellow centerline
@@ -362,37 +377,529 @@ export function createCitadelCorridorTexture(): THREE.CanvasTexture {
         ctx.lineTo(w - 22, y);
         ctx.stroke();
       }
+      // Brushed alloy center seam & micro-rivets
+      ctx.fillStyle = 'rgba(148,163,184,0.12)';
+      ctx.fillRect(w / 2 - 4, 0, 8, h);
     },
     1,
     12
   );
 }
 
-const skinTexCache = new Map<number, THREE.CanvasTexture>();
-const clothTexCache = new Map<number, THREE.CanvasTexture>();
+export function createObsidianFloorTexture(): THREE.CanvasTexture {
+  return makeCanvasTex(
+    256,
+    256,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#0d0912';
+      ctx.fillRect(0, 0, w, h);
+      // Basalt fracture grain
+      for (let i = 0; i < 650; i++) {
+        ctx.fillStyle = i % 3 === 0 ? 'rgba(249,115,22,0.05)' : 'rgba(255,255,255,0.035)';
+        ctx.fillRect((i * 73) % w, (i * 139) % h, 2, 2);
+      }
+      // Heavy interlocking dark basalt armor plates with glowing crimson-amber seams
+      ctx.strokeStyle = '#1f162a';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(3, 3, w - 6, h - 6);
+      ctx.strokeStyle = 'rgba(249,115,22,0.28)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(18, 18, w - 36, h - 36);
+      ctx.fillStyle = 'rgba(244,63,94,0.14)';
+      ctx.fillRect(w / 2 - 10, h / 2 - 10, 20, 20);
+      ctx.strokeStyle = 'rgba(251,146,60,0.22)';
+      ctx.beginPath();
+      ctx.moveTo(0, h / 2);
+      ctx.lineTo(18, h / 2);
+      ctx.moveTo(w - 18, h / 2);
+      ctx.lineTo(w, h / 2);
+      ctx.stroke();
+    },
+    18
+  );
+}
 
-export function getZombieSkinTexture(hexColor: number): THREE.CanvasTexture {
-  const cached = skinTexCache.get(hexColor);
+export function createNexusRoadTexture(): THREE.CanvasTexture {
+  return makeCanvasTex(
+    256,
+    512,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#14111b';
+      ctx.fillRect(0, 0, w, h);
+      // Glowing magma-amber causeway border trims
+      ctx.fillStyle = '#ea580c';
+      ctx.fillRect(10, 0, 8, h);
+      ctx.fillRect(w - 18, 0, 8, h);
+      ctx.fillStyle = '#f43f5e';
+      ctx.fillRect(24, 0, 3, h);
+      ctx.fillRect(w - 27, 0, 3, h);
+      ctx.strokeStyle = 'rgba(251,146,60,0.24)';
+      ctx.lineWidth = 3;
+      for (let y = 0; y < h; y += 32) {
+        ctx.beginPath();
+        ctx.moveTo(30, y);
+        ctx.lineTo(w - 30, y);
+        ctx.stroke();
+      }
+      // Center obsidian spine with ember dashes
+      ctx.fillStyle = '#1e1b2e';
+      ctx.fillRect(w / 2 - 12, 0, 24, h);
+      ctx.fillStyle = '#fb923c';
+      for (let y = 16; y < h; y += 64) {
+        ctx.fillRect(w / 2 - 3, y, 6, 28);
+      }
+    },
+    1,
+    12
+  );
+}
+
+export function createObsidianWallTexture(): THREE.CanvasTexture {
+  return makeCanvasTex(
+    256,
+    256,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#181322';
+      ctx.fillRect(0, 0, w, h);
+      // Horizontal ribbed obsidian plating
+      for (let y = 0; y < h; y += 32) {
+        ctx.fillStyle = y % 64 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.22)';
+        ctx.fillRect(0, y, w, 16);
+      }
+      ctx.strokeStyle = '#09070e';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(2, 2, w - 4, h - 4);
+      // Glowing magma conduit stripe near base
+      ctx.fillStyle = '#f43f5e';
+      ctx.fillRect(0, h - 28, w, 10);
+      ctx.fillStyle = '#fb923c';
+      ctx.fillRect(0, h - 25, w, 4);
+    },
+    3
+  );
+}
+
+export function createCryoFloorTexture(): THREE.CanvasTexture {
+  return makeCanvasTex(
+    256,
+    256,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#0c1c2e';
+      ctx.fillRect(0, 0, w, h);
+      // Frosted snow & crystalline specular grain
+      for (let i = 0; i < 800; i++) {
+        ctx.fillStyle = i % 3 === 0 ? 'rgba(186,230,253,0.09)' : 'rgba(56,189,248,0.05)';
+        ctx.fillRect((i * 59) % w, (i * 107) % h, 2, 2);
+      }
+      // Thermal titanium ice-deck panels with glowing glacier seams
+      ctx.strokeStyle = '#1e3a5f';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(3, 3, w - 6, h - 6);
+      ctx.strokeStyle = 'rgba(125,211,252,0.34)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(18, 18, w - 36, h - 36);
+      ctx.fillStyle = 'rgba(56,189,248,0.16)';
+      ctx.fillRect(w / 2 - 12, h / 2 - 12, 24, 24);
+      ctx.strokeStyle = 'rgba(224,242,254,0.28)';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(28, 28);
+      ctx.moveTo(w, h);
+      ctx.lineTo(w - 28, h - 28);
+      ctx.stroke();
+    },
+    18
+  );
+}
+
+export function createCryoRoadTexture(): THREE.CanvasTexture {
+  return makeCanvasTex(
+    256,
+    512,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#12263a';
+      ctx.fillRect(0, 0, w, h);
+      // Heated arctic lane edges with cyan frost strips
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(10, 0, 8, h);
+      ctx.fillRect(w - 18, 0, 8, h);
+      ctx.fillStyle = '#e0f2fe';
+      ctx.fillRect(24, 0, 3, h);
+      ctx.fillRect(w - 27, 0, 3, h);
+      ctx.strokeStyle = 'rgba(186,230,253,0.24)';
+      ctx.lineWidth = 3;
+      for (let y = 0; y < h; y += 32) {
+        ctx.beginPath();
+        ctx.moveTo(30, y);
+        ctx.lineTo(w - 30, y);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#1e3a5f';
+      ctx.fillRect(w / 2 - 12, 0, 24, h);
+      ctx.fillStyle = '#7dd3fc';
+      for (let y = 16; y < h; y += 64) {
+        ctx.fillRect(w / 2 - 3, y, 6, 28);
+      }
+    },
+    1,
+    12
+  );
+}
+
+export function createCryoWallTexture(): THREE.CanvasTexture {
+  return makeCanvasTex(
+    256,
+    256,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#162d47';
+      ctx.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 32) {
+        ctx.fillStyle = y % 64 === 0 ? 'rgba(224,242,254,0.08)' : 'rgba(7,24,41,0.28)';
+        ctx.fillRect(0, y, w, 16);
+      }
+      ctx.strokeStyle = '#0a1929';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(2, 2, w - 4, h - 4);
+      // Frosted thermal conduit band
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(0, h - 30, w, 10);
+      ctx.fillStyle = '#e0f2fe';
+      ctx.fillRect(0, h - 27, w, 4);
+    },
+    3
+  );
+}
+
+export function createVoidFloorTexture(): THREE.CanvasTexture {
+  return makeCanvasTex(
+    256,
+    256,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#0d071b';
+      ctx.fillRect(0, 0, w, h);
+      // Cosmic stardust & violet slate grain
+      for (let i = 0; i < 700; i++) {
+        ctx.fillStyle = i % 5 === 0 ? 'rgba(250,204,21,0.08)' : 'rgba(192,132,252,0.05)';
+        ctx.fillRect((i * 83) % w, (i * 149) % h, 2, 2);
+      }
+      // Gilded astral runic tiles
+      ctx.strokeStyle = '#25144a';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(3, 3, w - 6, h - 6);
+      ctx.strokeStyle = 'rgba(250,204,21,0.28)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(18, 18, w - 36, h - 36);
+      ctx.strokeStyle = 'rgba(192,132,252,0.32)';
+      ctx.beginPath();
+      ctx.arc(w / 2, h / 2, 24, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(250,204,21,0.16)';
+      ctx.fillRect(w / 2 - 6, h / 2 - 6, 12, 12);
+    },
+    18
+  );
+}
+
+export function createVoidRoadTexture(): THREE.CanvasTexture {
+  return makeCanvasTex(
+    256,
+    512,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#150b2b';
+      ctx.fillRect(0, 0, w, h);
+      // Gilded celestial lane borders & violet pulse rails
+      ctx.fillStyle = '#eab308';
+      ctx.fillRect(10, 0, 7, h);
+      ctx.fillRect(w - 17, 0, 7, h);
+      ctx.fillStyle = '#c084fc';
+      ctx.fillRect(23, 0, 4, h);
+      ctx.fillRect(w - 27, 0, 4, h);
+      ctx.strokeStyle = 'rgba(216,180,254,0.24)';
+      ctx.lineWidth = 3;
+      for (let y = 0; y < h; y += 32) {
+        ctx.beginPath();
+        ctx.moveTo(30, y);
+        ctx.lineTo(w - 30, y);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#231247';
+      ctx.fillRect(w / 2 - 12, 0, 24, h);
+      ctx.fillStyle = '#facc15';
+      for (let y = 16; y < h; y += 64) {
+        ctx.fillRect(w / 2 - 3, y, 6, 28);
+      }
+    },
+    1,
+    12
+  );
+}
+
+export function createVoidWallTexture(): THREE.CanvasTexture {
+  return makeCanvasTex(
+    256,
+    256,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#190d30';
+      ctx.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 32) {
+        ctx.fillStyle = y % 64 === 0 ? 'rgba(250,204,21,0.05)' : 'rgba(0,0,0,0.28)';
+        ctx.fillRect(0, y, w, 16);
+      }
+      ctx.strokeStyle = '#0a0516';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(2, 2, w - 4, h - 4);
+      // Violet & gold astral vein trim
+      ctx.fillStyle = '#c084fc';
+      ctx.fillRect(0, h - 30, w, 10);
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(0, h - 27, w, 4);
+    },
+    3
+  );
+}
+
+export function createFrontierMeadowTexture(): THREE.CanvasTexture {
+  return makeCanvasTex(
+    512,
+    512,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#25311e';
+      ctx.fillRect(0, 0, w, h);
+      // Warm autumn prairie soil & moss patches
+      for (let i = 0; i < 48; i++) {
+        const gx = (i * 97 + 41) % w;
+        const gy = (i * 131 + 29) % h;
+        const r = 24 + (i % 5) * 14;
+        const g = ctx.createRadialGradient(gx, gy, 3, gx, gy, r);
+        g.addColorStop(
+          0,
+          i % 3 === 0 ? 'rgba(72,58,34,0.42)' : i % 3 === 1 ? 'rgba(54,83,38,0.45)' : 'rgba(92,76,42,0.3)'
+        );
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(gx, gy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      for (let i = 0; i < 3600; i++) {
+        ctx.fillStyle =
+          i % 5 === 0 ? '#3f5a2c' : i % 5 === 1 ? '#2d4121' : i % 5 === 2 ? '#5c4d2e' : i % 5 === 3 ? '#1c2817' : '#6b5e36';
+        ctx.fillRect((i * 73) % w, (i * 151) % h, 2, 4 + (i % 5));
+      }
+    },
+    38
+  );
+}
+
+export function createFrontierDirtRoadTexture(): THREE.CanvasTexture {
+  return makeCanvasTex(
+    256,
+    512,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#4c3e2e';
+      ctx.fillRect(0, 0, w, h);
+      // Grassy shoulder edges
+      ctx.fillStyle = 'rgba(42,60,30,0.65)';
+      ctx.fillRect(0, 0, 18, h);
+      ctx.fillRect(w - 18, 0, 18, h);
+      // Twin compacted tire tracks
+      ctx.fillStyle = 'rgba(48,36,24,0.58)';
+      ctx.fillRect(54, 0, 34, h);
+      ctx.fillRect(w - 88, 0, 34, h);
+      // Gravel & dry pebble grain
+      for (let i = 0; i < 3200; i++) {
+        ctx.fillStyle = i % 3 === 0 ? 'rgba(138,118,92,0.32)' : i % 3 === 1 ? 'rgba(34,25,18,0.28)' : 'rgba(96,80,58,0.26)';
+        ctx.fillRect((i * 67) % w, (i * 113) % h, 3, 3);
+      }
+    },
+    1,
+    18
+  );
+}
+
+export function createTimberPlankTexture(baseHex = '#6b4226', grainHex = '#3a2112'): THREE.CanvasTexture {
+  return makeCanvasTex(
+    256,
+    256,
+    (ctx, w, h) => {
+      ctx.fillStyle = baseHex;
+      ctx.fillRect(0, 0, w, h);
+      const plankH = 32;
+      for (let y = 0; y < h; y += plankH) {
+        ctx.fillStyle = (y / plankH) % 2 === 0 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.12)';
+        ctx.fillRect(0, y, w, plankH - 3);
+        ctx.fillStyle = grainHex;
+        ctx.fillRect(0, y + plankH - 3, w, 3);
+        // Subtle vertical board seam
+        const seamX = (((y / plankH) * 89 + 40) % (w - 40)) + 20;
+        ctx.fillRect(seamX, y, 2, plankH);
+      }
+      for (let i = 0; i < 650; i++) {
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(0,0,0,0.12)' : 'rgba(255,235,205,0.06)';
+        ctx.fillRect((i * 53) % w, (i * 19) % h, 14, 1.5);
+      }
+    },
+    2
+  );
+}
+
+export function createStuccoWallTexture(baseHex = '#a89f91', trimHex = '#57534e'): THREE.CanvasTexture {
+  return makeCanvasTex(
+    256,
+    256,
+    (ctx, w, h) => {
+      ctx.fillStyle = baseHex;
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 1800; i++) {
+        ctx.fillStyle = i % 3 === 0 ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.09)';
+        ctx.fillRect((i * 83) % w, (i * 137) % h, 3, 3);
+      }
+      // Subtle plaster ashlar joints
+      ctx.strokeStyle = 'rgba(0,0,0,0.16)';
+      ctx.lineWidth = 2;
+      for (let y = 0; y < h; y += 64) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(w, y);
+        ctx.stroke();
+      }
+      ctx.fillStyle = trimHex;
+      ctx.fillRect(0, h - 20, w, 20);
+    },
+    2
+  );
+}
+
+export function createSidewalkTexture(): THREE.CanvasTexture {
+  return makeCanvasTex(
+    256,
+    256,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#3b4252';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 4;
+      for (let i = 0; i <= w; i += 64) {
+        ctx.beginPath();
+        ctx.moveTo(i, 0);
+        ctx.lineTo(i, h);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(0, i);
+        ctx.lineTo(w, i);
+        ctx.stroke();
+      }
+      for (let i = 0; i < 900; i++) {
+        ctx.fillStyle = i % 2 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.14)';
+        ctx.fillRect(Math.random() * w, Math.random() * h, 2, 2);
+      }
+    },
+    1,
+    12
+  );
+}
+
+export function createGrateTexture(): THREE.CanvasTexture {
+  return makeCanvasTex(128, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#090d14';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(0, 0, w, 10);
+    ctx.fillRect(0, h - 10, w, 10);
+    ctx.fillRect(0, 0, 10, h);
+    ctx.fillRect(w - 10, 0, 10, h);
+    for (let x = 14; x < w - 14; x += 14) {
+      ctx.fillRect(x, 10, 6, h - 20);
+    }
+    ctx.fillRect(10, h / 2 - 4, w - 20, 8);
+  });
+}
+
+export function createTechPanelTexture(accentHex = '#38bdf8'): THREE.CanvasTexture {
+  return makeCanvasTex(256, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#0b1322';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(4, 4, w - 8, h - 8);
+    ctx.strokeStyle = accentHex;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(18, 18, w - 36, h - 36);
+    for (let y = 36; y < h - 32; y += 22) {
+      ctx.fillStyle = y % 44 === 0 ? accentHex : 'rgba(148,163,184,0.3)';
+      ctx.fillRect(32, y, 28 + ((y * 17) % 120), 6);
+    }
+    ctx.fillStyle = '#22c55e';
+    ctx.fillRect(w - 42, 32, 10, 10);
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(w - 42, 48, 10, 10);
+  });
+}
+
+const skinTexCache = new Map<string, THREE.CanvasTexture>();
+const clothTexCache = new Map<string, THREE.CanvasTexture>();
+
+export function getZombieSkinTexture(hexColor: number, mapStage: number = 1): THREE.CanvasTexture {
+  const key = `${hexColor}:${mapStage}`;
+  const cached = skinTexCache.get(key);
   if (cached) return cached;
   const tex = makeCanvasTex(256, 256, (ctx, w, h) => {
     const col = new THREE.Color(hexColor);
     ctx.fillStyle = `#${col.getHexString()}`;
     ctx.fillRect(0, 0, w, h);
+
+    // Map-themed mottling & bruising
     for (let i = 0; i < 42; i++) {
       const x = Math.random() * w;
       const y = Math.random() * h;
       const r = 10 + Math.random() * 28;
       const g = ctx.createRadialGradient(x, y, 2, x, y, r);
-      g.addColorStop(0, i % 3 === 0 ? 'rgba(69,10,10,0.44)' : 'rgba(15,23,42,0.32)');
+      if (mapStage === 2) {
+        g.addColorStop(0, i % 2 === 0 ? 'rgba(132,204,22,0.42)' : 'rgba(20,40,12,0.38)');
+      } else if (mapStage === 3) {
+        g.addColorStop(0, i % 3 === 0 ? 'rgba(56,189,248,0.34)' : 'rgba(15,23,42,0.34)');
+      } else if (mapStage === 4) {
+        g.addColorStop(0, i % 3 === 0 ? 'rgba(249,115,22,0.42)' : 'rgba(12,6,6,0.52)');
+      } else if (mapStage === 5) {
+        g.addColorStop(0, i % 2 === 0 ? 'rgba(224,242,254,0.42)' : 'rgba(14,116,144,0.36)');
+      } else if (mapStage === 6) {
+        g.addColorStop(0, i % 2 === 0 ? 'rgba(192,132,252,0.38)' : 'rgba(30,10,60,0.48)');
+      } else if (mapStage === 7) {
+        g.addColorStop(0, i % 2 === 0 ? 'rgba(120,74,40,0.4)' : 'rgba(42,32,22,0.36)');
+      } else {
+        g.addColorStop(0, i % 3 === 0 ? 'rgba(69,10,10,0.44)' : 'rgba(15,23,42,0.32)');
+      }
       g.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
     }
-    ctx.strokeStyle = 'rgba(24,12,20,0.48)';
-    ctx.lineWidth = 1.4;
-    for (let v = 0; v < 24; v++) {
+
+    // Map-themed veins / cracks / frost fissures
+    if (mapStage === 2) {
+      ctx.strokeStyle = 'rgba(163,230,53,0.68)';
+      ctx.lineWidth = 1.7;
+    } else if (mapStage === 3) {
+      ctx.strokeStyle = 'rgba(56,189,248,0.56)';
+      ctx.lineWidth = 1.4;
+    } else if (mapStage === 4) {
+      ctx.strokeStyle = 'rgba(251,146,60,0.82)';
+      ctx.lineWidth = 2.0;
+    } else if (mapStage === 5) {
+      ctx.strokeStyle = 'rgba(186,230,253,0.72)';
+      ctx.lineWidth = 1.5;
+    } else if (mapStage === 6) {
+      ctx.strokeStyle = 'rgba(216,180,254,0.66)';
+      ctx.lineWidth = 1.6;
+    } else if (mapStage === 7) {
+      ctx.strokeStyle = 'rgba(78,46,24,0.54)';
+      ctx.lineWidth = 1.5;
+    } else {
+      ctx.strokeStyle = 'rgba(24,12,20,0.48)';
+      ctx.lineWidth = 1.4;
+    }
+    for (let v = 0; v < 26; v++) {
       let vx = Math.random() * w;
       let vy = Math.random() * h;
       ctx.beginPath();
@@ -404,22 +911,37 @@ export function getZombieSkinTexture(hexColor: number): THREE.CanvasTexture {
       }
       ctx.stroke();
     }
-    for (let i = 0; i < 700; i++) {
-      ctx.fillStyle = Math.random() > 0.75 ? 'rgba(127,29,29,0.45)' : 'rgba(0,0,0,0.22)';
+
+    // Fine surface speckles (embers, frost crystals, starlight, dust, or grime)
+    for (let i = 0; i < 650; i++) {
+      if (mapStage === 4) {
+        ctx.fillStyle = Math.random() > 0.82 ? 'rgba(253,186,116,0.68)' : 'rgba(10,5,5,0.34)';
+      } else if (mapStage === 5) {
+        ctx.fillStyle = Math.random() > 0.72 ? 'rgba(240,249,255,0.65)' : 'rgba(12,74,110,0.25)';
+      } else if (mapStage === 6) {
+        ctx.fillStyle = Math.random() > 0.84 ? 'rgba(250,204,21,0.75)' : 'rgba(15,5,35,0.28)';
+      } else if (mapStage === 2) {
+        ctx.fillStyle = Math.random() > 0.8 ? 'rgba(190,242,100,0.55)' : 'rgba(0,0,0,0.22)';
+      } else {
+        ctx.fillStyle = Math.random() > 0.75 ? 'rgba(127,29,29,0.45)' : 'rgba(0,0,0,0.22)';
+      }
       ctx.fillRect(Math.random() * w, Math.random() * h, 2, 2);
     }
   });
-  skinTexCache.set(hexColor, tex);
+  skinTexCache.set(key, tex);
   return tex;
 }
 
-export function getZombieClothTexture(hexColor: number): THREE.CanvasTexture {
-  const cached = clothTexCache.get(hexColor);
+export function getZombieClothTexture(hexColor: number, mapStage: number = 1): THREE.CanvasTexture {
+  const key = `${hexColor}:${mapStage}`;
+  const cached = clothTexCache.get(key);
   if (cached) return cached;
   const tex = makeCanvasTex(256, 256, (ctx, w, h) => {
     const col = new THREE.Color(hexColor);
     ctx.fillStyle = `#${col.getHexString()}`;
     ctx.fillRect(0, 0, w, h);
+
+    // Base woven texture
     ctx.strokeStyle = 'rgba(0,0,0,0.18)';
     ctx.lineWidth = 1;
     for (let i = 0; i < w; i += 6) {
@@ -432,12 +954,99 @@ export function getZombieClothTexture(hexColor: number): THREE.CanvasTexture {
       ctx.lineTo(w, i);
       ctx.stroke();
     }
-    for (let i = 0; i < 28; i++) {
+
+    // Map-specific garment print/pattern
+    if (mapStage === 1) {
+      // Military woodland camo blotches
+      for (let i = 0; i < 30; i++) {
+        ctx.fillStyle = i % 3 === 0 ? 'rgba(38,54,28,0.52)' : i % 3 === 1 ? 'rgba(68,55,34,0.42)' : 'rgba(18,24,16,0.45)';
+        ctx.beginPath();
+        ctx.ellipse(Math.random() * w, Math.random() * h, 14 + Math.random() * 24, 9 + Math.random() * 16, Math.random() * Math.PI, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (mapStage === 2) {
+      // Industrial Hazmat caution diagonal stripe band
+      ctx.save();
+      ctx.fillStyle = 'rgba(234,179,8,0.55)';
+      ctx.fillRect(0, h * 0.64, w, 28);
+      ctx.fillStyle = 'rgba(15,23,42,0.78)';
+      for (let sx = -40; sx < w + 40; sx += 26) {
+        ctx.beginPath();
+        ctx.moveTo(sx, h * 0.64);
+        ctx.lineTo(sx + 13, h * 0.64);
+        ctx.lineTo(sx - 5, h * 0.64 + 28);
+        ctx.lineTo(sx - 18, h * 0.64 + 28);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    } else if (mapStage === 3) {
+      // Cleanroom lab coat seams & cyan bio-containment trim
+      ctx.strokeStyle = 'rgba(56,189,248,0.45)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(10, 10, w - 20, h - 20);
+      ctx.fillStyle = 'rgba(14,165,233,0.34)';
+      ctx.fillRect(0, h * 0.46, w, 8);
+    } else if (mapStage === 4) {
+      // Scorched magma-veined armor plates
+      ctx.strokeStyle = 'rgba(249,115,22,0.55)';
+      ctx.lineWidth = 2.2;
+      for (let i = 0; i < 14; i++) {
+        ctx.beginPath();
+        let px = Math.random() * w;
+        let py = Math.random() * h;
+        ctx.moveTo(px, py);
+        for (let k = 0; k < 4; k++) {
+          px += (Math.random() - 0.5) * 44;
+          py += (Math.random() - 0.5) * 44;
+          ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      }
+    } else if (mapStage === 5) {
+      // Quilted polar parka diamond baffles & snow dusting
+      ctx.strokeStyle = 'rgba(224,242,254,0.32)';
+      ctx.lineWidth = 2;
+      for (let d = -h; d < w + h; d += 28) {
+        ctx.beginPath();
+        ctx.moveTo(d, 0);
+        ctx.lineTo(d + h, h);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(d, h);
+        ctx.lineTo(d + h, 0);
+        ctx.stroke();
+      }
+    } else if (mapStage === 6) {
+      // Astral gilded filigree stripes & starlight specks
+      ctx.fillStyle = 'rgba(250,204,21,0.42)';
+      ctx.fillRect(0, h * 0.18, w, 6);
+      ctx.fillRect(0, h * 0.78, w, 6);
+      for (let i = 0; i < 80; i++) {
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(250,204,21,0.68)' : 'rgba(216,180,254,0.58)';
+        ctx.fillRect(Math.random() * w, Math.random() * h, 2.5, 2.5);
+      }
+    } else if (mapStage === 7) {
+      // Rustic frontier flannel plaid weave
+      ctx.fillStyle = 'rgba(30,15,8,0.28)';
+      for (let i = 0; i < w; i += 32) {
+        ctx.fillRect(i, 0, 8, h);
+        ctx.fillRect(0, i, w, 8);
+      }
+      ctx.fillStyle = 'rgba(217,119,6,0.22)';
+      for (let i = 16; i < w; i += 32) {
+        ctx.fillRect(i, 0, 3, h);
+        ctx.fillRect(0, i, w, 3);
+      }
+    }
+
+    // Dirt, gore & wear stains
+    for (let i = 0; i < 24; i++) {
       const x = Math.random() * w;
       const y = Math.random() * h;
-      const r = 12 + Math.random() * 32;
+      const r = 12 + Math.random() * 30;
       const g = ctx.createRadialGradient(x, y, 2, x, y, r);
-      g.addColorStop(0, i % 2 === 0 ? 'rgba(85,14,14,0.5)' : 'rgba(10,12,16,0.45)');
+      g.addColorStop(0, i % 2 === 0 ? 'rgba(85,14,14,0.44)' : 'rgba(10,12,16,0.4)');
       g.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = g;
       ctx.beginPath();
@@ -445,7 +1054,7 @@ export function getZombieClothTexture(hexColor: number): THREE.CanvasTexture {
       ctx.fill();
     }
   });
-  clothTexCache.set(hexColor, tex);
+  clothTexCache.set(key, tex);
   return tex;
 }
 

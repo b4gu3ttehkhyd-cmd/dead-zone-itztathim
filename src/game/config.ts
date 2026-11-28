@@ -15,7 +15,7 @@ export type WeaponId =
 
 export type ArmorId = 'tier0' | 'tier1' | 'tier2' | 'tier3' | 'tier4' | 'tier5' | 'tier6' | 'tier7';
 export type BioPerkId = 'agility' | 'stamina' | 'regen' | 'scavenger';
-export type AbilityId = 'freeze' | 'heal' | 'speed' | 'overdrive';
+export type AbilityId = 'freeze' | 'heal' | 'speed' | 'overdrive' | 'flight';
 export type AmmoModId = 'none' | 'cryo' | 'fire' | 'lightning';
 export type CamoId =
   | 'default'
@@ -492,8 +492,8 @@ export const CAMOS: Record<CamoId, CamoDef> = {
     name: 'Urban Hex Digital',
     rarity: 'tactical',
     cost: 450,
-    animated: false,
-    desc: 'Precision hexagonal urban slate and titanium tactical geometry.',
+    animated: true,
+    desc: 'Angular titanium hex side-shrouds, vented muzzle compensator & pulsing tactical laser module.',
     primaryHex: '#475569',
     secondaryHex: '#1e293b',
     accentHex: '#cbd5e1',
@@ -503,8 +503,8 @@ export const CAMOS: Record<CamoId, CamoDef> = {
     name: 'Desert Viper',
     rarity: 'tactical',
     cost: 650,
-    animated: false,
-    desc: 'Arid sand & bronze tiger-stripe coating with anodized trim.',
+    animated: true,
+    desc: 'Serrated brass heat-shield vents, fang stabilizer fins & reactive desert-mirage thermal glow.',
     primaryHex: '#b48a54',
     secondaryHex: '#5c4023',
     accentHex: '#f59e0b',
@@ -514,9 +514,9 @@ export const CAMOS: Record<CamoId, CamoDef> = {
     name: 'Crimson Carbon',
     rarity: 'spec_ops',
     cost: 1200,
-    animated: false,
+    animated: true,
     milestone: { stat: 'totalKills', target: 35, label: '35 Total Kills' },
-    desc: 'Gloss-coated 3K carbon fiber weave with anodized crimson accents.',
+    desc: 'Swept 3K carbon-fiber aero winglets, crimson muzzle fangs & fire-reactive overdrive vents.',
     primaryHex: '#1e1b22',
     secondaryHex: '#991b1b',
     accentHex: '#ef4444',
@@ -526,9 +526,9 @@ export const CAMOS: Record<CamoId, CamoDef> = {
     name: 'Arctic Cryo-Shard',
     rarity: 'spec_ops',
     cost: 1600,
-    animated: false,
+    animated: true,
     milestone: { stat: 'headshots', target: 15, label: '15 Run Headshots' },
-    desc: 'Pearlescent frost-shard alloy with glacier blue crystalline trim.',
+    desc: 'Glacial barrel blades, cryo-coolant manifolds & levitating frost shards spinning along the frame.',
     primaryHex: '#cbd5e1',
     secondaryHex: '#0284c7',
     accentHex: '#7dd3fc',
@@ -539,7 +539,7 @@ export const CAMOS: Record<CamoId, CamoDef> = {
     rarity: 'animated',
     cost: 2800,
     animated: true,
-    desc: 'Animated bioluminescent emerald veins pulsing across dark titanium.',
+    desc: 'Twin pressurized mutagen canisters, hazard collars & surging bioluminescent plasma coils.',
     primaryHex: '#064e3b',
     secondaryHex: '#052e16',
     accentHex: '#34d399',
@@ -550,7 +550,7 @@ export const CAMOS: Record<CamoId, CamoDef> = {
     rarity: 'animated',
     cost: 4200,
     animated: true,
-    desc: 'Scrolling holographic cyan-magenta circuit traces that flare on fire.',
+    desc: 'Levitating holo-rails, counter-rotating neon barrel gyro ring & firing plasma data surges.',
     primaryHex: '#0f172a',
     secondaryHex: '#0284c7',
     accentHex: '#22d3ee',
@@ -561,7 +561,7 @@ export const CAMOS: Record<CamoId, CamoDef> = {
     rarity: 'animated',
     cost: 5800,
     animated: true,
-    desc: 'Volcanic obsidian crust split by flowing incandescent magma fissures.',
+    desc: 'Breathing volcanic obsidian armor plates, magma muzzle fangs & orbiting incandescent embers.',
     primaryHex: '#18181b',
     secondaryHex: '#9a3412',
     accentHex: '#f97316',
@@ -572,7 +572,7 @@ export const CAMOS: Record<CamoId, CamoDef> = {
     rarity: 'animated',
     cost: 7500,
     animated: true,
-    desc: 'Swirling deep-space violet plasma cloud with iridescent clearcoat.',
+    desc: 'Dark-matter containment prongs, orbiting GLSL plasma singularity ring & levitating void prisms.',
     primaryHex: '#1e1b4b',
     secondaryHex: '#7e22ce',
     accentHex: '#e879f9',
@@ -584,7 +584,7 @@ export const CAMOS: Record<CamoId, CamoDef> = {
     cost: 12000,
     animated: true,
     milestone: { stat: 'bestWave', target: 10, label: 'Reach Wave 10' },
-    desc: 'Mastery-grade liquid Damascus 24K gold with prismatic shimmer waves.',
+    desc: 'Mastery 24K royal filigree shroud, gilded crown fins & orbiting prismatic diamond satellites.',
     primaryHex: '#f59e0b',
     secondaryHex: '#78350f',
     accentHex: '#fef08a',
@@ -722,6 +722,16 @@ export const ABILITIES: Record<AbilityId, AbilityDef> = {
     durationPerLv: 1.5,
     cooldown: 30,
     color: '#f43f5e',
+  },
+  flight: {
+    id: 'flight',
+    name: 'Aero Flight',
+    desc: 'Engage tactical thrusters to fly for 10s ([SPACE] Up • [Q] Down).',
+    cost: 25000,
+    baseDuration: 10.0,
+    durationPerLv: 1.5,
+    cooldown: 60,
+    color: '#818cf8',
   },
 };
 
@@ -942,10 +952,41 @@ export const MYSTERY_POOL: Array<{ id: WeaponId; weight: number }> = [
   { id: 'railgun', weight: 4 },
 ];
 
-export const MAP_NAMES: Record<1 | 2 | 3, string> = {
+export type MapStage = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+
+export function getMapStageForWave(wave: number): MapStage {
+  if (wave >= 61) return 7;
+  if (wave >= 51) return 6;
+  if (wave >= 41) return 5;
+  if (wave >= 31) return 4;
+  if (wave >= 21) return 3;
+  if (wave >= 11) return 2;
+  return 1;
+}
+
+export function clampMapStage(raw: unknown, fallbackWave?: number): MapStage {
+  if (raw === 7) return 7;
+  if (raw === 6) return 6;
+  if (raw === 5) return 5;
+  if (raw === 4) return 4;
+  if (raw === 3) return 3;
+  if (raw === 2) return 2;
+  if (raw === 1) return 1;
+  return fallbackWave !== undefined ? getMapStageForWave(fallbackWave) : 1;
+}
+
+export function getMapHalfExtent(stage: MapStage): number {
+  return stage === 7 ? 112.5 : 52.5;
+}
+
+export const MAP_NAMES: Record<MapStage, string> = {
   1: 'Military Outpost',
   2: 'Toxic Reactor Yard',
   3: 'Bio-Research Citadel',
+  4: 'Obsidian Rift Nexus',
+  5: 'Cryo Spire Outpost',
+  6: 'Astral Void Sanctuary',
+  7: 'Shattered Frontier Valley',
 };
 
 export interface WeaponMasteryRankDef {
@@ -1185,6 +1226,7 @@ export interface SavedCoopPlayerSnapshot {
   maxGrenades: number;
   minesOwned: number;
   turretsOwned: number;
+  healingTurretsOwned?: number;
   empCharge: number;
 }
 
@@ -1195,7 +1237,7 @@ export interface SavedRunSnapshot {
   coopRoomCode?: string | null;
   coopPlayers?: SavedCoopPlayerSnapshot[];
   wave: number;
-  mapStage: 1 | 2 | 3;
+  mapStage: MapStage;
   credits: number;
   score: number;
   kills: number;
@@ -1219,6 +1261,7 @@ export interface SavedRunSnapshot {
   maxGrenades: number;
   minesOwned: number;
   turretsOwned: number;
+  healingTurretsOwned?: number;
   empCharge: number;
   npc: SavedRunNpcSnapshot;
   savedAt: string;
@@ -1269,7 +1312,7 @@ export interface CoopLeaderboardEntry {
   hostName: string;
   playerCount: number;
   wave: number;
-  mapStage: 1 | 2 | 3;
+  mapStage: MapStage;
   combinedScore: number;
   combinedKills: number;
   combinedHeadshots: number;
@@ -1288,7 +1331,7 @@ export interface OnlinePlayerEntry {
   equippedTitles?: PlayerTitleId[];
   status: OnlinePlayerStatus;
   wave: number;
-  mapStage: 1 | 2 | 3;
+  mapStage: MapStage;
   coopRoomCode: string | null;
   coopPlayers: number;
   coopMaxPlayers: number;
@@ -1335,13 +1378,69 @@ export interface BountyState {
   kind?: string;
 }
 
+export type RandomEventId = 'low_gravity' | 'double_credits' | 'infinite_ammo' | 'overdrive_rush';
+
+export interface RandomEventDef {
+  id: RandomEventId;
+  name: string;
+  shortName: string;
+  summary: string;
+  accentColor: 'cyan' | 'amber' | 'emerald' | 'fuchsia';
+}
+
+export interface RandomEventState {
+  id: RandomEventId;
+  timer: number;
+  duration: number;
+  wave: number;
+}
+
+export const RANDOM_EVENT_DURATION = 30;
+export const RANDOM_EVENT_ORDER: RandomEventId[] = [
+  'low_gravity',
+  'double_credits',
+  'infinite_ammo',
+  'overdrive_rush',
+];
+
+export const RANDOM_EVENTS: Record<RandomEventId, RandomEventDef> = {
+  low_gravity: {
+    id: 'low_gravity',
+    name: 'LOW GRAVITY',
+    shortName: 'LOW GRAV',
+    summary: 'Moon-jump physics & floating debris for 30s',
+    accentColor: 'cyan',
+  },
+  double_credits: {
+    id: 'double_credits',
+    name: 'DOUBLE CREDITS',
+    shortName: '2X CREDITS',
+    summary: 'All zombie & boss kills pay 2× credits for 30s',
+    accentColor: 'amber',
+  },
+  infinite_ammo: {
+    id: 'infinite_ammo',
+    name: 'INFINITE AMMO',
+    shortName: 'INF AMMO',
+    summary: 'Bottomless magazines, grenades & deployables for 30s',
+    accentColor: 'emerald',
+  },
+  overdrive_rush: {
+    id: 'overdrive_rush',
+    name: 'HYPER OVERDRIVE',
+    shortName: 'OVERDRIVE',
+    summary: 'Unlimited stamina, +30% speed & faster fire rate for 30s',
+    accentColor: 'fuchsia',
+  },
+};
+
 export interface HudSnapshot {
   screen: 'menu' | 'playing' | 'paused' | 'shop' | 'npc' | 'gameover';
   equippedTitle?: PlayerTitleId | null;
   equippedTitles?: PlayerTitleId[];
   pointerLocked: boolean;
   wave: number;
-  mapStage: 1 | 2 | 3;
+  mapStage: MapStage;
   zombiesRemaining: number;
   queuedToSpawn: number;
   credits: number;
@@ -1379,7 +1478,9 @@ export interface HudSnapshot {
   minesPlaced: number;
   turretsOwned: number;
   turretsPlaced: number;
-  deployPreview: 'mine' | 'turret' | null;
+  healingTurretsOwned: number;
+  healingTurretsPlaced: number;
+  deployPreview: 'mine' | 'turret' | 'healingTurret' | null;
   turretOverheat: number;
   turretCooling: boolean;
   meleeCd: number;
@@ -1391,14 +1492,44 @@ export interface HudSnapshot {
   rapidFireTimer: number;
   instaKillTimer: number;
   doubleCreditsTimer: number;
+  randomEvent: RandomEventState | null;
   flashlightOn: boolean;
   musicEnabled: boolean;
   sfxEnabled: boolean;
   lightQuality: number;
+  dynamicLights: boolean;
+  dayCyclePhase: number;
   fps: number;
   boss: { name: string; hp: number; maxHp: number; enraged: boolean } | null;
+  bosses: Array<{ id: number; name: string; hp: number; maxHp: number; enraged: boolean }>;
   doorPrompt: DoorPromptState | null;
+  healingTurretPrompt: { id: string; hp: number; maxHp: number; repairCost: number } | null;
   mysteryPrompt: { dist: number; cost: number; cooldownWaves: number; rolling: boolean } | null;
+  trapPrompt: {
+    id: string;
+    name: string;
+    kind: 'tesla' | 'cryo' | 'flame';
+    cost: number;
+    activeTimer: number;
+    activeMax: number;
+    cooldownTimer: number;
+    cooldownMax: number;
+    globalCooldown: number;
+  } | null;
+  trapStatuses: Array<{
+    id: string;
+    name: string;
+    kind: 'tesla' | 'cryo' | 'flame';
+    activeTimer: number;
+    activeMax: number;
+    cooldownTimer: number;
+    cooldownMax: number;
+  }>;
+  zipLinePrompt: {
+    id: string;
+    label: string;
+    riding: boolean;
+  } | null;
   bounty: BountyState | null;
   toast: string | null;
   banner: { title: string; subtitle: string; tone: 'emerald' | 'amber' | 'rose' | 'cyan' } | null;
@@ -1441,6 +1572,7 @@ export interface HudSnapshot {
   devPanelOpen: boolean;
   godMode: boolean;
   devFlight: boolean;
+  abilityFlightActive: boolean;
   devNoclip: boolean;
   devSpeedMult: number;
   devZeroCooldowns: boolean;
@@ -1454,8 +1586,15 @@ export interface HudSnapshot {
   thirdPerson: boolean;
   inspectingWeapon: boolean;
   localDowned: boolean;
+  allDownedAwaitingAdmin: boolean;
   reviveTeammatePrompt: { name: string; progress: number } | null;
   revivedByProgress: { byName: string; progress: number } | null;
+  minimapMode: 'follow' | 'full';
+  minimapExpanded: boolean;
+  playerCoords: { x: number; z: number; heading: string };
+  zombieClusterStats: { clusterCount: number; largestCluster: number; bossCount: number };
+  missionFailSaveDeleted: boolean;
+  runMode: SavedRunMode;
   coop: MultiplayerLobbyState;
 }
 
@@ -1473,6 +1612,7 @@ export type MobileControlId =
   | 'emp'
   | 'mine'
   | 'turret'
+  | 'healingTurret'
   | 'rush'
   | 'squadOrder'
   | 'weaponBar'
@@ -1509,6 +1649,7 @@ export const MOBILE_CONTROL_META: Record<MobileControlId, { label: string; short
   emp: { label: 'Orbital EMP', short: 'EMP' },
   mine: { label: 'C4 Proximity Mine', short: 'C4 MINE' },
   turret: { label: 'Auto-Turret', short: 'TURRET' },
+  healingTurret: { label: 'Healing Turret', short: 'HEAL BOT' },
   rush: { label: 'Rush Wave', short: 'RUSH' },
   squadOrder: { label: 'Squad Follow / Hold', short: 'SQUAD' },
   weaponBar: { label: 'Weapon Switcher', short: 'WEAPONS' },
@@ -1530,6 +1671,7 @@ export const MOBILE_CONTROL_IDS: MobileControlId[] = [
   'emp',
   'mine',
   'turret',
+  'healingTurret',
   'rush',
   'squadOrder',
   'weaponBar',
@@ -1558,6 +1700,7 @@ export const DEFAULT_MOBILE_LAYOUT: MobileHudLayout = {
     emp: { x: 81, y: 36, scale: 1.02 },
     mine: { x: 92, y: 22, scale: 0.92 },
     turret: { x: 81, y: 22, scale: 0.92 },
+    healingTurret: { x: 70, y: 22, scale: 0.92 },
     squadOrder: { x: 8, y: 50, scale: 0.95 },
     rush: { x: 19, y: 50, scale: 0.92 },
     weaponBar: { x: 42, y: 90, scale: 1.0 },
@@ -1699,12 +1842,17 @@ export function saveUiScaleSettings(settings: UiScaleSettings): void {
 export function detectIsMobileDevice(): boolean {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
   const ua = navigator.userAgent || '';
-  const mobileUa = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|Tablet/i.test(ua);
+  const isCrOS = /CrOS/i.test(ua);
+  const mobileUa = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|Tablet/i.test(ua) && !isCrOS;
   const isIpadOs = navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
   const coarsePointer = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
   const noHover = typeof window.matchMedia === 'function' && window.matchMedia('(hover: none)').matches;
   const hasTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
   const smallViewport = Math.min(window.innerWidth, window.innerHeight) <= 900;
+  if (isCrOS && !noHover) {
+    // Chromebook with physical keyboard/touchpad should default to PC controls
+    return false;
+  }
   return mobileUa || isIpadOs || (coarsePointer && noHover) || (hasTouch && coarsePointer && smallViewport);
 }
 

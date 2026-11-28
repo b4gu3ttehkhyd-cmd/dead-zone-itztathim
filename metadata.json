@@ -2,5 +2,5 @@
   "name": "Dead Zone 3D",
   "description": "3D first-person tactical zombie survival shooter with 11 upgradeable weapons, 3 distinct maps, bosses, AI squad mate, deployable turrets & C4, elemental ammo mods, and special abilities.",
   "requestFramePermissions": [],
-  "majorCapabilities": []
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

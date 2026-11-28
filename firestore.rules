@@ -103,7 +103,7 @@ service cloud.firestore {
         && (!('coopRoomCode' in run) || run.coopRoomCode == null || (run.coopRoomCode is string && run.coopRoomCode.size() <= 10))
         && (!('coopPlayers' in run) || (run.coopPlayers is list && run.coopPlayers.size() <= 4))
         && run.wave is number && run.wave >= 1 && run.wave <= 10000
-        && run.mapStage is number && run.mapStage >= 1 && run.mapStage <= 3
+        && run.mapStage is number && run.mapStage >= 1 && run.mapStage <= 7
         && run.credits is number && run.credits >= 0 && run.credits <= 100000000
         && run.score is number && run.score >= 0 && run.score <= 1000000000
         && run.kills is number && run.kills >= 0 && run.kills <= 10000000
@@ -175,7 +175,7 @@ service cloud.firestore {
         && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 20
         && data.playerCount is number && data.playerCount >= 2 && data.playerCount <= 4
         && data.wave is number && data.wave >= 1 && data.wave <= 10000
-        && data.mapStage is number && data.mapStage >= 1 && data.mapStage <= 3
+        && data.mapStage is number && data.mapStage >= 1 && data.mapStage <= 7
         && data.combinedScore is number && data.combinedScore >= 0 && data.combinedScore <= 4000000000
         && data.combinedKills is number && data.combinedKills >= 0 && data.combinedKills <= 40000000
         && data.combinedHeadshots is number && data.combinedHeadshots >= 0 && data.combinedHeadshots <= 40000000
@@ -202,7 +202,7 @@ service cloud.firestore {
         && data.uid is string && data.uid == request.auth.uid && data.uid == userId
         && data.saveId is string && isValidId(data.saveId) && data.saveId == saveId
         && data.wave is number && data.wave >= 1 && data.wave <= 10000
-        && data.mapStage is number && data.mapStage >= 1 && data.mapStage <= 3
+        && data.mapStage is number && data.mapStage >= 1 && data.mapStage <= 7
         && data.mode is string && data.mode in ['solo', 'coop']
         && data.score is number && data.score >= 0 && data.score <= 1000000000
         && data.savedAt is string && data.savedAt.size() >= 10 && data.savedAt.size() <= 40
@@ -231,7 +231,7 @@ service cloud.firestore {
         && (!('equippedTitles' in data) || isValidTitleList(data.equippedTitles))
         && data.status is string && data.status in ['menu', 'solo', 'coop_lobby', 'coop_playing']
         && data.wave is number && data.wave >= 1 && data.wave <= 10000
-        && data.mapStage is number && data.mapStage >= 1 && data.mapStage <= 3
+        && data.mapStage is number && data.mapStage >= 1 && data.mapStage <= 7
         && (
           data.coopRoomCode == null ||
           (data.coopRoomCode is string && data.coopRoomCode.size() >= 4 && data.coopRoomCode.size() <= 8 && data.coopRoomCode.matches('^[A-Z0-9]+$'))
@@ -266,7 +266,8 @@ service cloud.firestore {
             && incoming().uid == existing().uid
             && incoming().usernameKey == existing().usernameKey
             && incoming().createdAt == existing().createdAt
-            && incoming().diff(existing()).affectedKeys().hasOnly(['stats', 'camos', 'equippedTitle', 'equippedTitles', 'savedRun', 'savedRuns', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'displayName', 'usernameKey', 'createdAt', 'stats', 'camos', 'equippedTitle', 'equippedTitles', 'savedRun', 'savedRuns', 'updatedAt'])
+            && incoming().diff(existing()).changedKeys().hasOnly(['displayName', 'stats', 'camos', 'equippedTitle', 'equippedTitles', 'savedRun', 'savedRuns', 'updatedAt'])
           ) || (
             // Action: Owner-only self-repair of legacy/drifted profile into strict PlayerProfile schema
             !isValidPlayerProfile(existing(), userId)
@@ -299,7 +300,7 @@ service cloud.firestore {
           && incoming().uid == existing().uid
           && incoming().saveId == existing().saveId
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['wave', 'mapStage', 'mode', 'score', 'savedAt', 'snapshot', 'updatedAt'])
+          && incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'saveId', 'wave', 'mapStage', 'mode', 'score', 'savedAt', 'snapshot', 'updatedAt'])
           && exists(/databases/$(database)/documents/profiles/$(userId));
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(saveId);
       }
@@ -320,7 +321,7 @@ service cloud.firestore {
           && isValidProgressState(incoming(), userId)
           && incoming().uid == existing().uid
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['stats', 'camos', 'equippedTitle', 'equippedTitles', 'updatedAt'])
+          && incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'stats', 'camos', 'equippedTitle', 'equippedTitles', 'updatedAt'])
           && exists(/databases/$(database)/documents/profiles/$(userId));
         allow delete: if false;
       }
@@ -348,7 +349,8 @@ service cloud.firestore {
             && incoming().uid == existing().uid
             && incoming().usernameKey == existing().usernameKey
             && (!('resetAt' in existing()) ? !('resetAt' in incoming()) : ('resetAt' in incoming() && incoming().resetAt == existing().resetAt))
-            && incoming().diff(existing()).affectedKeys().hasOnly(['equippedTitle', 'equippedTitles', 'bestScore', 'bestWave', 'bestKills', 'totalKills', 'gamesPlayed', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'displayName', 'usernameKey', 'equippedTitle', 'equippedTitles', 'bestScore', 'bestWave', 'bestKills', 'totalKills', 'gamesPlayed', 'updatedAt'])
+            && incoming().diff(existing()).changedKeys().hasOnly(['displayName', 'equippedTitle', 'equippedTitles', 'bestScore', 'bestWave', 'bestKills', 'totalKills', 'gamesPlayed', 'updatedAt'])
           ) || (
             // Action: Owner resets their own current leaderboard score
             isOwner(userId)
@@ -417,7 +419,7 @@ service cloud.firestore {
         && incoming().hostUid == existing().hostUid
         && incoming().id == existing().id
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['hostName', 'playerCount', 'wave', 'mapStage', 'combinedScore', 'combinedKills', 'combinedHeadshots', 'players', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['id', 'hostUid', 'hostName', 'playerCount', 'wave', 'mapStage', 'combinedScore', 'combinedKills', 'combinedHeadshots', 'players', 'updatedAt']);
       allow delete: if isValidId(runId)
         && (isAdmin() || (isAuthenticatedPlayer() && existing().hostUid == request.auth.uid));
     }

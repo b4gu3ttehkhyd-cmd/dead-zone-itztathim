@@ -43,6 +43,7 @@ import {
   isPasswordAuthInFlight,
   loadUserProfile,
   OnlinePresencePayload,
+  persistEmergencyMirrorSnapshot,
   removeCoopLeaderboardEntry,
   removeOnlinePresence,
   removePlayerFromLeaderboardScore,
@@ -98,6 +99,10 @@ function DeadZoneAppInner() {
   const saveToastTimerRef = useRef<number | null>(null);
   const saveSeqRef = useRef<number>(0);
   const lastManualSaveRef = useRef<{ includeSavedRun: boolean; contextLabel?: string } | null>(null);
+  const deletedOnLossIdsRef = useRef<Set<string>>(new Set());
+  const cloudOpChainRef = useRef<Promise<void>>(Promise.resolve());
+  const cloudSyncInFlightRef = useRef<boolean>(false);
+  const fullSaveGenRef = useRef<number>(0);
   const guestSessionUid = useMemo(() => `guest_${Math.random().toString(36).slice(2, 10)}`, []);
   const lastPresenceKeyRef = useRef<string>('');
   const latestPresencePayloadRef = useRef<OnlinePresencePayload | null>(null);
@@ -164,7 +169,16 @@ function DeadZoneAppInner() {
     }
   }, []);
 
-  const flushCloudSync = useCallback(
+  const enqueueCloudOp = useCallback(<T,>(op: () => Promise<T>): Promise<T> => {
+    const next = cloudOpChainRef.current.then(op, op);
+    cloudOpChainRef.current = next.then(
+      () => undefined,
+      () => undefined
+    );
+    return next;
+  }, []);
+
+  const performCloudSync = useCallback(
     async (
       stats: PersistentStats,
       camos: PlayerCamosData,
@@ -175,39 +189,51 @@ function DeadZoneAppInner() {
         savedTitle?: string;
         subtitle?: string;
         compact?: boolean;
+        isAutoSave?: boolean;
         canRetry?: boolean;
       },
       syncOptions?: {
         equippedTitle?: PlayerTitleId | null;
         equippedTitles?: PlayerTitleId[];
+        skipLeaderboardSync?: boolean;
       }
     ): Promise<boolean> => {
       const current = profileRef.current;
       if (!current) return false;
+      const guardedSavedRun =
+        savedRunUpdate && deletedOnLossIdsRef.current.has(savedRunUpdate.id) ? undefined : savedRunUpdate;
       const seq = ++saveSeqRef.current;
       const startedAt = Date.now();
+      const skipLeaderboard = Boolean(syncOptions?.skipLeaderboardSync || guardedSavedRun?.mode === 'coop');
       setSaveStatus('saving');
       setSaveError(null);
+
+      const isAutoSave = Boolean(toastMeta?.isAutoSave || toastMeta?.compact);
 
       if (toastMeta?.showToast) {
         clearSaveToastTimer();
         setSaveToast({
           id: seq,
           phase: 'saving',
-          title: toastMeta.savingTitle || 'SAVING MISSION...',
+          title: toastMeta.savingTitle || (isAutoSave ? 'Saving...' : 'SAVING MISSION...'),
           subtitle: toastMeta.subtitle || 'Syncing progress to Cloud & Local Vault...',
           compact: toastMeta.compact,
+          isAutoSave,
         });
       }
 
+      cloudSyncInFlightRef.current = true;
       let outerTimeoutId: number | null = null;
       try {
         const updated = await Promise.race<PlayerProfileData>([
-          syncProfileAndLeaderboard(current, stats, camos, savedRunUpdate, syncOptions),
+          syncProfileAndLeaderboard(current, stats, camos, guardedSavedRun, {
+            ...syncOptions,
+            skipLeaderboardSync: skipLeaderboard,
+          }),
           new Promise<never>((_, reject) => {
             outerTimeoutId = window.setTimeout(() => {
               reject(new Error('Save request timed out. Please try again.'));
-            }, 9000);
+            }, 4500);
           }),
         ]);
         if (outerTimeoutId !== null) {
@@ -218,13 +244,15 @@ function DeadZoneAppInner() {
         profileRef.current = updated;
         setProfile(updated);
         engineRef.current?.syncCareerStats(updated.stats);
-        setLeaderboard((prev) => upsertLeaderboardEntry(prev, updated));
+        if (!skipLeaderboard) {
+          setLeaderboard((prev) => upsertLeaderboardEntry(prev, updated));
+        }
 
         // Ensure manual saves show at least a brief visual transition so the player sees the confirmation animation
-        if (toastMeta?.showToast && !toastMeta.compact) {
+        if (toastMeta?.showToast && !toastMeta.compact && !isAutoSave) {
           const elapsed = Date.now() - startedAt;
-          if (elapsed < 240) {
-            await new Promise((r) => window.setTimeout(r, 240 - elapsed));
+          if (elapsed < 50) {
+            await new Promise((r) => window.setTimeout(r, 50 - elapsed));
           }
         }
 
@@ -234,7 +262,7 @@ function DeadZoneAppInner() {
           if (toastMeta?.showToast) {
             const storageMode = getLastSaveStorageMode();
             const isLocalFallback = storageMode === 'local-fallback';
-            const durationMs = isLocalFallback ? 3600 : toastMeta.compact ? 2200 : 2800;
+            const durationMs = isLocalFallback ? 3500 : isAutoSave ? 2000 : 2800;
             const targetHint =
               storageMode === 'local-vault'
                 ? 'Saved to Local Profile Vault'
@@ -245,9 +273,12 @@ function DeadZoneAppInner() {
             setSaveToast({
               id: seq,
               phase: isLocalFallback ? 'local' : 'saved',
-              title: isLocalFallback ? 'SAVED LOCALLY' : toastMeta.savedTitle || 'MISSION SAVED',
+              title: isLocalFallback
+                ? (isAutoSave ? 'Saved Local' : 'SAVED LOCALLY')
+                : toastMeta.savedTitle || (isAutoSave ? 'Saved' : 'MISSION SAVED'),
               subtitle: isLocalFallback ? targetHint : `${detailPrefix}${targetHint}`,
               compact: toastMeta.compact,
+              isAutoSave,
               durationMs,
             });
             scheduleSaveToastDismiss(seq, durationMs);
@@ -276,13 +307,15 @@ function DeadZoneAppInner() {
           setSaveError(trimmedMsg);
           setSaveStatus('error');
           if (toastMeta?.showToast) {
-            const durationMs = 5200;
+            const isAutoSave = Boolean(toastMeta.isAutoSave || toastMeta.compact);
+            const durationMs = isAutoSave ? 3200 : 5200;
             setSaveToast({
               id: seq,
               phase: 'error',
-              title: 'SAVE FAILED',
+              title: isAutoSave ? 'Save Error' : 'SAVE FAILED',
               subtitle: trimmedMsg,
               compact: toastMeta.compact,
+              isAutoSave,
               canRetry: toastMeta.canRetry,
               durationMs,
             });
@@ -290,9 +323,35 @@ function DeadZoneAppInner() {
           }
         }
         return false;
+      } finally {
+        cloudSyncInFlightRef.current = false;
       }
     },
     [clearSaveToastTimer, scheduleSaveToastDismiss]
+  );
+
+  const flushCloudSync = useCallback(
+    (
+      stats: PersistentStats,
+      camos: PlayerCamosData,
+      savedRunUpdate?: SavedRunSnapshot | null,
+      toastMeta?: {
+        showToast?: boolean;
+        savingTitle?: string;
+        savedTitle?: string;
+        subtitle?: string;
+        compact?: boolean;
+        isAutoSave?: boolean;
+        canRetry?: boolean;
+      },
+      syncOptions?: {
+        equippedTitle?: PlayerTitleId | null;
+        equippedTitles?: PlayerTitleId[];
+        skipLeaderboardSync?: boolean;
+      }
+    ): Promise<boolean> =>
+      enqueueCloudOp(() => performCloudSync(stats, camos, savedRunUpdate, toastMeta, syncOptions)),
+    [enqueueCloudOp, performCloudSync]
   );
 
   // Startup Firebase connectivity check
@@ -313,17 +372,39 @@ function DeadZoneAppInner() {
         if (syncTimerRef.current !== null) {
           window.clearTimeout(syncTimerRef.current);
         }
-        syncTimerRef.current = window.setTimeout(() => {
-          syncTimerRef.current = null;
-          const pending = pendingProgressRef.current;
-          pendingProgressRef.current = null;
-          if (pending) {
-            void flushCloudSync(pending.stats, pending.camos);
-          }
-        }, 1200);
+        const scheduleBgSync = (delayMs: number) => {
+          syncTimerRef.current = window.setTimeout(() => {
+            syncTimerRef.current = null;
+            if (!profileRef.current) {
+              pendingProgressRef.current = null;
+              return;
+            }
+            if (cloudSyncInFlightRef.current) {
+              if (pendingProgressRef.current) {
+                scheduleBgSync(1000);
+              }
+              return;
+            }
+            const pending = pendingProgressRef.current;
+            pendingProgressRef.current = null;
+            if (pending) {
+              const targetGen = fullSaveGenRef.current;
+              const isCoopActive = engine.isCoopModeActive();
+              void enqueueCloudOp(async () => {
+                if (targetGen !== fullSaveGenRef.current) return true;
+                return performCloudSync(pending.stats, pending.camos, undefined, undefined, {
+                  skipLeaderboardSync: isCoopActive,
+                });
+              });
+            }
+          }, delayMs);
+        };
+        scheduleBgSync(750);
       },
       onAutoSaveRun: (snapshot) => {
         if (!profileRef.current) return;
+        if (deletedOnLossIdsRef.current.has(snapshot.id)) return;
+        ++fullSaveGenRef.current;
         if (syncTimerRef.current !== null) {
           window.clearTimeout(syncTimerRef.current);
           syncTimerRef.current = null;
@@ -331,22 +412,68 @@ function DeadZoneAppInner() {
         pendingProgressRef.current = null;
         const exported = engine.exportProfileProgress();
         const sectorLabel = MAP_NAMES[snapshot.mapStage] ?? `Sector ${snapshot.mapStage}`;
-        void flushCloudSync(exported.stats, exported.camos, snapshot, {
-          showToast: true,
-          compact: true,
-          savingTitle: snapshot.mode === 'coop' ? 'AUTO-SAVING CO-OP...' : 'AUTO-SAVING WAVE...',
-          savedTitle: snapshot.mode === 'coop' ? `CO-OP WAVE ${snapshot.wave} SAVED` : `WAVE ${snapshot.wave} SAVED`,
-          subtitle: `${sectorLabel}`,
-        });
+        const isCoopSave = snapshot.mode === 'coop' || engine.isCoopModeActive();
+        void flushCloudSync(
+          exported.stats,
+          exported.camos,
+          snapshot,
+          {
+            showToast: true,
+            compact: true,
+            isAutoSave: true,
+            savingTitle: 'Saving...',
+            savedTitle: snapshot.mode === 'coop' ? `Co-op W${snapshot.wave}` : `Wave ${snapshot.wave}`,
+            subtitle: `${sectorLabel}`,
+          },
+          { skipLeaderboardSync: isCoopSave }
+        );
       },
-      onRunEnded: (stats, camos) => {
-        if (!profileRef.current) return;
+      onRunEnded: (stats, camos, wasSolo, failedSaveId, hadSavedRun) => {
+        const current = profileRef.current;
+        if (!current) return;
+        ++fullSaveGenRef.current;
         if (syncTimerRef.current !== null) {
           window.clearTimeout(syncTimerRef.current);
           syncTimerRef.current = null;
         }
         pendingProgressRef.current = null;
-        void flushCloudSync(stats, camos);
+        lastManualSaveRef.current = null;
+
+        if (failedSaveId) {
+          deletedOnLossIdsRef.current.add(failedSaveId);
+        }
+
+        const shouldDeleteSave =
+          Boolean(failedSaveId) &&
+          (Boolean(hadSavedRun) ||
+            current.savedRuns.some((r) => r.id === failedSaveId) ||
+            current.savedRun?.id === failedSaveId);
+
+        if (shouldDeleteSave && failedSaveId) {
+          const nextRuns = current.savedRuns.filter((r) => r.id !== failedSaveId);
+          const optimistic: PlayerProfileData = {
+            ...current,
+            savedRuns: nextRuns,
+            savedRun: nextRuns[0] ?? null,
+          };
+          profileRef.current = optimistic;
+          setProfile(optimistic);
+        }
+
+        void enqueueCloudOp(async () => {
+          if (shouldDeleteSave && failedSaveId && profileRef.current) {
+            try {
+              const afterDelete = await deleteSavedRunFromProfile(profileRef.current, failedSaveId);
+              profileRef.current = afterDelete;
+              setProfile(afterDelete);
+            } catch (err) {
+              console.warn('Failed deleting lost mission save:', err);
+            }
+          }
+          await performCloudSync(stats, camos, undefined, undefined, {
+            skipLeaderboardSync: !wasSolo,
+          });
+        });
       },
       onCoopLeaderboardSync: (entry) => {
         const currentProfile = profileRef.current;
@@ -382,7 +509,7 @@ function DeadZoneAppInner() {
       engine.dispose();
       engineRef.current = null;
     };
-  }, [flushCloudSync]);
+  }, [enqueueCloudOp, flushCloudSync, performCloudSync]);
 
   // Listen to Firebase Auth state (used for Google Sign-In & Firebase Email/Password)
   useEffect(() => {
@@ -612,7 +739,10 @@ function DeadZoneAppInner() {
   // Compute current operator's presence payload & publish on change + 20s heartbeat
   const presencePayload: OnlinePresencePayload | null = useMemo(() => {
     if (showFullScreenGate || showAuthGate || !activeOnlineUid) return null;
-    const roomCode = hud?.coop.roomCode ? hud.coop.roomCode.trim().toUpperCase() : null;
+    const inActiveSoloMatch =
+      hud?.runMode === 'solo' && hud.screen !== 'menu' && hud.screen !== 'gameover';
+    const roomCode =
+      !inActiveSoloMatch && hud?.coop.roomCode ? hud.coop.roomCode.trim().toUpperCase() : null;
     const inCoopGame = Boolean(roomCode && hud?.coop.inGame && hud.screen !== 'gameover');
     let status: OnlinePlayerStatus = 'menu';
     if (roomCode) {
@@ -629,7 +759,20 @@ function DeadZoneAppInner() {
       equippedTitles: cleanTitles,
       status,
       wave: Math.max(1, Math.floor(hud?.wave ?? 1)),
-      mapStage: hud?.mapStage === 2 ? 2 : hud?.mapStage === 3 ? 3 : 1,
+      mapStage:
+        hud?.mapStage === 7
+          ? 7
+          : hud?.mapStage === 6
+            ? 6
+            : hud?.mapStage === 5
+              ? 5
+              : hud?.mapStage === 4
+                ? 4
+                : hud?.mapStage === 3
+                  ? 3
+                  : hud?.mapStage === 2
+                    ? 2
+                    : 1,
       coopRoomCode: roomCode,
       coopPlayers: roomCode ? Math.max(1, Math.min(4, hud?.coop.players.length || 1)) : 0,
       coopMaxPlayers: 4,
@@ -644,6 +787,7 @@ function DeadZoneAppInner() {
     profile?.equippedTitles,
     isGuest,
     hud?.screen,
+    hud?.runMode,
     hud?.wave,
     hud?.mapStage,
     hud?.coop.roomCode,
@@ -680,28 +824,69 @@ function DeadZoneAppInner() {
 
   useEffect(() => {
     if (!activeOnlineUid || showFullScreenGate || showAuthGate) return;
-    const heartbeatId = window.setInterval(() => {
+    const sendHeartbeat = () => {
       const payload = latestPresencePayloadRef.current;
       if (payload) {
         void upsertOnlinePresence(payload).catch((err) =>
           console.warn('Online presence heartbeat skipped:', err)
         );
       }
-    }, 20_000);
+    };
+    const heartbeatId = window.setInterval(sendHeartbeat, 12_000);
 
+    const flushEmergencySave = (alsoSyncCloud: boolean) => {
+      const current = profileRef.current;
+      const eng = engineRef.current;
+      if (!current || !eng) return;
+      const exported = eng.exportProfileProgress();
+      const rawRun = eng.exportSavedRun();
+      const savedRun = rawRun && !deletedOnLossIdsRef.current.has(rawRun.id) ? rawRun : null;
+      const isCoopSave = savedRun?.mode === 'coop' || eng.isCoopModeActive();
+      const updatedLocal = persistEmergencyMirrorSnapshot(
+        current,
+        exported.stats,
+        exported.camos,
+        savedRun,
+        { skipLeaderboardSync: isCoopSave }
+      );
+      if (updatedLocal) {
+        profileRef.current = updatedLocal;
+      }
+      if (alsoSyncCloud && (savedRun || pendingProgressRef.current)) {
+        pendingProgressRef.current = null;
+        void flushCloudSync(
+          exported.stats,
+          exported.camos,
+          savedRun ?? undefined,
+          { showToast: false },
+          { skipLeaderboardSync: isCoopSave }
+        );
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        flushEmergencySave(true);
+      } else if (document.visibilityState === 'visible') {
+        sendHeartbeat();
+      }
+    };
     const handlePageHide = () => {
+      flushEmergencySave(false);
       void removeOnlinePresence(activeOnlineUid);
     };
+    document.addEventListener('visibilitychange', handleVisibility);
     window.addEventListener('pagehide', handlePageHide);
     window.addEventListener('beforeunload', handlePageHide);
 
     return () => {
       window.clearInterval(heartbeatId);
+      document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('pagehide', handlePageHide);
       window.removeEventListener('beforeunload', handlePageHide);
       void removeOnlinePresence(activeOnlineUid);
     };
-  }, [activeOnlineUid, showFullScreenGate, showAuthGate]);
+  }, [activeOnlineUid, showFullScreenGate, showAuthGate, flushCloudSync]);
 
   useEffect(() => {
     engineRef.current?.setDocsCoverActive(docsCoverVisible);
@@ -732,6 +917,16 @@ function DeadZoneAppInner() {
     const handleDoubleO = (e: KeyboardEvent) => {
       if (showFullScreenGate || showAuthGate) return;
       if (e.code !== 'KeyO' || e.repeat) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
       const now = Date.now();
       if (now - lastOPress <= 450) {
         e.preventDefault();
@@ -793,6 +988,7 @@ function DeadZoneAppInner() {
       const eng = engineRef.current;
       if (!eng || !profileRef.current) return false;
       lastManualSaveRef.current = { includeSavedRun, contextLabel };
+      ++fullSaveGenRef.current;
       if (syncTimerRef.current !== null) {
         window.clearTimeout(syncTimerRef.current);
         syncTimerRef.current = null;
@@ -835,13 +1031,19 @@ function DeadZoneAppInner() {
         : includeSavedRun
           ? 'MISSION SAVED'
           : 'PROFILE SAVED';
-      return flushCloudSync(exported.stats, exported.camos, savedRun ?? undefined, {
-        showToast: true,
-        savingTitle,
-        savedTitle,
-        subtitle,
-        canRetry: true,
-      });
+      return flushCloudSync(
+        exported.stats,
+        exported.camos,
+        savedRun ?? undefined,
+        {
+          showToast: true,
+          savingTitle,
+          savedTitle,
+          subtitle,
+          canRetry: true,
+        },
+        { skipLeaderboardSync: isCoopRun || eng.isCoopModeActive() }
+      );
     },
     [flushCloudSync, scheduleSaveToastDismiss]
   );
@@ -934,17 +1136,22 @@ function DeadZoneAppInner() {
     }
   }, []);
 
-  const handleDeleteSavedRun = useCallback(async (saveId: string): Promise<void> => {
-    const current = profileRef.current;
-    if (!current) return;
-    try {
-      const updated = await deleteSavedRunFromProfile(current, saveId);
-      profileRef.current = updated;
-      setProfile(updated);
-    } catch (err) {
-      console.error('Failed deleting saved mission:', err);
-    }
-  }, []);
+  const handleDeleteSavedRun = useCallback(
+    async (saveId: string): Promise<void> => {
+      await enqueueCloudOp(async () => {
+        const current = profileRef.current;
+        if (!current) return;
+        try {
+          const updated = await deleteSavedRunFromProfile(current, saveId);
+          profileRef.current = updated;
+          setProfile(updated);
+        } catch (err) {
+          console.error('Failed deleting saved mission:', err);
+        }
+      });
+    },
+    [enqueueCloudOp]
+  );
 
   const handleRemoveLeaderboardScore = useCallback(async (targetUid: string): Promise<void> => {
     const current = profileRef.current;

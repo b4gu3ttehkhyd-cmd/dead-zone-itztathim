@@ -1,10 +1,12 @@
 import Peer, { type DataConnection } from 'peerjs';
 import {
   isAdminDeveloper,
+  RANDOM_EVENTS,
   sanitizePlayerTitles,
   ZOMBIE_TYPES,
   type CamoId,
   type PlayerTitleId,
+  type RandomEventId,
   type WeaponId,
   type ZombieTypeKey,
 } from './config';
@@ -136,10 +138,15 @@ function parseIncoming<T>(raw: unknown): T | null {
   return null;
 }
 
+const FAST_MSG_TYPES = new Set<string>(['player:state', 'world:snapshot', 'combat:shoot_fx']);
+const FAST_CHANNEL_MAX_BUFFERED_BYTES = 65536;
+
 interface HostGuestEntry {
   id: string;
   conn: DataConnection;
+  fastConn?: DataConnection;
   player: MultiplayerPlayerSummary;
+  lastPlayerStateSeq?: number;
 }
 
 interface HostRoomState {
@@ -156,6 +163,8 @@ interface HostRoomState {
 export class CoopNetClient {
   private peer: Peer | null = null;
   private guestConn: DataConnection | null = null;
+  private guestFastConn: DataConnection | null = null;
+  private directPeerConns = new Map<string, DataConnection>();
   private hostRoom: HostRoomState | null = null;
   private connectTimer: number | null = null;
   private retryConnectTimer: number | null = null;
@@ -163,6 +172,12 @@ export class CoopNetClient {
   private pendingConnQueues = new WeakMap<DataConnection, Array<ServerToClientMsg | ClientToServerMsg>>();
   private visibilityListener: (() => void) | null = null;
   private sessionSeq = 0;
+  private playerStateSeq = 0;
+  private shootFxSeq = 0;
+  private worldSnapshotSeq = 0;
+  private lastRemotePlayerSeq = new Map<string, number>();
+  private recentShootFxSeqs = new Map<string, number[]>();
+  private lastWorldSnapshotSeq = 0;
   private onLobbyChange: (state: MultiplayerLobbyState) => void;
   private onGameMsg: (msg: ServerToClientMsg) => void;
   private disposed = false;
@@ -268,10 +283,117 @@ export class CoopNetClient {
     }, 2500);
   }
 
+  private clearDirectPeerMesh(): void {
+    for (const conn of this.directPeerConns.values()) {
+      try {
+        conn.close();
+      } catch {
+        // ignore
+      }
+    }
+    this.directPeerConns.clear();
+  }
+
+  private bindDirectPeerConn(peerId: string, conn: DataConnection, seq: number): void {
+    const existing = this.directPeerConns.get(peerId);
+    if (existing && existing !== conn) {
+      try {
+        existing.close();
+      } catch {
+        // ignore
+      }
+    }
+    this.directPeerConns.set(peerId, conn);
+
+    conn.on('data', (raw) => {
+      if (this.disposed || this.sessionSeq !== seq || this.directPeerConns.get(peerId) !== conn) return;
+      const msg = parseIncoming<ServerToClientMsg>(raw);
+      if (!msg || typeof msg.type !== 'string') return;
+      if (msg.type === 'player:state' && msg.state && typeof msg.state === 'object') {
+        const s = msg.state;
+        this.handleServerMessage({
+          type: 'player:state',
+          state: {
+            ...s,
+            id: peerId,
+            x: clampNum(s.x, -150, 150, 0),
+            y: clampNum(s.y, -2, 80, 0),
+            z: clampNum(s.z, -150, 150, 12),
+            ...(typeof s.vx === 'number' && Number.isFinite(s.vx) ? { vx: clampNum(s.vx, -30, 30, 0) } : {}),
+            ...(typeof s.vy === 'number' && Number.isFinite(s.vy) ? { vy: clampNum(s.vy, -30, 30, 0) } : {}),
+            ...(typeof s.vz === 'number' && Number.isFinite(s.vz) ? { vz: clampNum(s.vz, -30, 30, 0) } : {}),
+            yaw: clampNum(s.yaw, -100, 100, 0),
+            pitch: clampNum(s.pitch, -2, 2, 0),
+          },
+        });
+      } else if (msg.type === 'combat:shoot_fx' && msg.fx) {
+        const seqVal =
+          typeof msg.fx.seq === 'number' && Number.isFinite(msg.fx.seq) ? Math.floor(msg.fx.seq) : undefined;
+        this.handleServerMessage({
+          type: 'combat:shoot_fx',
+          fromId: peerId,
+          fx: { ...msg.fx, ...(seqVal !== undefined ? { seq: seqVal } : {}), fromId: peerId },
+        });
+      }
+    });
+
+    const drop = () => {
+      if (this.directPeerConns.get(peerId) === conn) {
+        this.directPeerConns.delete(peerId);
+      }
+    };
+    conn.on('close', drop);
+    conn.on('error', drop);
+  }
+
+  private syncDirectPeerMesh(players: MultiplayerPlayerSummary[], inGame: boolean): void {
+    if (this.hostRoom || !inGame || !this.peer || this.peer.destroyed || !this.state.selfId) {
+      if (this.directPeerConns.size > 0) this.clearDirectPeerMesh();
+      return;
+    }
+    const selfId = this.state.selfId;
+    const validPeers = new Set<string>();
+    for (const p of players) {
+      if (p.id !== selfId && !p.isHost) validPeers.add(p.id);
+    }
+    for (const [peerId, conn] of this.directPeerConns) {
+      if (!validPeers.has(peerId)) {
+        try {
+          conn.close();
+        } catch {
+          // ignore
+        }
+        this.directPeerConns.delete(peerId);
+      }
+    }
+    const seq = this.sessionSeq;
+    for (const peerId of validPeers) {
+      if (selfId < peerId && !this.directPeerConns.has(peerId)) {
+        try {
+          const directConn = this.peer.connect(peerId, {
+            reliable: false,
+            serialization: 'json',
+            metadata: { channel: 'p2p-mesh' },
+          });
+          this.bindDirectPeerConn(peerId, directConn, seq);
+        } catch {
+          // fallback seamlessly to Host relay
+        }
+      }
+    }
+  }
+
   private teardownTransport(): void {
     this.sessionSeq++;
+    this.playerStateSeq = 0;
+    this.shootFxSeq = 0;
+    this.worldSnapshotSeq = 0;
+    this.lastRemotePlayerSeq.clear();
+    this.recentShootFxSeqs.clear();
+    this.lastWorldSnapshotSeq = 0;
     this.clearConnectTimer();
     this.clearHostWatchdog();
+    this.clearDirectPeerMesh();
 
     if (this.hostRoom) {
       for (const guest of this.hostRoom.guests.values()) {
@@ -280,9 +402,25 @@ export class CoopNetClient {
         } catch {
           // ignore
         }
+        if (guest.fastConn) {
+          try {
+            guest.fastConn.close();
+          } catch {
+            // ignore
+          }
+        }
       }
       this.hostRoom.guests.clear();
       this.hostRoom = null;
+    }
+
+    if (this.guestFastConn) {
+      try {
+        this.guestFastConn.close();
+      } catch {
+        // ignore
+      }
+      this.guestFastConn = null;
     }
 
     if (this.guestConn) {
@@ -349,6 +487,29 @@ export class CoopNetClient {
     }
   }
 
+  private sendFastOrReliable(
+    reliableConn: DataConnection,
+    fastConn: DataConnection | undefined | null,
+    msg: ServerToClientMsg | ClientToServerMsg
+  ): void {
+    const isFastMsg = FAST_MSG_TYPES.has(msg.type);
+    const targetConn = isFastMsg && fastConn && fastConn.open ? fastConn : reliableConn;
+    if (isFastMsg) {
+      if (!targetConn.open) return;
+      const dc = (targetConn as unknown as { dataChannel?: RTCDataChannel }).dataChannel;
+      if (dc && dc.bufferedAmount > FAST_CHANNEL_MAX_BUFFERED_BYTES) {
+        return;
+      }
+      try {
+        targetConn.send(msg);
+      } catch {
+        // ignore closed data channel errors
+      }
+      return;
+    }
+    this.sendToConn(reliableConn, msg);
+  }
+
   // ==================== HOST EMBEDDED ROOM ROUTER ====================
 
   private getHostRoomPlayers(room: HostRoomState): MultiplayerPlayerSummary[] {
@@ -400,23 +561,26 @@ export class CoopNetClient {
     }
     for (const guest of room.guests.values()) {
       if (excludeId && guest.id === excludeId) continue;
-      this.sendToConn(guest.conn, msg);
+      this.sendFastOrReliable(guest.conn, guest.fastConn, msg);
     }
   }
 
   private hostCheckTeamMissionFailed(room: HostRoomState): void {
     if (!room.inGame || room.missionEnded) return;
+    let hasAdminInRoom = isAdminDeveloper(room.hostPlayer.name);
     let anyStanding =
       room.hostPlayer.alive && !room.hostPlayer.downed && room.hostPlayer.hp > 0;
-    if (!anyStanding) {
-      for (const guest of room.guests.values()) {
-        if (guest.player.alive && !guest.player.downed && guest.player.hp > 0) {
-          anyStanding = true;
-          break;
-        }
+    for (const guest of room.guests.values()) {
+      if (isAdminDeveloper(guest.player.name)) {
+        hasAdminInRoom = true;
+      }
+      if (guest.player.alive && !guest.player.downed && guest.player.hp > 0) {
+        anyStanding = true;
       }
     }
     if (!anyStanding) {
+      // Give the Admin Developer a Last Stand option to revive or fail before ending the mission
+      if (hasAdminInRoom) return;
       room.missionEnded = true;
       room.pausedBy = null;
       this.hostBroadcast(room, {
@@ -430,6 +594,13 @@ export class CoopNetClient {
   private hostRemoveGuest(room: HostRoomState, guestId: string): void {
     const existing = room.guests.get(guestId);
     if (!existing) return;
+    if (existing.fastConn) {
+      try {
+        existing.fastConn.close();
+      } catch {
+        // ignore
+      }
+    }
     room.guests.delete(guestId);
     if (room.pausedBy?.id === guestId) {
       room.pausedBy = null;
@@ -540,6 +711,20 @@ export class CoopNetClient {
 
     if (msg.type === 'player:state' && msg.state && typeof msg.state === 'object') {
       const s = msg.state;
+      const incomingSeq = typeof s.seq === 'number' && Number.isFinite(s.seq) ? Math.floor(s.seq) : undefined;
+      const senderGuest = !isSenderHost ? room.guests.get(senderId) : undefined;
+      if (
+        incomingSeq !== undefined &&
+        senderGuest &&
+        senderGuest.lastPlayerStateSeq !== undefined &&
+        incomingSeq <= senderGuest.lastPlayerStateSeq &&
+        senderGuest.lastPlayerStateSeq - incomingSeq < 5000
+      ) {
+        return;
+      }
+      if (incomingSeq !== undefined && senderGuest) {
+        senderGuest.lastPlayerStateSeq = incomingSeq;
+      }
       const weapon = (VALID_WEAPONS.has(s.weapon) ? s.weapon : 'p17') as WeaponId;
       const camoId = (
         typeof s.camoId === 'string' && VALID_CAMOS.has(s.camoId) ? s.camoId : 'default'
@@ -559,7 +744,7 @@ export class CoopNetClient {
       const kills = Math.floor(clampNum(s.kills, 0, 1_000_000, 0));
       const headshots = Math.floor(clampNum(s.headshots, 0, 1_000_000, 0));
       const credits = Math.floor(clampNum(s.credits, 0, 100_000_000, 0));
-      const score = Math.floor(clampNum(s.score, 0, 100_000_000, 0));
+      const score = Math.floor(clampNum(s.score, 0, 1_000_000_000, 0));
 
       senderPlayer.hp = hp;
       senderPlayer.maxHp = maxHp;
@@ -577,9 +762,13 @@ export class CoopNetClient {
           type: 'player:state',
           state: {
             id: senderId,
-            x: clampNum(s.x, -120, 120, 0),
+            ...(incomingSeq !== undefined ? { seq: incomingSeq } : {}),
+            x: clampNum(s.x, -150, 150, 0),
             y: clampNum(s.y, -2, 80, 0),
-            z: clampNum(s.z, -120, 120, 12),
+            z: clampNum(s.z, -150, 150, 12),
+            ...(typeof s.vx === 'number' && Number.isFinite(s.vx) ? { vx: clampNum(s.vx, -30, 30, 0) } : {}),
+            ...(typeof s.vy === 'number' && Number.isFinite(s.vy) ? { vy: clampNum(s.vy, -30, 30, 0) } : {}),
+            ...(typeof s.vz === 'number' && Number.isFinite(s.vz) ? { vz: clampNum(s.vz, -30, 30, 0) } : {}),
             yaw: clampNum(s.yaw, -100, 100, 0),
             pitch: clampNum(s.pitch, -2, 2, 0),
             weapon,
@@ -605,23 +794,25 @@ export class CoopNetClient {
     if (msg.type === 'combat:shoot_fx' && msg.fx) {
       const fx = msg.fx;
       if (!Array.isArray(fx.start) || !Array.isArray(fx.end)) return;
+      const fxSeq = typeof fx.seq === 'number' && Number.isFinite(fx.seq) ? Math.floor(fx.seq) : undefined;
       this.hostBroadcast(
         room,
         {
           type: 'combat:shoot_fx',
           fromId: senderId,
           fx: {
+            ...(fxSeq !== undefined ? { seq: fxSeq } : {}),
             fromId: senderId,
             kind: fx.kind,
             start: [
-              clampNum(fx.start[0], -120, 120, 0),
+              clampNum(fx.start[0], -150, 150, 0),
               clampNum(fx.start[1], -10, 80, 1),
-              clampNum(fx.start[2], -120, 120, 0),
+              clampNum(fx.start[2], -150, 150, 0),
             ],
             end: [
-              clampNum(fx.end[0], -120, 120, 0),
+              clampNum(fx.end[0], -150, 150, 0),
               clampNum(fx.end[1], -10, 80, 1),
-              clampNum(fx.end[2], -120, 120, 0),
+              clampNum(fx.end[2], -150, 150, 0),
             ],
             color: clampNum(fx.color, 0, 0xffffff, 0xfde047),
             radius: fx.radius !== undefined ? clampNum(fx.radius, 0.1, 30, 5) : undefined,
@@ -643,8 +834,8 @@ export class CoopNetClient {
           zombieId: Math.floor(clampNum(msg.zombieId, 0, 1e9, 0)),
           isHeadshot: Boolean(msg.isHeadshot),
           isExplosion: Boolean(msg.isExplosion),
-          fromX: clampNum(msg.fromX, -120, 120, 0),
-          fromZ: clampNum(msg.fromZ, -120, 120, 0),
+          fromX: clampNum(msg.fromX, -150, 150, 0),
+          fromZ: clampNum(msg.fromZ, -150, 150, 0),
         },
         room.hostId
       );
@@ -664,9 +855,9 @@ export class CoopNetClient {
         dmg: Math.round(clampNum(msg.dmg, 1, 5_000_000, 10)),
         isHeadshot: Boolean(msg.isHeadshot),
         hitPt: [
-          clampNum(msg.hitPt[0], -120, 120, 0),
+          clampNum(msg.hitPt[0], -150, 150, 0),
           clampNum(msg.hitPt[1], -5, 80, 1),
-          clampNum(msg.hitPt[2], -120, 120, 0),
+          clampNum(msg.hitPt[2], -150, 150, 0),
         ],
         ammoMod: msg.ammoMod,
         knockback: kb,
@@ -680,9 +871,9 @@ export class CoopNetClient {
         type: 'combat:explosion_req',
         fromId: senderId,
         pos: [
-          clampNum(msg.pos[0], -120, 120, 0),
+          clampNum(msg.pos[0], -150, 150, 0),
           clampNum(msg.pos[1], -5, 80, 1),
-          clampNum(msg.pos[2], -120, 120, 0),
+          clampNum(msg.pos[2], -150, 150, 0),
         ],
         radius: clampNum(msg.radius, 1, 30, 8),
         maxDamage: Math.round(clampNum(msg.maxDamage, 1, 5_000_000, 300)),
@@ -754,8 +945,8 @@ export class CoopNetClient {
       this.sendToConn(target.conn, {
         type: 'player:damage',
         dmg: Math.round(clampNum(msg.dmg, 1, 5000, 10)),
-        sx: clampNum(msg.sx, -120, 120, 0),
-        sz: clampNum(msg.sz, -120, 120, 0),
+        sx: clampNum(msg.sx, -150, 150, 0),
+        sz: clampNum(msg.sz, -150, 150, 0),
       });
       return;
     }
@@ -851,15 +1042,38 @@ export class CoopNetClient {
         fromName: senderPlayer.name,
         gift: sanitizedGift,
       };
+      const isReviveGift =
+        sanitizedGift.kind === 'heal_revive' ||
+        sanitizedGift.kind === 'godlike_bundle' ||
+        (sanitizedGift.kind === 'god_mode' && sanitizedGift.enabled);
+      const markRevived = (p: MultiplayerPlayerSummary) => {
+        if (!isReviveGift) return;
+        p.downed = false;
+        p.alive = true;
+        p.hp = Math.max(100, p.maxHp);
+      };
       if (msg.targetId === 'all') {
+        markRevived(room.hostPlayer);
+        for (const g of room.guests.values()) markRevived(g.player);
         this.hostBroadcast(room, outMsg);
       } else if (msg.targetId === 'teammates') {
+        if (senderId !== room.hostId) markRevived(room.hostPlayer);
+        for (const g of room.guests.values()) {
+          if (g.id !== senderId) markRevived(g.player);
+        }
         this.hostBroadcast(room, outMsg, senderId);
       } else if (msg.targetId === room.hostId) {
+        markRevived(room.hostPlayer);
         this.handleServerMessage(outMsg);
       } else {
         const target = room.guests.get(msg.targetId);
-        if (target) this.sendToConn(target.conn, outMsg);
+        if (target) {
+          markRevived(target.player);
+          this.sendToConn(target.conn, outMsg);
+        }
+      }
+      if (isReviveGift) {
+        this.hostBroadcastRoomState(room);
       }
       return;
     }
@@ -871,13 +1085,43 @@ export class CoopNetClient {
       if (a.kind === 'jump_wave') {
         sanitizedAction = { kind: 'jump_wave', wave: Math.round(clampNum(a.wave, 1, 9999, 1)) };
       } else if (a.kind === 'switch_map') {
-        sanitizedAction = { kind: 'switch_map', mapStage: a.mapStage === 2 ? 2 : a.mapStage === 3 ? 3 : 1 };
+        sanitizedAction = {
+          kind: 'switch_map',
+          mapStage:
+            a.mapStage === 7
+              ? 7
+              : a.mapStage === 6
+                ? 6
+                : a.mapStage === 5
+                  ? 5
+                  : a.mapStage === 4
+                    ? 4
+                    : a.mapStage === 3
+                      ? 3
+                      : a.mapStage === 2
+                        ? 2
+                        : 1,
+        };
       } else if (a.kind === 'repair_doors' || a.kind === 'nuke') {
         sanitizedAction = { kind: a.kind };
+      } else if (a.kind === 'fail_mission') {
+        if (!room.inGame || room.missionEnded) return;
+        room.missionEnded = true;
+        room.pausedBy = null;
+        this.hostBroadcast(room, {
+          type: 'match:mission_failed',
+          reason: `All SWAT officers are down! (${senderPlayer.name} ended the mission)`,
+        });
+        this.hostBroadcastRoomState(room);
+        return;
       } else if (a.kind === 'kill_all') {
         sanitizedAction = { kind: 'kill_all', clearWaveQueue: Boolean(a.clearWaveQueue) };
       } else if (a.kind === 'freeze_zombies') {
         sanitizedAction = { kind: 'freeze_zombies', enabled: Boolean(a.enabled) };
+      } else if (a.kind === 'random_event') {
+        const cleanEventId =
+          typeof a.eventId === 'string' && a.eventId in RANDOM_EVENTS ? (a.eventId as RandomEventId) : undefined;
+        sanitizedAction = { kind: 'random_event', eventId: cleanEventId };
       } else if (a.kind === 'spawn_zombie' && typeof a.zombieType === 'string' && a.zombieType in ZOMBIE_TYPES) {
         sanitizedAction = {
           kind: 'spawn_zombie',
@@ -911,7 +1155,20 @@ export class CoopNetClient {
     }
 
     if (msg.type === 'deploy:placed') {
-      const stage = msg.mapStage === 2 ? 2 : msg.mapStage === 3 ? 3 : 1;
+      const stage =
+        msg.mapStage === 7
+          ? 7
+          : msg.mapStage === 6
+            ? 6
+            : msg.mapStage === 5
+              ? 5
+              : msg.mapStage === 4
+                ? 4
+                : msg.mapStage === 3
+                  ? 3
+                  : msg.mapStage === 2
+                    ? 2
+                    : 1;
       const cleanId =
         typeof msg.id === 'string' && msg.id.trim().length > 0
           ? msg.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48)
@@ -986,6 +1243,7 @@ export class CoopNetClient {
         type: 'coop:player_loadout',
         fromId: senderId,
         loadout: msg.loadout,
+        restored: Boolean(msg.restored),
       });
       return;
     }
@@ -1004,7 +1262,11 @@ export class CoopNetClient {
 
     if (msg.type === 'world:snapshot' && msg.snapshot) {
       if (!isSenderHost) return;
-      this.hostBroadcast(room, { type: 'world:snapshot', snapshot: msg.snapshot }, room.hostId);
+      const snapWithSeq =
+        typeof msg.snapshot.seq === 'number'
+          ? msg.snapshot
+          : { ...msg.snapshot, seq: ++this.worldSnapshotSeq };
+      this.hostBroadcast(room, { type: 'world:snapshot', snapshot: snapWithSeq }, room.hostId);
     }
   }
 
@@ -1012,6 +1274,9 @@ export class CoopNetClient {
 
   private handleServerMessage(msg: ServerToClientMsg): void {
     if (msg.type === 'welcome') {
+      this.lastRemotePlayerSeq.clear();
+      this.recentShootFxSeqs.clear();
+      this.lastWorldSnapshotSeq = 0;
       this.state = { ...this.state, selfId: msg.selfId, connected: true, connecting: false };
       this.emitLobby();
       return;
@@ -1037,11 +1302,15 @@ export class CoopNetClient {
         players: msg.players,
         error: null,
       };
+      this.syncDirectPeerMesh(msg.players, msg.inGame);
       this.emitLobby();
       return;
     }
 
     if (msg.type === 'match:started') {
+      this.lastRemotePlayerSeq.clear();
+      this.recentShootFxSeqs.clear();
+      this.lastWorldSnapshotSeq = 0;
       const selfId = this.state.selfId;
       const me = msg.players.find((p) => p.id === selfId);
       this.state = {
@@ -1053,12 +1322,17 @@ export class CoopNetClient {
         players: msg.players,
         error: null,
       };
+      this.syncDirectPeerMesh(msg.players, true);
       this.emitLobby();
       this.onGameMsg(msg);
       return;
     }
 
     if (msg.type === 'match:lobby') {
+      this.lastRemotePlayerSeq.clear();
+      this.recentShootFxSeqs.clear();
+      this.lastWorldSnapshotSeq = 0;
+      this.clearDirectPeerMesh();
       const selfId = this.state.selfId;
       const me = msg.players.find((p) => p.id === selfId);
       this.state = {
@@ -1084,18 +1358,107 @@ export class CoopNetClient {
       return;
     }
 
+    if (msg.type === 'player:state') {
+      const incomingSeq = msg.state.seq;
+      if (typeof incomingSeq === 'number' && Number.isFinite(incomingSeq)) {
+        const prev = this.lastRemotePlayerSeq.get(msg.state.id);
+        if (prev !== undefined && incomingSeq <= prev && prev - incomingSeq < 5000) {
+          return;
+        }
+        this.lastRemotePlayerSeq.set(msg.state.id, incomingSeq);
+      }
+      this.onGameMsg(msg);
+      return;
+    }
+
+    if (msg.type === 'world:snapshot') {
+      const incomingSeq = msg.snapshot.seq;
+      if (typeof incomingSeq === 'number' && Number.isFinite(incomingSeq)) {
+        if (
+          this.lastWorldSnapshotSeq > 0 &&
+          incomingSeq <= this.lastWorldSnapshotSeq &&
+          this.lastWorldSnapshotSeq - incomingSeq < 5000
+        ) {
+          return;
+        }
+        this.lastWorldSnapshotSeq = incomingSeq;
+      }
+      this.onGameMsg(msg);
+      return;
+    }
+
+    if (msg.type === 'combat:shoot_fx' && msg.fx) {
+      const fxSeq = msg.fx.seq;
+      if (typeof fxSeq === 'number' && Number.isFinite(fxSeq)) {
+        const sender = msg.fromId || msg.fx.fromId || '';
+        if (sender) {
+          let seen = this.recentShootFxSeqs.get(sender);
+          if (!seen) {
+            seen = [];
+            this.recentShootFxSeqs.set(sender, seen);
+          }
+          if (seen.includes(fxSeq)) return;
+          seen.push(fxSeq);
+          if (seen.length > 24) seen.shift();
+        }
+      }
+      this.onGameMsg(msg);
+      return;
+    }
+
     this.onGameMsg(msg);
   }
 
   // ==================== PUBLIC API ====================
 
   public send(msg: ClientToServerMsg): void {
+    const outMsg: ClientToServerMsg =
+      msg.type === 'player:state' && msg.state.seq === undefined
+        ? { type: 'player:state', state: { ...msg.state, seq: ++this.playerStateSeq } }
+        : msg.type === 'combat:shoot_fx' && msg.fx.seq === undefined
+          ? { type: 'combat:shoot_fx', fx: { ...msg.fx, seq: ++this.shootFxSeq } }
+          : msg;
+
     if (this.hostRoom) {
-      this.hostHandleClientMessage(this.hostRoom, this.hostRoom.hostId, msg);
+      this.hostHandleClientMessage(this.hostRoom, this.hostRoom.hostId, outMsg);
       return;
     }
+    if (this.directPeerConns.size > 0 && this.state.selfId) {
+      if (outMsg.type === 'player:state') {
+        const directMsg: ServerToClientMsg = {
+          type: 'player:state',
+          state: { ...outMsg.state, id: this.state.selfId },
+        };
+        for (const conn of this.directPeerConns.values()) {
+          if (!conn.open) continue;
+          const dc = (conn as unknown as { dataChannel?: RTCDataChannel }).dataChannel;
+          if (dc && dc.bufferedAmount > FAST_CHANNEL_MAX_BUFFERED_BYTES) continue;
+          try {
+            conn.send(directMsg);
+          } catch {
+            // ignore
+          }
+        }
+      } else if (outMsg.type === 'combat:shoot_fx') {
+        const directFx: ServerToClientMsg = {
+          type: 'combat:shoot_fx',
+          fromId: this.state.selfId,
+          fx: { ...outMsg.fx, fromId: this.state.selfId },
+        };
+        for (const conn of this.directPeerConns.values()) {
+          if (!conn.open) continue;
+          const dc = (conn as unknown as { dataChannel?: RTCDataChannel }).dataChannel;
+          if (dc && dc.bufferedAmount > FAST_CHANNEL_MAX_BUFFERED_BYTES) continue;
+          try {
+            conn.send(directFx);
+          } catch {
+            // ignore
+          }
+        }
+      }
+    }
     if (this.guestConn && this.guestConn.open) {
-      this.sendToConn(this.guestConn, msg);
+      this.sendFastOrReliable(this.guestConn, this.guestFastConn, outMsg);
     }
   }
 
@@ -1206,6 +1569,46 @@ export class CoopNetClient {
 
       const room = this.hostRoom;
       const guestId = conn.peer;
+      const isFastChannel = (conn.metadata as { channel?: string } | undefined)?.channel === 'fast';
+
+      if (isFastChannel) {
+        const attachFastConn = () => {
+          const existing = room.guests.get(guestId);
+          if (!existing) return;
+          if (existing.fastConn && existing.fastConn !== conn) {
+            try {
+              existing.fastConn.close();
+            } catch {
+              // ignore
+            }
+          }
+          existing.fastConn = conn;
+        };
+        if (conn.open) attachFastConn();
+        conn.on('open', () => {
+          if (this.disposed || this.sessionSeq !== seq || this.hostRoom !== room) return;
+          attachFastConn();
+        });
+        conn.on('data', (raw) => {
+          if (this.disposed || this.sessionSeq !== seq || this.hostRoom !== room) return;
+          const existing = room.guests.get(guestId);
+          if (!existing) return;
+          if (existing.fastConn !== conn) existing.fastConn = conn;
+          const msg = parseIncoming<ClientToServerMsg>(raw);
+          if (!msg || typeof msg.type !== 'string') return;
+          this.hostHandleClientMessage(room, guestId, msg);
+        });
+        const dropFast = () => {
+          if (this.disposed || this.sessionSeq !== seq || this.hostRoom !== room) return;
+          const existing = room.guests.get(guestId);
+          if (existing && existing.fastConn === conn) {
+            existing.fastConn = undefined;
+          }
+        };
+        conn.on('close', dropFast);
+        conn.on('error', dropFast);
+        return;
+      }
 
       conn.on('open', () => {
         if (this.disposed || this.sessionSeq !== seq || this.hostRoom !== room) return;
@@ -1218,6 +1621,21 @@ export class CoopNetClient {
         if (!msg || typeof msg.type !== 'string') return;
 
         if (msg.type === 'room:join') {
+          const isAdminJoiner = typeof msg.name === 'string' && isAdminDeveloper(msg.name);
+          if (isAdminJoiner && room.inGame && room.guests.size === 0 && !room.guests.has(guestId)) {
+            this.sendToConn(conn, {
+              type: 'room:error',
+              message: 'Admin cannot join a 1-player solo match in progress (keeps the map saveable).',
+            });
+            window.setTimeout(() => {
+              try {
+                conn.close();
+              } catch {
+                // ignore
+              }
+            }, 250);
+            return;
+          }
           if (room.inGame && room.missionEnded) {
             this.sendToConn(conn, {
               type: 'room:error',
@@ -1268,18 +1686,27 @@ export class CoopNetClient {
             score: 0,
             weapon: 'p17',
           };
-          room.guests.set(guestId, { id: guestId, conn, player });
+          room.guests.set(guestId, { id: guestId, conn, fastConn: existing?.fastConn, player });
           this.sendToConn(conn, { type: 'welcome', selfId: guestId });
-          this.hostBroadcastRoomState(room);
-
           if (room.inGame) {
+            const players = this.getHostRoomPlayers(room);
+            // Guarantee guest receives room:state (inGame: true) and match:started BEFORE Host handleLobbyUpdate sends coop:restore_player & world:snapshot
+            this.sendToConn(conn, {
+              type: 'room:state',
+              roomCode: room.code,
+              selfId: guestId,
+              inGame: true,
+              pausedBy: room.pausedBy,
+              players,
+            });
             this.sendToConn(conn, {
               type: 'match:started',
               roomCode: room.code,
               pausedBy: room.pausedBy,
-              players: this.getHostRoomPlayers(room),
+              players,
             });
           }
+          this.hostBroadcastRoomState(room);
           return;
         }
 
@@ -1344,15 +1771,15 @@ export class CoopNetClient {
     const cleanCode = code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
     this.setCallsign(cleanName);
     const isAdmin = isAdminDeveloper(cleanName);
-    if (cleanCode.length < 4) {
-      if (!isAdmin) {
-        this.state = {
-          ...this.state,
-          error: 'Enter a 5-character room code. Only Admin can join without codes.',
-        };
-        this.emitLobby();
-        return;
-      }
+    if (cleanCode.length < 4 || (isAdmin && cleanCode === 'ANY')) {
+      this.state = {
+        ...this.state,
+        error: isAdmin
+          ? 'Select a Co-op lobby or 2+ player squad — Admin cannot join solo matches.'
+          : 'Enter a 5-character room code. Only Admin can join without codes.',
+      };
+      this.emitLobby();
+      return;
     }
 
     this.teardownTransport();
@@ -1408,8 +1835,53 @@ export class CoopNetClient {
     }
     this.peer = peer;
 
+    const openGuestFastConnection = () => {
+      if (this.disposed || this.sessionSeq !== seq || this.peer !== peer || peer.destroyed) return;
+      if (this.guestFastConn) {
+        try {
+          this.guestFastConn.close();
+        } catch {
+          // ignore
+        }
+        this.guestFastConn = null;
+      }
+      let fastConn: DataConnection;
+      try {
+        fastConn = peer.connect(targetPeerId, {
+          reliable: false,
+          serialization: 'json',
+          metadata: { channel: 'fast' },
+        });
+      } catch {
+        return;
+      }
+      this.guestFastConn = fastConn;
+      fastConn.on('data', (raw) => {
+        if (this.disposed || this.sessionSeq !== seq || this.guestFastConn !== fastConn) return;
+        const msg = parseIncoming<ServerToClientMsg>(raw);
+        if (!msg || typeof msg.type !== 'string') return;
+        this.handleServerMessage(msg);
+      });
+      const dropFast = () => {
+        if (this.guestFastConn === fastConn) {
+          this.guestFastConn = null;
+        }
+      };
+      fastConn.on('close', dropFast);
+      fastConn.on('error', dropFast);
+    };
+
     const openGuestDataConnection = (attempt: number) => {
       if (this.disposed || this.sessionSeq !== seq || this.peer !== peer || peer.destroyed) return;
+
+      if (this.guestFastConn) {
+        try {
+          this.guestFastConn.close();
+        } catch {
+          // ignore
+        }
+        this.guestFastConn = null;
+      }
 
       if (this.guestConn) {
         try {
@@ -1451,6 +1923,7 @@ export class CoopNetClient {
           titleId: this.selfTitleIds[0] ?? null,
           titleIds: [...this.selfTitleIds],
         });
+        openGuestFastConnection();
       });
 
       conn.on('data', (raw) => {
@@ -1505,6 +1978,32 @@ export class CoopNetClient {
       if (this.disposed || this.sessionSeq !== seq) return;
       armTimeout(WEBRTC_HANDSHAKE_TIMEOUT_MS);
       openGuestDataConnection(0);
+    });
+
+    peer.on('connection', (incomingConn) => {
+      if (this.disposed || this.sessionSeq !== seq || this.peer !== peer) {
+        try {
+          incomingConn.close();
+        } catch {
+          // ignore
+        }
+        return;
+      }
+      const isMesh = (incomingConn.metadata as { channel?: string } | undefined)?.channel === 'p2p-mesh';
+      const senderId = incomingConn.peer;
+      const isSquadTeammate =
+        isMesh &&
+        senderId !== this.state.selfId &&
+        this.state.players.some((p) => p.id === senderId && !p.isHost);
+      if (!isSquadTeammate) {
+        try {
+          incomingConn.close();
+        } catch {
+          // ignore
+        }
+        return;
+      }
+      this.bindDirectPeerConn(senderId, incomingConn, seq);
     });
 
     peer.on('error', (err) => {

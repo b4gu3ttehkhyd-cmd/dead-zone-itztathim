@@ -497,7 +497,7 @@ function sanitizeSavedRun(raw: SavedRunSnapshot | null | undefined): SavedRunSna
     raw.ammoMod && raw.ammoMod in AMMO_MODS && ownedAmmoMods[raw.ammoMod] ? raw.ammoMod : 'none';
 
   const ownedAbilities: Partial<Record<AbilityId, boolean>> = {};
-  const abilityUpgrades: Record<AbilityId, number> = { freeze: 0, heal: 0, speed: 0, overdrive: 0 };
+  const abilityUpgrades: Record<AbilityId, number> = { freeze: 0, heal: 0, speed: 0, overdrive: 0, flight: 0 };
   for (const abId of Object.keys(ABILITIES) as AbilityId[]) {
     if (raw.ownedAbilities?.[abId]) ownedAbilities[abId] = true;
     abilityUpgrades[abId] = clampInt(raw.abilityUpgrades?.[abId], 0, 10, 0);
@@ -533,7 +533,8 @@ function sanitizeSavedRun(raw: SavedRunSnapshot | null | undefined): SavedRunSna
   const maxHp = clampNum(raw.maxHp, 100, 10000, 100);
   const hp = clampNum(raw.hp, 1, maxHp, maxHp);
   const wave = clampInt(raw.wave, 1, 10000, 1);
-  const mapStage: 1 | 2 | 3 = wave >= 21 ? 3 : wave >= 11 ? 2 : 1;
+  const mapStage: 1 | 2 | 3 | 4 | 5 | 6 | 7 =
+    wave >= 61 ? 7 : wave >= 51 ? 6 : wave >= 41 ? 5 : wave >= 31 ? 4 : wave >= 21 ? 3 : wave >= 11 ? 2 : 1;
   const savedAt =
     typeof raw.savedAt === 'string' && raw.savedAt.length >= 10 && raw.savedAt.length <= 40
       ? raw.savedAt
@@ -541,18 +542,18 @@ function sanitizeSavedRun(raw: SavedRunSnapshot | null | undefined): SavedRunSna
   const rawId = typeof raw.id === 'string' ? raw.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) : '';
   const id = rawId.length >= 3 ? rawId : `save_${wave}_${Date.parse(savedAt) || 1}`;
   const mode: 'solo' | 'coop' = raw.mode === 'coop' ? 'coop' : 'solo';
-  const coopPlayerCount = clampInt(raw.coopPlayerCount, 1, 4, 1);
+  const coopPlayerCount = mode === 'coop' ? clampInt(raw.coopPlayerCount, 1, 4, 1) : 1;
   const rawCode =
-    typeof raw.coopRoomCode === 'string'
+    mode === 'coop' && typeof raw.coopRoomCode === 'string'
       ? raw.coopRoomCode.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8)
       : '';
-  const coopRoomCode = rawCode.length >= 4 ? rawCode : null;
-  const coopPlayers = sanitizeSavedCoopPlayers(raw.coopPlayers);
+  const coopRoomCode = mode === 'coop' && rawCode.length >= 4 ? rawCode : null;
+  const coopPlayers = mode === 'coop' ? sanitizeSavedCoopPlayers(raw.coopPlayers) : [];
 
   return {
     id,
     mode,
-    coopPlayerCount,
+    coopPlayerCount: mode === 'coop' ? Math.max(coopPlayerCount, coopPlayers.length > 0 ? coopPlayers.length + 1 : 1) : 1,
     coopRoomCode,
     ...(coopPlayers.length > 0 ? { coopPlayers } : {}),
     wave,
@@ -580,6 +581,7 @@ function sanitizeSavedRun(raw: SavedRunSnapshot | null | undefined): SavedRunSna
     maxGrenades: clampInt(raw.maxGrenades, 1, 30, 6),
     minesOwned: clampInt(raw.minesOwned, 0, 30, 0),
     turretsOwned: clampInt(raw.turretsOwned, 0, 20, 0),
+    healingTurretsOwned: clampInt(raw.healingTurretsOwned, 0, 10, 0),
     empCharge: clampInt(raw.empCharge, 0, 100, 0),
     npc: {
       unlocked: Boolean(raw.npc?.unlocked),
@@ -652,7 +654,7 @@ function sanitizeSavedCoopPlayers(rawList: unknown): SavedCoopPlayerSnapshot[] {
     const ammoMod: AmmoModId =
       raw.ammoMod && raw.ammoMod in AMMO_MODS && ownedAmmoMods[raw.ammoMod] ? raw.ammoMod : 'none';
     const ownedAbilities: Partial<Record<AbilityId, boolean>> = {};
-    const abilityUpgrades: Record<AbilityId, number> = { freeze: 0, heal: 0, speed: 0, overdrive: 0 };
+    const abilityUpgrades: Record<AbilityId, number> = { freeze: 0, heal: 0, speed: 0, overdrive: 0, flight: 0 };
     for (const abId of Object.keys(ABILITIES) as AbilityId[]) {
       if (raw.ownedAbilities?.[abId]) ownedAbilities[abId] = true;
       abilityUpgrades[abId] = clampInt(raw.abilityUpgrades?.[abId], 0, 10, 0);
@@ -690,6 +692,7 @@ function sanitizeSavedCoopPlayers(rawList: unknown): SavedCoopPlayerSnapshot[] {
       maxGrenades: clampInt(raw.maxGrenades, 1, 30, 6),
       minesOwned: clampInt(raw.minesOwned, 0, 30, 0),
       turretsOwned: clampInt(raw.turretsOwned, 0, 20, 0),
+      healingTurretsOwned: clampInt(raw.healingTurretsOwned, 0, 10, 0),
       empCharge: clampInt(raw.empCharge, 0, 100, 0),
     });
     if (out.length >= 4) break;
@@ -958,7 +961,20 @@ function sanitizeCoopLeaderboardEntry(raw: Partial<CoopLeaderboardEntry> | null 
   const combinedKills = players.reduce((sum, p) => sum + p.kills, 0);
   const combinedHeadshots = players.reduce((sum, p) => sum + p.headshots, 0);
   const wave = clampInt(raw.wave, 1, 10000, 1);
-  const mapStage: 1 | 2 | 3 = raw.mapStage === 3 || wave >= 21 ? 3 : raw.mapStage === 2 || wave >= 11 ? 2 : 1;
+  const mapStage: 1 | 2 | 3 | 4 | 5 | 6 | 7 =
+    raw.mapStage === 7 || wave >= 61
+      ? 7
+      : raw.mapStage === 6 || wave >= 51
+        ? 6
+        : raw.mapStage === 5 || wave >= 41
+          ? 5
+          : raw.mapStage === 4 || wave >= 31
+            ? 4
+            : raw.mapStage === 3 || wave >= 21
+              ? 3
+              : raw.mapStage === 2 || wave >= 11
+                ? 2
+                : 1;
   return {
     id,
     hostUid,
@@ -1020,7 +1036,7 @@ export function registerProfileRoutes(app: express.Express): void {
   loadFirebaseCloudStoreFromDisk();
   loadCoopLeaderboardFromDisk();
 
-  const jsonParser = express.json({ limit: '512kb' });
+  const jsonParser = express.json({ limit: '2mb' });
 
   app.post('/api/auth/register', jsonParser, checkRateLimit, async (req: Request, res: Response) => {
     try {

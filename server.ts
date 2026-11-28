@@ -7,11 +7,13 @@ import { fileURLToPath } from 'url';
 import { WebSocket, WebSocketServer } from 'ws';
 import {
   isAdminDeveloper,
+  RANDOM_EVENTS,
   sanitizePlayerTitles,
   ZOMBIE_TYPES,
   type CamoId,
   type OnlinePlayerEntry,
   type OnlinePlayerStatus,
+  type RandomEventId,
   type ZombieTypeKey,
 } from './src/game/config.ts';
 import type {
@@ -148,13 +150,18 @@ function broadcastToRoom(room: Room, msg: ServerToClientMsg, excludeId?: string)
 function checkTeamMissionFailed(room: Room): void {
   if (!room.inGame || room.missionEnded || room.clients.size === 0) return;
   let anyStanding = false;
+  let hasAdminInRoom = false;
   for (const client of room.clients.values()) {
+    if (isAdminDeveloper(client.player.name)) {
+      hasAdminInRoom = true;
+    }
     if (client.player.alive && !client.player.downed && client.player.hp > 0) {
       anyStanding = true;
-      break;
     }
   }
   if (!anyStanding) {
+    // Give the Admin Developer a Last Stand option to revive or fail before ending the mission
+    if (hasAdminInRoom) return;
     room.missionEnded = true;
     room.pausedBy = null;
     broadcastToRoom(room, { type: 'match:mission_failed', reason: 'All SWAT officers are down!' });
@@ -210,23 +217,28 @@ async function startServer(): Promise<void> {
     res.json({ ok: true, rooms: rooms.size });
   });
 
-  const ONLINE_TTL_MS = 45_000;
+  const ONLINE_TTL_MS = 35_000;
   const onlinePresence = new Map<string, OnlinePlayerEntry>();
   const onlineJsonParser = express.json({ limit: '16kb' });
+  const onlineSseClients = new Set<{
+    res: express.Response;
+    isAdmin: boolean;
+    selfUid: string | null;
+  }>();
 
-  const pruneOnlinePresence = () => {
+  const pruneOnlinePresence = (): boolean => {
     const cutoff = Date.now() - ONLINE_TTL_MS;
+    let removed = false;
     for (const [k, v] of onlinePresence.entries()) {
       if (v.updatedAtMs < cutoff) {
         onlinePresence.delete(k);
+        removed = true;
       }
     }
+    return removed;
   };
 
-  app.get('/api/online', async (req, res) => {
-    pruneOnlinePresence();
-    const isAdmin = await isRequestFromAdmin(req);
-    const selfUid = typeof req.query.selfUid === 'string' ? req.query.selfUid : null;
+  const buildOnlinePayload = (isAdmin: boolean, selfUid: string | null) => {
     const sanitized = Array.from(onlinePresence.values()).map((p) => {
       const canViewCode = isAdmin || (selfUid !== null && selfUid === p.uid);
       return {
@@ -234,11 +246,83 @@ async function startServer(): Promise<void> {
         coopRoomCode: canViewCode ? p.coopRoomCode : null,
       };
     });
-    res.json({ players: sanitized, isAdminViewer: isAdmin });
+    return { players: sanitized, isAdminViewer: isAdmin, serverNowMs: Date.now() };
+  };
+
+  const pushOnlineStreamUpdate = () => {
+    if (onlineSseClients.size === 0) return;
+    for (const client of onlineSseClients) {
+      if (client.res.writableEnded || client.res.destroyed) {
+        onlineSseClients.delete(client);
+        continue;
+      }
+      try {
+        const payload = buildOnlinePayload(client.isAdmin, client.selfUid);
+        client.res.write(`data: ${JSON.stringify(payload)}\n\n`);
+      } catch {
+        onlineSseClients.delete(client);
+      }
+    }
+  };
+
+  const onlinePruneTimer = setInterval(() => {
+    if (pruneOnlinePresence()) {
+      pushOnlineStreamUpdate();
+    }
+  }, 5_000);
+
+  app.get('/api/online/stream', async (req, res) => {
+    const isAdmin = await isRequestFromAdmin(req);
+    const selfUid = typeof req.query.selfUid === 'string' && req.query.selfUid ? req.query.selfUid : null;
+    if (req.destroyed || res.writableEnded) return;
+
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    const client = { res, isAdmin, selfUid };
+    onlineSseClients.add(client);
+
+    pruneOnlinePresence();
+    try {
+      res.write(`data: ${JSON.stringify(buildOnlinePayload(isAdmin, selfUid))}\n\n`);
+    } catch {
+      onlineSseClients.delete(client);
+      return;
+    }
+
+    const keepAlive = setInterval(() => {
+      if (res.writableEnded || res.destroyed) {
+        clearInterval(keepAlive);
+        onlineSseClients.delete(client);
+        return;
+      }
+      try {
+        res.write(': ping\n\n');
+      } catch {
+        clearInterval(keepAlive);
+        onlineSseClients.delete(client);
+      }
+    }, 20_000);
+
+    req.on('close', () => {
+      clearInterval(keepAlive);
+      onlineSseClients.delete(client);
+    });
+  });
+
+  app.get('/api/online', async (req, res) => {
+    const expired = pruneOnlinePresence();
+    const isAdmin = await isRequestFromAdmin(req);
+    const selfUid = typeof req.query.selfUid === 'string' && req.query.selfUid ? req.query.selfUid : null;
+    if (expired) pushOnlineStreamUpdate();
+    res.json(buildOnlinePayload(isAdmin, selfUid));
   });
 
   app.post('/api/online', onlineJsonParser, (req, res) => {
-    pruneOnlinePresence();
+    const expired = pruneOnlinePresence();
     const b = req.body as Record<string, unknown> | null;
     if (!b || typeof b !== 'object') {
       res.status(400).json({ error: 'Invalid payload' });
@@ -259,7 +343,8 @@ async function startServer(): Promise<void> {
     const rawCode = typeof b.coopRoomCode === 'string' ? sanitizeRoomCode(b.coopRoomCode) : null;
     const isCoop = (validStatus === 'coop_lobby' || validStatus === 'coop_playing') && rawCode !== null;
 
-    if (!onlinePresence.has(rawUid) && onlinePresence.size >= 250) {
+    const prev = onlinePresence.get(rawUid);
+    if (!prev && onlinePresence.size >= 250) {
       res.status(429).json({ error: 'Online roster full' });
       return;
     }
@@ -272,22 +357,47 @@ async function startServer(): Promise<void> {
       equippedTitles,
       status: isCoop ? validStatus : validStatus === 'solo' ? 'solo' : 'menu',
       wave: Math.floor(clampNum(b.wave, 1, 10000, 1)),
-      mapStage: b.mapStage === 2 ? 2 : b.mapStage === 3 ? 3 : 1,
+      mapStage:
+        b.mapStage === 7
+          ? 7
+          : b.mapStage === 6
+            ? 6
+            : b.mapStage === 5
+              ? 5
+              : b.mapStage === 4
+                ? 4
+                : b.mapStage === 3
+                  ? 3
+                  : b.mapStage === 2
+                    ? 2
+                    : 1,
       coopRoomCode: isCoop ? rawCode : null,
       coopPlayers: isCoop ? Math.floor(clampNum(b.coopPlayers, 1, 4, 1)) : 0,
       coopMaxPlayers: 4,
       coopIsHost: isCoop ? Boolean(b.coopIsHost) : false,
       updatedAtMs: Date.now(),
     };
+    const changed =
+      expired ||
+      !prev ||
+      prev.displayName !== entry.displayName ||
+      prev.status !== entry.status ||
+      prev.wave !== entry.wave ||
+      prev.mapStage !== entry.mapStage ||
+      prev.coopRoomCode !== entry.coopRoomCode ||
+      prev.coopPlayers !== entry.coopPlayers ||
+      prev.coopIsHost !== entry.coopIsHost ||
+      prev.equippedTitle !== entry.equippedTitle ||
+      (prev.equippedTitles ?? []).join(',') !== (entry.equippedTitles ?? []).join(',');
     onlinePresence.set(rawUid, entry);
+    if (changed) pushOnlineStreamUpdate();
     res.json({ ok: true });
   });
 
   app.delete('/api/online/:uid', (req, res) => {
     const rawUid = typeof req.params.uid === 'string' ? req.params.uid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128) : '';
-    if (rawUid) {
-      onlinePresence.delete(rawUid);
-    }
+    const deleted = rawUid ? onlinePresence.delete(rawUid) : false;
+    if (deleted) pushOnlineStreamUpdate();
     res.json({ ok: true });
   });
 
@@ -393,15 +503,17 @@ async function startServer(): Promise<void> {
             });
             return;
           }
-          // Admin bypass without code: join the active open room
-          const targetRoom =
-            Array.from(rooms.values()).find(
-              (r) => r.clients.size < MAX_PLAYERS_PER_ROOM && !r.clients.has(conn.id)
-            ) || Array.from(rooms.values())[0];
+          // Admin bypass without code: join a Co-op lobby or 2+ player squad (never a 1-player solo match)
+          const targetRoom = Array.from(rooms.values()).find(
+            (r) =>
+              r.clients.size < MAX_PLAYERS_PER_ROOM &&
+              !r.clients.has(conn.id) &&
+              (!r.inGame || r.clients.size >= 2)
+          );
           if (!targetRoom) {
             sendMsg(ws, {
               type: 'room:error',
-              message: 'No active SWAT rooms found to join without codes.',
+              message: 'No Co-op lobbies or 2+ player squads found (Admin cannot join solo matches).',
             });
             return;
           }
@@ -410,6 +522,13 @@ async function startServer(): Promise<void> {
         const room = rooms.get(code);
         if (!room) {
           sendMsg(ws, { type: 'room:error', message: `Room "${code}" was not found.` });
+          return;
+        }
+        if (isAdmin && room.inGame && room.clients.size <= 1 && !room.clients.has(conn.id)) {
+          sendMsg(ws, {
+            type: 'room:error',
+            message: 'Admin cannot join a 1-player solo match in progress (keeps the map saveable).',
+          });
           return;
         }
         if (room.clients.size >= MAX_PLAYERS_PER_ROOM && !room.clients.has(conn.id)) {
@@ -439,15 +558,24 @@ async function startServer(): Promise<void> {
           weapon: 'p17',
         };
         room.clients.set(conn.id, conn);
-        broadcastRoomState(room);
         if (room.inGame) {
+          const players = getRoomPlayers(room);
+          sendMsg(conn.ws, {
+            type: 'room:state',
+            roomCode: room.code,
+            selfId: conn.id,
+            inGame: true,
+            pausedBy: room.pausedBy,
+            players,
+          });
           sendMsg(conn.ws, {
             type: 'match:started',
             roomCode: room.code,
             pausedBy: room.pausedBy,
-            players: getRoomPlayers(room),
+            players,
           });
         }
+        broadcastRoomState(room);
         return;
       }
 
@@ -538,7 +666,7 @@ async function startServer(): Promise<void> {
         const kills = Math.floor(clampNum(s.kills, 0, 1_000_000, 0));
         const headshots = Math.floor(clampNum(s.headshots, 0, 1_000_000, 0));
         const credits = Math.floor(clampNum(s.credits, 0, 100_000_000, 0));
-        const score = Math.floor(clampNum(s.score, 0, 100_000_000, 0));
+        const score = Math.floor(clampNum(s.score, 0, 1_000_000_000, 0));
 
         conn.player.hp = hp;
         conn.player.maxHp = maxHp;
@@ -556,9 +684,13 @@ async function startServer(): Promise<void> {
             type: 'player:state',
             state: {
               id: conn.id,
+              ...(typeof s.seq === 'number' && Number.isFinite(s.seq) ? { seq: Math.floor(s.seq) } : {}),
               x: clampNum(s.x, -120, 120, 0),
               y: clampNum(s.y, -2, 80, 0),
               z: clampNum(s.z, -120, 120, 12),
+              ...(typeof s.vx === 'number' && Number.isFinite(s.vx) ? { vx: clampNum(s.vx, -30, 30, 0) } : {}),
+              ...(typeof s.vy === 'number' && Number.isFinite(s.vy) ? { vy: clampNum(s.vy, -30, 30, 0) } : {}),
+              ...(typeof s.vz === 'number' && Number.isFinite(s.vz) ? { vz: clampNum(s.vz, -30, 30, 0) } : {}),
               yaw: clampNum(s.yaw, -100, 100, 0),
               pitch: clampNum(s.pitch, -2, 2, 0),
               weapon: weapon as MultiplayerPlayerSummary['weapon'],
@@ -836,13 +968,33 @@ async function startServer(): Promise<void> {
           fromName: conn.player.name,
           gift: sanitizedGift,
         };
+        const isReviveGift =
+          sanitizedGift.kind === 'heal_revive' ||
+          sanitizedGift.kind === 'godlike_bundle' ||
+          (sanitizedGift.kind === 'god_mode' && sanitizedGift.enabled);
+        const markRevived = (p: typeof conn.player) => {
+          if (!isReviveGift) return;
+          p.downed = false;
+          p.alive = true;
+          p.hp = Math.max(100, p.maxHp);
+        };
         if (msg.targetId === 'all') {
+          for (const c of room.clients.values()) markRevived(c.player);
           broadcastToRoom(room, outMsg);
         } else if (msg.targetId === 'teammates') {
+          for (const c of room.clients.values()) {
+            if (c.id !== conn.id) markRevived(c.player);
+          }
           broadcastToRoom(room, outMsg, conn.id);
         } else {
           const target = room.clients.get(msg.targetId);
-          if (target) sendMsg(target.ws, outMsg);
+          if (target) {
+            markRevived(target.player);
+            sendMsg(target.ws, outMsg);
+          }
+        }
+        if (isReviveGift) {
+          broadcastRoomState(room);
         }
         return;
       }
@@ -856,13 +1008,43 @@ async function startServer(): Promise<void> {
         if (a.kind === 'jump_wave') {
           sanitizedAction = { kind: 'jump_wave', wave: Math.round(clampNum(a.wave, 1, 9999, 1)) };
         } else if (a.kind === 'switch_map') {
-          sanitizedAction = { kind: 'switch_map', mapStage: a.mapStage === 2 ? 2 : a.mapStage === 3 ? 3 : 1 };
+          sanitizedAction = {
+            kind: 'switch_map',
+            mapStage:
+              a.mapStage === 7
+                ? 7
+                : a.mapStage === 6
+                  ? 6
+                  : a.mapStage === 5
+                    ? 5
+                    : a.mapStage === 4
+                      ? 4
+                      : a.mapStage === 3
+                        ? 3
+                        : a.mapStage === 2
+                          ? 2
+                          : 1,
+          };
         } else if (a.kind === 'repair_doors' || a.kind === 'nuke') {
           sanitizedAction = { kind: a.kind };
+        } else if (a.kind === 'fail_mission') {
+          if (!room.inGame || room.missionEnded) return;
+          room.missionEnded = true;
+          room.pausedBy = null;
+          broadcastToRoom(room, {
+            type: 'match:mission_failed',
+            reason: `All SWAT officers are down! (${conn.player.name} ended the mission)`,
+          });
+          broadcastRoomState(room);
+          return;
         } else if (a.kind === 'kill_all') {
           sanitizedAction = { kind: 'kill_all', clearWaveQueue: Boolean(a.clearWaveQueue) };
         } else if (a.kind === 'freeze_zombies') {
           sanitizedAction = { kind: 'freeze_zombies', enabled: Boolean(a.enabled) };
+        } else if (a.kind === 'random_event') {
+          const cleanEventId =
+            typeof a.eventId === 'string' && a.eventId in RANDOM_EVENTS ? (a.eventId as RandomEventId) : undefined;
+          sanitizedAction = { kind: 'random_event', eventId: cleanEventId };
         } else if (a.kind === 'spawn_zombie' && typeof a.zombieType === 'string' && a.zombieType in ZOMBIE_TYPES) {
           sanitizedAction = {
             kind: 'spawn_zombie',
@@ -896,7 +1078,20 @@ async function startServer(): Promise<void> {
       }
 
       if (msg.type === 'deploy:placed') {
-        const stage = msg.mapStage === 2 ? 2 : msg.mapStage === 3 ? 3 : 1;
+        const stage =
+          msg.mapStage === 7
+            ? 7
+            : msg.mapStage === 6
+              ? 6
+              : msg.mapStage === 5
+                ? 5
+                : msg.mapStage === 4
+                  ? 4
+                  : msg.mapStage === 3
+                    ? 3
+                    : msg.mapStage === 2
+                      ? 2
+                      : 1;
         const cleanId =
           typeof msg.id === 'string' && msg.id.trim().length > 0
             ? msg.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48)
@@ -972,6 +1167,7 @@ async function startServer(): Promise<void> {
           type: 'coop:player_loadout',
           fromId: conn.id,
           loadout: msg.loadout,
+          restored: Boolean(msg.restored),
         });
         return;
       }
@@ -1009,7 +1205,10 @@ async function startServer(): Promise<void> {
       ws.ping();
     }
   }, 25000);
-  wss.on('close', () => clearInterval(heartbeat));
+  wss.on('close', () => {
+    clearInterval(heartbeat);
+    clearInterval(onlinePruneTimer);
+  });
 
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');

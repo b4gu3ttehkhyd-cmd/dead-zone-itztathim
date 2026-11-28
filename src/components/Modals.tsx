@@ -21,6 +21,7 @@ import {
   Loader2,
   Lock,
   LogOut,
+  Map as MapIcon,
   Maximize2,
   Monitor,
   Package,
@@ -28,15 +29,18 @@ import {
   Play,
   RotateCcw,
   Save,
+  Settings,
   Shield,
   SlidersHorizontal,
   Smartphone,
   Snowflake,
   Sparkles,
+  Sun,
   Trash2,
   Trophy,
   UserRound,
   Users,
+  Volume2,
   Wifi,
   Wrench,
   X,
@@ -102,7 +106,7 @@ import { AdminDevBadge } from './AdminDevBadge';
 import { AdminDevMenu } from './AdminDevMenu';
 import { PlayerTitleBadge, PlayerTitleBadges } from './PlayerTitleBadge';
 import { TesterBadge } from './TesterBadge';
-import { UpdateBanner, UpdateNotesModal } from './UpdateNotes';
+import { BugFixesModal, UpdateBanner, UpdateNotesModal } from './UpdateNotes';
 
 interface ModalsProps {
   hud: HudSnapshot;
@@ -592,6 +596,8 @@ export const Modals: React.FC<ModalsProps> = ({
   const [confirmDeleteSaveId, setConfirmDeleteSaveId] = useState<string | null>(null);
   const [titlePickerOpen, setTitlePickerOpen] = useState(false);
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [bugFixesModalOpen, setBugFixesModalOpen] = useState(false);
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [equippingTitleKey, setEquippingTitleKey] = useState<string | null>(null);
 
   const effectiveTitleStats = useMemo<PersistentStats>(() => {
@@ -783,6 +789,25 @@ export const Modals: React.FC<ModalsProps> = ({
     }
   }, [embedded]);
 
+  useEffect(() => {
+    if (hud.screen !== 'menu' && hud.screen !== 'paused' && settingsModalOpen) {
+      setSettingsModalOpen(false);
+    }
+  }, [hud.screen, settingsModalOpen]);
+
+  useEffect(() => {
+    if (!settingsModalOpen || (hud.screen !== 'menu' && hud.screen !== 'paused') || customizingMobileHud) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        setSettingsModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [settingsModalOpen, hud.screen, customizingMobileHud]);
+
   if (!engine || customizingMobileHud) return null;
 
   const selfCoopPlayer = hud.coop.players.find((p) => p.id === hud.coop.selfId) ?? null;
@@ -860,6 +885,14 @@ export const Modals: React.FC<ModalsProps> = ({
                   className="cursor-pointer rounded-lg border border-amber-400/65 bg-amber-500/15 px-3 py-1.5 text-xs font-bold text-amber-200 transition hover:bg-amber-500/25"
                 >
                   UPDATES
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSettingsModalOpen(true)}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-cyan-400/65 bg-cyan-500/15 px-3 py-1.5 text-xs font-bold text-cyan-200 transition hover:bg-cyan-500/25"
+                >
+                  <Settings className="h-3.5 w-3.5" />
+                  <span>SETTINGS</span>
                 </button>
                 <button
                   type="button"
@@ -1039,8 +1072,32 @@ export const Modals: React.FC<ModalsProps> = ({
             {/* Latest Update Summary */}
             <UpdateBanner
               onOpenFullNotes={() => setUpdateModalOpen(true)}
+              onOpenFullBugFixes={() => setBugFixesModalOpen(true)}
               className="mt-3"
             />
+
+            {/* Wave 61 Huge Map Milestone Notice */}
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/55 bg-gradient-to-r from-amber-950/60 via-orange-950/45 to-slate-950 px-3.5 py-2.5 shadow-[0_0_20px_rgba(245,158,11,0.12)]">
+              <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-amber-400/60 bg-amber-500/20 text-amber-300">
+                  <MapIcon className="h-4 w-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="font-display text-xs font-black tracking-wider text-amber-300">
+                    HUGE NEW MAP AT WAVE 61: SHATTERED FRONTIER VALLEY
+                  </div>
+                  <div className="mt-0.5 text-[11px] leading-snug text-slate-200">
+                    Reach <span className="font-bold text-amber-300">Wave 61</span> in Solo or Co-op to unlock a massive{' '}
+                    <span className="font-bold text-white">228m × 228m open valley</span> (4× arena size) with 4 overhead sky zip-lines, 8 jump pads, 10 barrels &amp; 5 traps.
+                  </div>
+                </div>
+              </div>
+              <div className="shrink-0 rounded-lg border border-amber-400/45 bg-slate-950/85 px-2.5 py-1 font-mono text-[10px] font-black text-amber-200">
+                {hud.stats.bestWave >= 61
+                  ? `UNLOCKED • BEST W${hud.stats.bestWave}`
+                  : `BEST W${hud.stats.bestWave} • ${61 - hud.stats.bestWave} TO GO`}
+              </div>
+            </div>
 
             {/* Persistent Records */}
             <div className="mt-3 grid grid-cols-2 gap-2 text-center sm:mt-3.5 sm:grid-cols-4">
@@ -1056,153 +1113,6 @@ export const Modals: React.FC<ModalsProps> = ({
                 </div>
               ))}
             </div>
-
-            {/* MY SAVED MISSIONS (Always Visible Near Top for Signed-In Operators & Co-op Host) */}
-            {(!hud.coop.roomCode || hud.coop.isHost) && profile && (
-              <div className="mt-3 rounded-xl border border-emerald-400/60 bg-emerald-950/25 p-3 shadow-lg sm:mt-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-500/25 pb-2">
-                  <div className="flex items-center gap-2">
-                    <Save className="h-4 w-4 text-emerald-300" />
-                    <div>
-                      <div className="font-display text-xs font-black tracking-wider text-emerald-300">
-                        MY SAVED MISSIONS ({savedRunsList.length}/{MAX_SAVED_RUNS})
-                      </div>
-                      <div className="text-[10px] text-slate-300">
-                        Continue any saved Solo or Co-op Host run • Starting a new game keeps existing saves
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {savedRunsList.length === 0 ? (
-                  <div className="mt-2.5 rounded-lg border border-dashed border-emerald-500/35 bg-slate-950/60 px-3 py-2.5 text-center text-[11px] text-slate-300">
-                    No saved missions yet — pause mid-game (<span className="font-mono font-bold text-amber-300">P / ESC</span>) and click{' '}
-                    <span className="font-bold text-emerald-300">SAVE PROGRESS</span> (or{' '}
-                    <span className="font-bold text-sky-300">SAVE CO-OP PROGRESS</span> as host).
-                  </div>
-                ) : (
-                  <div className="custom-scroll mt-2.5 max-h-52 space-y-2 overflow-y-auto pr-0.5">
-                    {savedRunsList.map((save, idx) => {
-                      const isCoopSave = save.mode === 'coop';
-                      const coopMateCount = save.coopPlayers?.length ?? 0;
-                      const coopTotalPlayers = save.coopPlayerCount || (coopMateCount > 0 ? coopMateCount + 1 : 1);
-                      const isConfirming = confirmDeleteSaveId === save.id;
-                      const isDeleting = deletingSaveId === save.id;
-                      const timeLabel = formatSavedTimestamp(save.savedAt);
-                      return (
-                        <div
-                          key={save.id || `${save.savedAt}-${idx}`}
-                          className={`flex flex-wrap items-center justify-between gap-2.5 rounded-lg border px-3 py-2.5 ${
-                            isCoopSave
-                              ? 'border-sky-400/50 bg-sky-950/35'
-                              : 'border-emerald-500/35 bg-slate-950/75'
-                          }`}
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-display text-[11px] font-black tracking-wider text-white">
-                                SAVE #{idx + 1}
-                              </span>
-                              <span
-                                className={`rounded border px-1.5 py-0.5 font-display text-[9px] font-black tracking-wider ${
-                                  isCoopSave
-                                    ? 'border-sky-400/60 bg-sky-500/20 text-sky-200'
-                                    : 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
-                                }`}
-                              >
-                                {isCoopSave ? 'CO-OP HOST' : 'SOLO'}
-                              </span>
-                              {isCoopSave && coopTotalPlayers > 1 && (
-                                <span className="rounded border border-cyan-400/50 bg-cyan-500/15 px-1.5 py-0.5 font-display text-[9px] font-black tracking-wider text-cyan-200">
-                                  {coopTotalPlayers} PLAYERS
-                                </span>
-                              )}
-                              <span className="font-display text-[11px] font-black text-amber-300">
-                                WAVE {save.wave}
-                              </span>
-                              <span className="text-[10px] text-slate-400">
-                                ({MAP_NAMES[save.mapStage]})
-                              </span>
-                            </div>
-                            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-300">
-                              <span>${save.credits.toLocaleString()} Credits</span>
-                              <span>•</span>
-                              <span>{save.score.toLocaleString()} Pts</span>
-                              <span>•</span>
-                              <span>{save.kills} Kills</span>
-                              {timeLabel && (
-                                <>
-                                  <span>•</span>
-                                  <span className="text-slate-400">{timeLabel}</span>
-                                </>
-                              )}
-                            </div>
-                            {isCoopSave && (
-                              <div className="mt-0.5 text-[10px] text-sky-300/90">
-                                {coopMateCount > 0
-                                  ? `Includes Host + ${coopMateCount} squad mate${coopMateCount === 1 ? "'s" : "s'"} points, credits, kills & weapons — resumes paused with a Room Code.`
-                                  : 'Resumes paused with a live Room Code so friends can rejoin before combat starts.'}
-                              </div>
-                            )}
-                          </div>
-
-                          <div className="flex shrink-0 items-center gap-1.5">
-                            {isConfirming ? (
-                              <>
-                                <button
-                                  type="button"
-                                  disabled={isDeleting}
-                                  onClick={async () => {
-                                    setDeletingSaveId(save.id);
-                                    await onDeleteSavedRun(save.id);
-                                    setDeletingSaveId(null);
-                                    setConfirmDeleteSaveId(null);
-                                  }}
-                                  className="cursor-pointer rounded-lg border border-rose-400 bg-rose-600 px-2.5 py-1.5 font-display text-[10px] font-black text-white transition hover:bg-rose-500 disabled:opacity-60"
-                                >
-                                  {isDeleting ? 'DELETING...' : 'CONFIRM DELETE'}
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={isDeleting}
-                                  onClick={() => setConfirmDeleteSaveId(null)}
-                                  className="cursor-pointer rounded-lg border border-slate-600 bg-slate-800 px-2 py-1.5 font-display text-[10px] font-bold text-slate-300 hover:bg-slate-700"
-                                >
-                                  CANCEL
-                                </button>
-                              </>
-                            ) : (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => onContinueSavedRun(save)}
-                                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-2 font-display text-[11px] font-black tracking-wider text-slate-950 shadow transition ${
-                                    isCoopSave
-                                      ? 'bg-sky-400 hover:bg-sky-300'
-                                      : 'bg-emerald-500 hover:bg-emerald-400'
-                                  }`}
-                                >
-                                  <Play className="h-3.5 w-3.5" />
-                                  <span>{isCoopSave ? 'HOST RESUME' : 'CONTINUE'}</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  title="Delete saved mission"
-                                  onClick={() => setConfirmDeleteSaveId(save.id)}
-                                  className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-rose-500/50 bg-rose-950/60 p-2 text-rose-300 transition hover:border-rose-400 hover:bg-rose-900/70 hover:text-white"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
 
             {/* GLOBAL LEADERBOARD */}
             <div className="mt-3 rounded-xl border border-amber-500/40 bg-slate-950/90 p-3 sm:mt-4 sm:p-3.5">
@@ -1618,132 +1528,166 @@ export const Modals: React.FC<ModalsProps> = ({
               )}
             </div>
 
-            {/* Device & Controls Mode Auto-Switch Bar */}
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/85 px-3 py-2.5 sm:mt-4">
-              <div className="flex items-center gap-2">
-                {hud.isMobile ? (
-                  <Smartphone className="h-4 w-4 text-emerald-400" />
-                ) : (
-                  <Monitor className="h-4 w-4 text-sky-400" />
-                )}
-                <div className="text-left">
-                  <div className="font-display text-[10px] font-black tracking-wider text-slate-200">
-                    CONTROLS MODE
-                  </div>
-                  <div className="text-[10px] text-slate-400">
-                    Active:{' '}
-                    <span className={hud.isMobile ? 'font-bold text-emerald-300' : 'font-bold text-sky-300'}>
-                      {hud.isMobile ? 'MOBILE TOUCH' : 'PC KEYBOARD & MOUSE'}
-                    </span>
-                    {hud.controlMode === 'auto' && (
-                      <span className="ml-1 text-slate-500">• Touch = Mobile, Mouse/Key = PC</span>
-                    )}
+            {/* MY SAVED MISSIONS (For Signed-In Operators & Co-op Host) */}
+            {(!hud.coop.roomCode || hud.coop.isHost) && profile && (
+              <div className="mt-3 rounded-xl border border-emerald-400/60 bg-emerald-950/25 p-3 shadow-lg sm:mt-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-500/25 pb-2">
+                  <div className="flex items-center gap-2">
+                    <Save className="h-4 w-4 text-emerald-300" />
+                    <div>
+                      <div className="font-display text-xs font-black tracking-wider text-emerald-300">
+                        MY SAVED MISSIONS ({savedRunsList.length}/{MAX_SAVED_RUNS})
+                      </div>
+                      <div className="text-[10px] text-slate-300">
+                        Continue any saved Solo or Co-op Host run • Dying deletes that run&apos;s save
+                      </div>
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(
-                  [
-                    ['auto', 'AUTO'],
-                    ['pc', 'PC'],
-                    ['mobile', 'MOBILE'],
-                  ] as Array<[ControlMode, string]>
-                ).map(([mode, label]) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    data-keep-mobile={mode === 'mobile' ? 'true' : undefined}
-                    onClick={() => engine.setControlMode(mode)}
-                    className={`cursor-pointer rounded-lg border px-2.5 py-1.5 font-display text-[10px] font-black transition ${
-                      hud.controlMode === mode
-                        ? 'border-amber-400 bg-amber-400 text-slate-950'
-                        : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
+                {savedRunsList.length === 0 ? (
+                  <div className="mt-2.5 rounded-lg border border-dashed border-emerald-500/35 bg-slate-950/60 px-3 py-2.5 text-center text-[11px] text-slate-300">
+                    No saved missions yet — pause mid-game (<span className="font-mono font-bold text-amber-300">P / ESC</span>) and click{' '}
+                    <span className="font-bold text-emerald-300">SAVE PROGRESS</span> (or{' '}
+                    <span className="font-bold text-sky-300">SAVE CO-OP PROGRESS</span> as host).
+                  </div>
+                ) : (
+                  <div className="custom-scroll mt-2.5 max-h-52 space-y-2 overflow-y-auto pr-0.5">
+                    {savedRunsList.map((save, idx) => {
+                      const isCoopSave = save.mode === 'coop';
+                      const coopMateCount = save.coopPlayers?.length ?? 0;
+                      const coopTotalPlayers = save.coopPlayerCount || (coopMateCount > 0 ? coopMateCount + 1 : 1);
+                      const isConfirming = confirmDeleteSaveId === save.id;
+                      const isDeleting = deletingSaveId === save.id;
+                      const timeLabel = formatSavedTimestamp(save.savedAt);
+                      return (
+                        <div
+                          key={save.id || `${save.savedAt}-${idx}`}
+                          className={`flex flex-wrap items-center justify-between gap-2.5 rounded-lg border px-3 py-2.5 ${
+                            isCoopSave
+                              ? 'border-sky-400/50 bg-sky-950/35'
+                              : 'border-emerald-500/35 bg-slate-950/75'
+                          }`}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-display text-[11px] font-black tracking-wider text-white">
+                                SAVE #{idx + 1}
+                              </span>
+                              <span
+                                className={`rounded border px-1.5 py-0.5 font-display text-[9px] font-black tracking-wider ${
+                                  isCoopSave
+                                    ? 'border-sky-400/60 bg-sky-500/20 text-sky-200'
+                                    : 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
+                                }`}
+                              >
+                                {isCoopSave ? 'CO-OP HOST' : 'SOLO'}
+                              </span>
+                              {isCoopSave && coopTotalPlayers > 1 && (
+                                <span className="rounded border border-cyan-400/50 bg-cyan-500/15 px-1.5 py-0.5 font-display text-[9px] font-black tracking-wider text-cyan-200">
+                                  {coopTotalPlayers} PLAYERS
+                                </span>
+                              )}
+                              <span className="font-display text-[11px] font-black text-amber-300">
+                                WAVE {save.wave}
+                              </span>
+                              <span className="text-[10px] text-slate-400">
+                                ({MAP_NAMES[save.mapStage]})
+                              </span>
+                            </div>
+                            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-300">
+                              <span>${save.credits.toLocaleString()} Credits</span>
+                              <span>•</span>
+                              <span>{save.score.toLocaleString()} Pts</span>
+                              <span>•</span>
+                              <span>{save.kills} Kills</span>
+                              {timeLabel && (
+                                <>
+                                  <span>•</span>
+                                  <span className="text-slate-400">{timeLabel}</span>
+                                </>
+                              )}
+                            </div>
+                            {isCoopSave && (
+                              <div className="mt-1 space-y-1 text-[10px] text-sky-300/90">
+                                <div>
+                                  {coopMateCount > 0
+                                    ? `Includes Host + ${coopMateCount} squad mate${coopMateCount === 1 ? "'s" : "s'"} points, credits, kills & weapons — resumes paused with a Room Code.`
+                                    : 'Resumes paused with a live Room Code so friends can rejoin before combat starts.'}
+                                </div>
+                                {coopMateCount > 0 && save.coopPlayers && (
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {save.coopPlayers.map((mp) => (
+                                      <span
+                                        key={`${save.id}-mate-${mp.usernameKey}`}
+                                        className="rounded border border-sky-500/35 bg-slate-950/70 px-1.5 py-0.5 font-mono text-[9px] text-sky-200"
+                                      >
+                                        {mp.name}: {mp.score.toLocaleString()} pts • ${mp.credits.toLocaleString()}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
 
-                <button
-                  type="button"
-                  data-keep-mobile="true"
-                  onClick={() => engine.setAimAssist(!hud.aimAssist)}
-                  className={`cursor-pointer rounded-lg border px-2.5 py-1.5 font-display text-[10px] font-black transition ${
-                    hud.aimAssist
-                      ? 'border-sky-400 bg-sky-500/20 text-sky-200'
-                      : 'border-slate-700 bg-slate-900 text-slate-400'
-                  }`}
-                >
-                  AIM ASSIST: {hud.aimAssist ? 'ON' : 'OFF'}
-                </button>
-
-                {hud.isMobile && (
-                  <button
-                    type="button"
-                    data-keep-mobile="true"
-                    onClick={() => engine.setAutoFire(!hud.autoFire)}
-                    className={`cursor-pointer rounded-lg border px-2.5 py-1.5 font-display text-[10px] font-black transition ${
-                      hud.autoFire
-                        ? 'border-emerald-400 bg-emerald-500/25 text-emerald-200'
-                        : 'border-slate-700 bg-slate-900 text-slate-400'
-                    }`}
-                  >
-                    AUTO-FIRE: {hud.autoFire ? 'ON' : 'OFF'}
-                  </button>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            {isConfirming ? (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={isDeleting}
+                                  onClick={async () => {
+                                    setDeletingSaveId(save.id);
+                                    await onDeleteSavedRun(save.id);
+                                    setDeletingSaveId(null);
+                                    setConfirmDeleteSaveId(null);
+                                  }}
+                                  className="cursor-pointer rounded-lg border border-rose-400 bg-rose-600 px-2.5 py-1.5 font-display text-[10px] font-black text-white transition hover:bg-rose-500 disabled:opacity-60"
+                                >
+                                  {isDeleting ? 'DELETING...' : 'CONFIRM DELETE'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isDeleting}
+                                  onClick={() => setConfirmDeleteSaveId(null)}
+                                  className="cursor-pointer rounded-lg border border-slate-600 bg-slate-800 px-2 py-1.5 font-display text-[10px] font-bold text-slate-300 hover:bg-slate-700"
+                                >
+                                  CANCEL
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => onContinueSavedRun(save)}
+                                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-2 font-display text-[11px] font-black tracking-wider text-slate-950 shadow transition ${
+                                    isCoopSave
+                                      ? 'bg-sky-400 hover:bg-sky-300'
+                                      : 'bg-emerald-500 hover:bg-emerald-400'
+                                  }`}
+                                >
+                                  <Play className="h-3.5 w-3.5" />
+                                  <span>{isCoopSave ? 'HOST RESUME' : 'CONTINUE'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  title="Delete saved mission"
+                                  onClick={() => setConfirmDeleteSaveId(save.id)}
+                                  className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-rose-500/50 bg-rose-950/60 p-2 text-rose-300 transition hover:border-rose-400 hover:bg-rose-900/70 hover:text-white"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 )}
-
-                <button
-                  type="button"
-                  data-keep-mobile="true"
-                  onClick={onOpenCustomizer}
-                  className="flex cursor-pointer items-center gap-1 rounded-lg border border-emerald-400/70 bg-emerald-500/15 px-2.5 py-1.5 font-display text-[10px] font-black text-emerald-200 transition hover:bg-emerald-500/25"
-                >
-                  <SlidersHorizontal className="h-3 w-3" />
-                  <span>CUSTOMIZE HUD</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Controls Summary (Adapts Automatically to Mobile or PC) */}
-            {hud.isMobile ? (
-              <div className="mt-3 grid grid-cols-1 gap-x-6 gap-y-1.5 rounded-xl border border-emerald-500/30 bg-slate-950/80 p-3 text-xs text-slate-300 sm:grid-cols-2 sm:p-3.5">
-                <div><span className="font-bold text-emerald-300">Free Left Stick</span> — Touch Anywhere on Left to Move & Sprint</div>
-                <div><span className="font-bold text-emerald-300">Drag Screen</span> — Look & Aim (Aim Assist {hud.aimAssist ? 'On' : 'Off'})</div>
-                <div><span className="font-bold text-emerald-300">Hold FIRE + Drag</span> — Shoot / Charge Railgun & Track</div>
-                <div><span className="font-bold text-emerald-300">EMP / SKILL / C4 / TURRET</span> — Dedicated Tactical Buttons</div>
-                <div><span className="font-bold text-emerald-300">DOCS Button</span> — Instant Cover (2× Tap Blue Icon to Return)</div>
-                <div><span className="font-bold text-emerald-300">CUSTOMIZE HUD</span> — Move All Buttons, Prompts & Touch Zone</div>
-              </div>
-            ) : (
-              <div className="mt-3 grid grid-cols-1 gap-x-6 gap-y-1.5 rounded-xl border border-slate-800 bg-slate-950/80 p-3 text-xs text-slate-300 sm:grid-cols-2 sm:p-3.5">
-                <div><span className="font-bold text-amber-300">WASD / Shift / Space</span> — Move, Sprint, Jump</div>
-                <div><span className="font-bold text-amber-300">LMB or F / RMB or C</span> — Fire (Hold Railgun) / ADS</div>
-                <div><span className="font-bold text-amber-300">1–0, - / Scroll</span> — Switch Weapons</div>
-                <div><span className="font-bold text-amber-300">R / G / Z / J</span> — Reload / Frag / Shove / EMP</div>
-                <div><span className="font-bold text-amber-300">B / N / T</span> — Armory / Squad Mate / Ability</div>
-                <div><span className="font-bold text-amber-300">E / U / Y</span> — Doors / Upgrade Door / Mystery Box</div>
-                <div><span className="font-bold text-amber-300">V / X / K / L</span> — C4 / Turret / Rush / Flashlight</div>
-                <div><span className="font-bold text-amber-300">H / P / 2×O</span> — Revive / Pause / Docs Cover</div>
               </div>
             )}
-
-            {/* UI & Menu Size Customizer */}
-            <UiSizePanel uiScale={uiScale} onUpdateUiScale={onUpdateUiScale} />
-
-            {/* Lighting Quality Slider */}
-            <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/70 px-3.5 py-2 sm:mt-3.5 sm:px-4 sm:py-2.5">
-              <span className="text-[11px] font-bold text-slate-300 sm:text-xs">LIGHTING & SHADOW QUALITY</span>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                value={hud.lightQuality}
-                onChange={(e) => engine.setLightQuality(Number(e.target.value))}
-                className="w-32 accent-emerald-400 sm:w-44"
-              />
-              <span className="w-10 text-right font-mono text-xs text-emerald-300">{hud.lightQuality}%</span>
-            </div>
 
             {/* ONLINE CO-OP (SWAT SQUAD VIA ROOM CODE) */}
             <div className="mt-3 rounded-xl border border-sky-500/45 bg-slate-950/85 p-3 sm:mt-4 sm:p-3.5">
@@ -1822,32 +1766,41 @@ export const Modals: React.FC<ModalsProps> = ({
                     </div>
                   </div>
 
-                  {viewerIsAdminDev && (
-                    <div className="pt-0.5">
-                      <button
-                        type="button"
-                        disabled={hud.coop.connecting}
-                        onClick={() => {
-                          const target = onlinePlayers.find(
-                            (p) =>
-                              (p.status === 'coop_lobby' || p.status === 'coop_playing') &&
-                              p.coopRoomCode &&
-                              p.uid !== selfOnlineUid
-                          );
-                          if (target?.coopRoomCode) {
-                            engine.joinCoopRoom(target.coopRoomCode, profile?.displayName || callsign);
-                          } else {
-                            engine.joinCoopRoom('ANY', profile?.displayName || callsign);
+                  {viewerIsAdminDev && (() => {
+                    const quickJoinTarget = onlinePlayers.find(
+                      (p) =>
+                        p.uid !== selfOnlineUid &&
+                        Boolean(p.coopRoomCode) &&
+                        p.coopPlayers < p.coopMaxPlayers &&
+                        (p.status === 'coop_lobby' || (p.status === 'coop_playing' && p.coopPlayers >= 2))
+                    );
+                    return (
+                      <div className="pt-0.5">
+                        <button
+                          type="button"
+                          disabled={hud.coop.connecting || !quickJoinTarget}
+                          onClick={() => {
+                            if (quickJoinTarget?.coopRoomCode) {
+                              engine.joinCoopRoom(quickJoinTarget.coopRoomCode, profile?.displayName || callsign);
+                            }
+                          }}
+                          className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-amber-400/80 bg-gradient-to-r from-amber-400/25 via-amber-300/35 to-amber-500/25 px-3 py-1.5 font-display text-[11px] font-black text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.25)] transition hover:border-amber-300 hover:from-amber-400/35 hover:to-amber-500/35 disabled:cursor-not-allowed disabled:opacity-50"
+                          title={
+                            quickJoinTarget
+                              ? 'Admin Privilege: Join a Co-op squad or lobby without needing a room code'
+                              : 'No Co-op lobbies or 2+ player squads online (Admin cannot join solo matches)'
                           }
-                        }}
-                        className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-amber-400/80 bg-gradient-to-r from-amber-400/25 via-amber-300/35 to-amber-500/25 px-3 py-1.5 font-display text-[11px] font-black text-amber-200 transition hover:border-amber-300 hover:from-amber-400/35 hover:to-amber-500/35 shadow-[0_0_12px_rgba(251,191,36,0.25)]"
-                        title="Admin Privilege: Join any active SWAT squad without needing a room code"
-                      >
-                        <Crown className="h-3.5 w-3.5 text-amber-300" />
-                        <span>ADMIN QUICK JOIN (NO CODE REQUIRED)</span>
-                      </button>
-                    </div>
-                  )}
+                        >
+                          <Crown className="h-3.5 w-3.5 text-amber-300" />
+                          <span>
+                            {quickJoinTarget
+                              ? 'ADMIN QUICK JOIN CO-OP (NO CODE REQUIRED)'
+                              : 'ADMIN QUICK JOIN — NO CO-OP SQUADS (SOLO LOCKED)'}
+                          </span>
+                        </button>
+                      </div>
+                    );
+                  })()}
 
                   {hud.coop.error && (
                     <div className="rounded-lg border border-rose-500/50 bg-rose-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-rose-300">
@@ -2009,7 +1962,7 @@ export const Modals: React.FC<ModalsProps> = ({
                   <div className="text-[10px] font-bold text-slate-400">
                     {onlinePlayers.filter((p) => p.status === 'coop_lobby' || p.status === 'coop_playing').length} in Co-op •{' '}
                     {viewerIsAdminDev ? (
-                      <span className="font-black text-amber-300">Admin bypass: Join without codes</span>
+                      <span className="font-black text-amber-300">Admin bypass: Join Co-op squads (Solo locked)</span>
                     ) : (
                       'Room Code required to join'
                     )}
@@ -2031,6 +1984,7 @@ export const Modals: React.FC<ModalsProps> = ({
                       const opIsAdminDev = isAdminDeveloper(op.displayName);
                       const opIsTester = !opIsAdminDev && isTesterPlayer(op.displayName);
                       const isCoop = (op.status === 'coop_lobby' || op.status === 'coop_playing');
+                      const isSoloActiveMatch = op.status === 'solo' || (op.status === 'coop_playing' && op.coopPlayers <= 1);
                       const inSameSquad = Boolean(hud.coop.roomCode && op.coopRoomCode && hud.coop.roomCode === op.coopRoomCode);
                       const squadFull = op.coopPlayers >= op.coopMaxPlayers;
 
@@ -2128,27 +2082,38 @@ export const Modals: React.FC<ModalsProps> = ({
                                   FULL ({op.coopPlayers}/{op.coopMaxPlayers})
                                 </span>
                               ) : viewerIsAdminDev ? (
-                                <button
-                                  type="button"
-                                  disabled={hud.coop.connecting}
-                                  onClick={() =>
-                                    engine.joinCoopRoom(
-                                      op.coopRoomCode || 'ANY',
-                                      profile?.displayName || callsign
-                                    )
-                                  }
-                                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-400/80 bg-gradient-to-r from-amber-400 to-amber-500 px-3 py-1.5 font-display text-[10px] font-black text-slate-950 shadow-[0_0_12px_rgba(251,191,36,0.35)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
-                                  title="Admin Privilege: Drop directly into this squad without entering a code"
-                                >
-                                  <Crown className="h-3 w-3 shrink-0" />
-                                  <span>
-                                    {hud.coop.connecting
-                                      ? 'JOINING...'
-                                      : op.status === 'coop_playing'
-                                        ? `ADMIN JOIN W${op.wave}`
-                                        : 'ADMIN JOIN'}
+                                isSoloActiveMatch ? (
+                                  <span
+                                    className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1 font-display text-[10px] font-black text-slate-400"
+                                    title="Admin cannot join 1-player solo matches (keeps the map saveable)"
+                                  >
+                                    <Lock className="h-3 w-3 shrink-0 text-amber-400/70" />
+                                    <span>SOLO • NO JOIN</span>
                                   </span>
-                                </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={hud.coop.connecting}
+                                    onClick={() =>
+                                      op.coopRoomCode &&
+                                      engine.joinCoopRoom(
+                                        op.coopRoomCode,
+                                        profile?.displayName || callsign
+                                      )
+                                    }
+                                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-400/80 bg-gradient-to-r from-amber-400 to-amber-500 px-3 py-1.5 font-display text-[10px] font-black text-slate-950 shadow-[0_0_12px_rgba(251,191,36,0.35)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+                                    title="Admin Privilege: Drop directly into this Co-op squad without entering a code"
+                                  >
+                                    <Crown className="h-3 w-3 shrink-0" />
+                                    <span>
+                                      {hud.coop.connecting
+                                        ? 'JOINING...'
+                                        : op.status === 'coop_playing'
+                                          ? `ADMIN JOIN W${op.wave}`
+                                          : 'ADMIN JOIN'}
+                                    </span>
+                                  </button>
+                                )
                               ) : (
                                 <button
                                   type="button"
@@ -2169,8 +2134,15 @@ export const Modals: React.FC<ModalsProps> = ({
                                 </button>
                               )
                             ) : (
-                              <span className="font-mono text-[10px] text-slate-500">
-                                {op.status === 'solo' ? 'SOLO RUN' : 'ONLINE'}
+                              <span
+                                className="font-mono text-[10px] text-slate-500"
+                                title={op.status === 'solo' ? 'Solo matches cannot be joined (keeps map saves working)' : undefined}
+                              >
+                                {op.status === 'solo'
+                                  ? viewerIsAdminDev
+                                    ? 'SOLO • NO JOIN'
+                                    : 'SOLO RUN'
+                                  : 'ONLINE'}
                               </span>
                             )}
                           </div>
@@ -2190,7 +2162,7 @@ export const Modals: React.FC<ModalsProps> = ({
                   <div className="text-[10px] text-slate-300">
                     {viewerIsAdminDev ? (
                       <span className="font-bold text-amber-300">
-                        Admin Privilege Active: Click ADMIN JOIN on any squad to drop in immediately without needing a code!
+                        Admin Privilege Active: Join Co-op lobbies &amp; 2+ player squads without codes (solo matches locked to protect saves).
                       </span>
                     ) : (
                       <span>
@@ -2243,16 +2215,21 @@ export const Modals: React.FC<ModalsProps> = ({
 
       {/* PAUSE MODAL */}
       {hud.screen === 'paused' && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-950/85 p-4">
+        <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-950/75 p-4">
           <div
             style={menuCardStyle}
-            className="custom-scroll max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5 text-center shadow-2xl sm:p-6"
+            className="custom-scroll max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-700/90 bg-slate-900/95 p-5 text-center shadow-2xl backdrop-blur-sm sm:p-6"
           >
             <h2 className="font-display text-2xl font-black text-white">MISSION PAUSED</h2>
             <p className="mt-1 text-xs text-slate-400">
               Wave {hud.wave} • {hud.kills} Kills • ${hud.credits.toLocaleString()} Credits
             </p>
-            {(hud.coop.roomCode || hud.coop.connecting || hud.coop.error) && (
+            <p className="mt-0.5 text-[11px] font-semibold text-amber-300/90">
+              {hud.wave >= 61
+                ? `Sector 7: ${MAP_NAMES[hud.mapStage]} (Huge 228m × 228m Map)`
+                : `Sector ${hud.mapStage}: ${MAP_NAMES[hud.mapStage]} • Huge Frontier Valley map unlocks at Wave 61 (${61 - hud.wave} waves away)`}
+            </p>
+            {hud.runMode === 'coop' && (hud.coop.roomCode || hud.coop.connecting || hud.coop.error) && (
               <div className="mt-3 rounded-xl border border-sky-400/50 bg-sky-950/35 p-3 text-center">
                 {hud.coop.roomCode ? (
                   <>
@@ -2350,7 +2327,7 @@ export const Modals: React.FC<ModalsProps> = ({
                 <div className="mt-3 rounded-xl border border-emerald-500/40 bg-slate-950/85 p-2.5 text-left">
                   <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-1.5">
                     <span className="font-display text-[10px] font-black tracking-wider text-emerald-300">
-                      LIVE CO-OP SQUADS {viewerIsAdminDev ? '(ADMIN: JOIN WITHOUT CODE)' : '(CODE REQUIRED)'}
+                      LIVE CO-OP SQUADS {viewerIsAdminDev || hud.runMode === 'solo' ? '(SOLO LOCKED)' : '(CODE REQUIRED)'}
                     </span>
                     <span className="font-mono text-[10px] text-slate-400">{onlinePlayers.length} ONLINE</span>
                   </div>
@@ -2359,6 +2336,7 @@ export const Modals: React.FC<ModalsProps> = ({
                       .filter((op) => (op.status === 'coop_lobby' || op.status === 'coop_playing'))
                       .map((op) => {
                         const squadFull = op.coopPlayers >= op.coopMaxPlayers;
+                        const isSoloActiveMatch = op.status === 'coop_playing' && op.coopPlayers <= 1;
                         return (
                           <div
                             key={op.uid}
@@ -2395,22 +2373,18 @@ export const Modals: React.FC<ModalsProps> = ({
                               <span className="rounded bg-slate-800 px-2 py-1 font-display text-[9px] font-black text-slate-400">
                                 FULL
                               </span>
-                            ) : viewerIsAdminDev ? (
-                              <button
-                                type="button"
-                                disabled={hud.coop.connecting}
-                                onClick={() =>
-                                  engine.joinCoopRoom(
-                                    op.coopRoomCode || 'ANY',
-                                    profile?.displayName || callsign
-                                  )
+                            ) : viewerIsAdminDev || hud.runMode === 'solo' ? (
+                              <span
+                                className="inline-flex shrink-0 items-center gap-1 rounded-md border border-slate-700 bg-slate-800/90 px-2.5 py-1 font-display text-[9px] font-black text-slate-400"
+                                title={
+                                  isSoloActiveMatch
+                                    ? 'Admin cannot join 1-player solo matches (keeps maps saveable)'
+                                    : 'Save & Return to Main Menu before joining Co-op so your Solo map save is protected'
                                 }
-                                className="shrink-0 cursor-pointer inline-flex items-center gap-1 rounded-md border border-amber-400/80 bg-gradient-to-r from-amber-400 to-amber-500 px-2.5 py-1 font-display text-[10px] font-black text-slate-950 shadow hover:brightness-110 disabled:opacity-50"
-                                title="Admin Privilege: Drop in without entering code"
                               >
-                                <Crown className="h-3 w-3" />
-                                <span>{op.status === 'coop_playing' ? `ADMIN JOIN W${op.wave}` : 'ADMIN JOIN'}</span>
-                              </button>
+                                <Lock className="h-3 w-3 text-amber-400/75" />
+                                <span>{isSoloActiveMatch ? 'SOLO LOCKED' : 'MENU TO JOIN'}</span>
+                              </span>
                             ) : (
                               <button
                                 type="button"
@@ -2435,88 +2409,18 @@ export const Modals: React.FC<ModalsProps> = ({
                       })}
                   </div>
                   <div className="mt-2 text-center text-[9px] text-slate-400">
-                    {viewerIsAdminDev ? (
-                      <span className="font-bold text-amber-300">Admin: Click any squad to join immediately without code</span>
+                    {viewerIsAdminDev || hud.runMode === 'solo' ? (
+                      <span className="font-bold text-amber-300">
+                        {hud.runMode === 'solo'
+                          ? 'Solo runs stay Solo — Save & Return to Main Menu to join Co-op squads'
+                          : 'Admin join disabled in Solo mode — Save & Return to Main Menu to join multi-player Co-op squads'}
+                      </span>
                     ) : (
                       'Squads are private • Room code required to join (Only Admin can join without codes)'
                     )}
                   </div>
                 </div>
               )}
-            <div className="mt-4 flex flex-wrap justify-center gap-2">
-              <button
-                onClick={() => engine.setMusicEnabled(!hud.musicEnabled)}
-                className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-200"
-              >
-                MUSIC: {hud.musicEnabled ? 'ON' : 'OFF'}
-              </button>
-              <button
-                onClick={() => engine.setSfxEnabled(!hud.sfxEnabled)}
-                className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-200"
-              >
-                SFX: {hud.sfxEnabled ? 'ON' : 'OFF'}
-              </button>
-            </div>
-
-            {/* Mid-game Controls Mode Switcher */}
-            <div className="mt-3 rounded-xl border border-slate-800 bg-slate-950/85 p-2.5">
-              <div className="font-display text-[10px] font-bold tracking-wider text-slate-400">
-                CONTROLS: <span className="text-emerald-300">{hud.isMobile ? 'MOBILE TOUCH' : 'PC'}</span>
-              </div>
-              <div className="mt-2 flex flex-wrap justify-center gap-1.5">
-                {(
-                  [
-                    ['auto', 'AUTO'],
-                    ['pc', 'PC'],
-                    ['mobile', 'MOBILE'],
-                  ] as Array<[ControlMode, string]>
-                ).map(([mode, label]) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    data-keep-mobile={mode === 'mobile' ? 'true' : undefined}
-                    onClick={() => engine.setControlMode(mode)}
-                    className={`cursor-pointer rounded-lg border px-3 py-1.5 font-display text-[10px] font-black transition ${
-                      hud.controlMode === mode
-                        ? 'border-amber-400 bg-amber-400 text-slate-950'
-                        : 'border-slate-700 bg-slate-900 text-slate-300'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  data-keep-mobile="true"
-                  onClick={() => engine.setAimAssist(!hud.aimAssist)}
-                  className={`cursor-pointer rounded-lg border px-2.5 py-1.5 font-display text-[10px] font-black transition ${
-                    hud.aimAssist
-                      ? 'border-sky-400 bg-sky-500/20 text-sky-200'
-                      : 'border-slate-700 bg-slate-900 text-slate-400'
-                  }`}
-                >
-                  AIM ASSIST: {hud.aimAssist ? 'ON' : 'OFF'}
-                </button>
-                {hud.isMobile && (
-                  <button
-                    type="button"
-                    data-keep-mobile="true"
-                    onClick={() => engine.setAutoFire(!hud.autoFire)}
-                    className={`cursor-pointer rounded-lg border px-2.5 py-1.5 font-display text-[10px] font-black transition ${
-                      hud.autoFire
-                        ? 'border-emerald-400 bg-emerald-500/25 text-emerald-200'
-                        : 'border-slate-700 bg-slate-900 text-slate-400'
-                    }`}
-                  >
-                    AUTO-FIRE: {hud.autoFire ? 'ON' : 'OFF'}
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Live UI & Menu Size Customizer */}
-            <UiSizePanel uiScale={uiScale} onUpdateUiScale={onUpdateUiScale} compact />
-
             <div className="mt-4 flex flex-col gap-2.5">
               <button
                 type="button"
@@ -2525,6 +2429,14 @@ export const Modals: React.FC<ModalsProps> = ({
                 className="cursor-pointer rounded-xl bg-emerald-500 py-2.5 font-display text-sm font-black text-slate-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {hud.coop.connecting && !hud.coop.roomCode ? 'CONNECTING CO-OP ROOM...' : 'RESUME COMBAT'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSettingsModalOpen(true)}
+                className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-cyan-400/75 bg-cyan-500/15 py-2.5 font-display text-sm font-black text-cyan-200 transition hover:bg-cyan-500/25"
+              >
+                <Settings className="h-4 w-4 text-cyan-300" />
+                <span>SETTINGS (CONTROLS, AUDIO &amp; LIGHTS)</span>
               </button>
               {hud.isAdminDev && isAdminDeveloper(profile?.usernameKey || profile?.displayName) && (
                 <button
@@ -2550,34 +2462,11 @@ export const Modals: React.FC<ModalsProps> = ({
               </button>
               <button
                 type="button"
-                data-keep-mobile="true"
-                onClick={onOpenCustomizer}
-                className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-emerald-400/70 bg-emerald-500/15 py-2.5 font-display text-sm font-black text-emerald-200 hover:bg-emerald-500/25"
-              >
-                <SlidersHorizontal className="h-4 w-4" />
-                <span>CUSTOMIZE MOBILE BUTTONS</span>
-              </button>
-              <button
-                type="button"
                 onClick={onToggleDocsCover}
                 className="cursor-pointer rounded-xl border border-blue-400/70 bg-blue-500/15 py-2.5 font-display text-sm font-black text-blue-200 hover:bg-blue-500/25"
               >
                 DOCS COVER-UP {hud.isMobile ? '(2× TAP ICON TO RETURN)' : '[2×O]'}
               </button>
-              <button
-                onClick={() => engine.openShop()}
-                className="cursor-pointer rounded-xl bg-amber-400 py-2.5 font-display text-sm font-black text-slate-950 hover:bg-amber-300"
-              >
-                OPEN ARMORY {hud.isMobile ? '' : '[B]'}
-              </button>
-              {!hud.coop.roomCode && (
-                <button
-                  onClick={() => engine.openNpcMenu()}
-                  className="cursor-pointer rounded-xl border border-cyan-400/70 bg-cyan-500/15 py-2.5 font-display text-sm font-black text-cyan-200 hover:bg-cyan-500/25"
-                >
-                  SQUAD MATE {hud.isMobile ? '' : '[N]'}
-                </button>
-              )}
               {(!hud.coop.roomCode || hud.coop.isHost) && profile && (
                 <button
                   type="button"
@@ -2604,9 +2493,13 @@ export const Modals: React.FC<ModalsProps> = ({
                   )}
                   <span>
                     {manualSaveFlash === 'saving'
-                      ? 'SAVING MISSION...'
+                      ? hud.coop.roomCode
+                        ? 'SAVING CO-OP...'
+                        : 'SAVING MISSION...'
                       : manualSaveFlash === 'saved'
-                        ? 'MISSION SAVED ✓'
+                        ? hud.coop.roomCode
+                          ? 'CO-OP SAVED ✓'
+                          : 'MISSION SAVED ✓'
                         : manualSaveFlash === 'error'
                           ? 'SAVE FAILED — RETRY'
                           : hud.coop.roomCode
@@ -2811,9 +2704,9 @@ export const Modals: React.FC<ModalsProps> = ({
                   )}
                   <span>
                     {manualSaveFlash === 'saving'
-                      ? 'SAVING MISSION...'
+                      ? 'SAVING CO-OP...'
                       : manualSaveFlash === 'saved'
-                        ? 'MISSION SAVED ✓'
+                        ? 'CO-OP SAVED ✓'
                         : manualSaveFlash === 'error'
                           ? 'SAVE FAILED — RETRY'
                           : 'SAVE CO-OP PROGRESS'}
@@ -2916,7 +2809,7 @@ export const Modals: React.FC<ModalsProps> = ({
             </div>
 
             {/* Quick Supplies & Deployables Bar */}
-            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
               {(
                 [
                   {
@@ -2963,6 +2856,15 @@ export const Modals: React.FC<ModalsProps> = ({
                     disabled: hud.turretsOwned + hud.turretsPlaced >= 2,
                     icon: Cpu,
                     tone: 'text-cyan-400',
+                  },
+                  {
+                    k: 'healingTurret' as const,
+                    label: 'HEALING TURRET',
+                    sub: `${hud.healingTurretsOwned + hud.healingTurretsPlaced}/2 total [M]`,
+                    cost: 6000,
+                    disabled: hud.healingTurretsOwned + hud.healingTurretsPlaced >= 2,
+                    icon: HeartPulse,
+                    tone: 'text-emerald-300',
                   },
                 ] as const
               ).map((item) => {
@@ -4221,6 +4123,21 @@ export const Modals: React.FC<ModalsProps> = ({
                 CO-OP ROOM {hud.coop.roomCode}
               </div>
             )}
+            <div className="mt-3 flex items-center justify-center gap-2.5 rounded-xl border border-rose-500/50 bg-rose-950/55 px-3.5 py-2.5 text-left shadow-inner">
+              <Trash2 className="h-4 w-4 shrink-0 text-rose-400" />
+              <div>
+                <div className="font-display text-xs font-black tracking-wider text-rose-300">
+                  SAVE DELETED
+                </div>
+                <div className="text-[11px] leading-snug text-rose-100/85">
+                  {hud.coop.roomCode && !hud.coop.isHost
+                    ? 'Squad defeated — Host run save erased because the mission was lost.'
+                    : hud.missionFailSaveDeleted
+                      ? 'You lost the mission — this run’s saved progress has been permanently deleted.'
+                      : 'Mission lost — run progress erased with no save kept on defeat.'}
+                </div>
+              </div>
+            </div>
             <div className="mt-5 grid grid-cols-2 gap-2.5">
               {[
                 ['FINAL SCORE', hud.score.toLocaleString()],
@@ -4696,10 +4613,290 @@ export const Modals: React.FC<ModalsProps> = ({
         );
       })()}
 
+      {/* SETTINGS MODAL (Audio, Controls, Keybinds, Lighting & Display — Main Menu & Pause Menu) */}
+      {(hud.screen === 'menu' || hud.screen === 'paused') && settingsModalOpen && (
+        <div
+          className={`fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-5 ${
+            hud.screen === 'paused' ? 'bg-slate-950/60' : 'bg-slate-950/88'
+          }`}
+          onClick={() => setSettingsModalOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="settings-modal-title"
+        >
+          <div
+            style={menuCardStyle}
+            onClick={(e) => e.stopPropagation()}
+            className="custom-scroll max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-700/80 bg-slate-900/95 p-4 text-left shadow-2xl backdrop-blur-sm sm:p-6"
+          >
+            <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Settings className="h-4 w-4 text-cyan-400" />
+                  <span className="font-display text-[11px] font-black tracking-[0.2em] text-cyan-300 uppercase">
+                    {hud.screen === 'paused' ? 'Pause Settings' : 'Dead Zone 3D'}
+                  </span>
+                  <span className="text-xs text-slate-600" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="text-xs font-medium text-slate-400">Settings</span>
+                </div>
+                <h2
+                  id="settings-modal-title"
+                  className="mt-1.5 font-display text-lg font-black tracking-wide text-slate-100 sm:text-xl"
+                >
+                  Controls, Audio, Lights &amp; Display
+                </h2>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setSettingsModalOpen(false)}
+                aria-label="Close settings"
+                className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-700 bg-slate-950 text-slate-300 transition hover:border-slate-500 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-4">
+              {/* Audio Section */}
+              <div>
+                <div className="mb-2 flex items-center gap-1.5 font-display text-[10px] font-bold tracking-[0.2em] text-emerald-300 uppercase">
+                  <Volume2 className="h-3.5 w-3.5" />
+                  <span>Audio</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/85 px-3 py-2.5">
+                  <button
+                    type="button"
+                    onClick={() => engine.setMusicEnabled(!hud.musicEnabled)}
+                    className={`cursor-pointer rounded-lg border px-3.5 py-1.5 font-display text-[11px] font-black transition ${
+                      hud.musicEnabled
+                        ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-200'
+                        : 'border-slate-700 bg-slate-900 text-slate-400 hover:border-slate-500'
+                    }`}
+                  >
+                    MUSIC: {hud.musicEnabled ? 'ON' : 'OFF'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => engine.setSfxEnabled(!hud.sfxEnabled)}
+                    className={`cursor-pointer rounded-lg border px-3.5 py-1.5 font-display text-[11px] font-black transition ${
+                      hud.sfxEnabled
+                        ? 'border-sky-400/70 bg-sky-500/20 text-sky-200'
+                        : 'border-slate-700 bg-slate-900 text-slate-400 hover:border-slate-500'
+                    }`}
+                  >
+                    SFX: {hud.sfxEnabled ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Controls & Keybinds Section */}
+              <div className="border-t border-slate-800/90 pt-4">
+                <div className="mb-2 font-display text-[10px] font-bold tracking-[0.2em] text-cyan-300 uppercase">
+                  Controls &amp; Keybinds
+                </div>
+
+                {/* Device & Controls Mode Auto-Switch Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/85 px-3 py-2.5">
+                  <div className="flex items-center gap-2">
+                    {hud.isMobile ? (
+                      <Smartphone className="h-4 w-4 text-emerald-400" />
+                    ) : (
+                      <Monitor className="h-4 w-4 text-sky-400" />
+                    )}
+                    <div className="text-left">
+                      <div className="font-display text-[10px] font-black tracking-wider text-slate-200">
+                        CONTROLS MODE
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        Active:{' '}
+                        <span className={hud.isMobile ? 'font-bold text-emerald-300' : 'font-bold text-sky-300'}>
+                          {hud.isMobile ? 'MOBILE TOUCH' : 'PC KEYBOARD & MOUSE'}
+                        </span>
+                        {hud.controlMode === 'auto' && (
+                          <span className="ml-1 text-slate-500">• Touch = Mobile, Mouse/Key = PC</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        ['auto', 'AUTO'],
+                        ['pc', 'PC'],
+                        ['mobile', 'MOBILE'],
+                      ] as Array<[ControlMode, string]>
+                    ).map(([mode, label]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        data-keep-mobile={mode === 'mobile' ? 'true' : undefined}
+                        onClick={() => engine.setControlMode(mode)}
+                        className={`cursor-pointer rounded-lg border px-2.5 py-1.5 font-display text-[10px] font-black transition ${
+                          hud.controlMode === mode
+                            ? 'border-amber-400 bg-amber-400 text-slate-950'
+                            : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+
+                    <button
+                      type="button"
+                      data-keep-mobile="true"
+                      onClick={() => engine.setAimAssist(!hud.aimAssist)}
+                      className={`cursor-pointer rounded-lg border px-2.5 py-1.5 font-display text-[10px] font-black transition ${
+                        hud.aimAssist
+                          ? 'border-sky-400 bg-sky-500/20 text-sky-200'
+                          : 'border-slate-700 bg-slate-900 text-slate-400'
+                      }`}
+                    >
+                      AIM ASSIST: {hud.aimAssist ? 'ON' : 'OFF'}
+                    </button>
+
+                    {hud.isMobile && (
+                      <button
+                        type="button"
+                        data-keep-mobile="true"
+                        onClick={() => engine.setAutoFire(!hud.autoFire)}
+                        className={`cursor-pointer rounded-lg border px-2.5 py-1.5 font-display text-[10px] font-black transition ${
+                          hud.autoFire
+                            ? 'border-emerald-400 bg-emerald-500/25 text-emerald-200'
+                            : 'border-slate-700 bg-slate-900 text-slate-400'
+                        }`}
+                      >
+                        AUTO-FIRE: {hud.autoFire ? 'ON' : 'OFF'}
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      data-keep-mobile="true"
+                      onClick={() => {
+                        setSettingsModalOpen(false);
+                        onOpenCustomizer();
+                      }}
+                      className="flex cursor-pointer items-center gap-1 rounded-lg border border-emerald-400/70 bg-emerald-500/15 px-2.5 py-1.5 font-display text-[10px] font-black text-emerald-200 transition hover:bg-emerald-500/25"
+                    >
+                      <SlidersHorizontal className="h-3 w-3" />
+                      <span>CUSTOMIZE HUD</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Controls Summary (Adapts Automatically to Mobile or PC) */}
+                {hud.isMobile ? (
+                  <div className="mt-3 grid grid-cols-1 gap-x-6 gap-y-1.5 rounded-xl border border-emerald-500/30 bg-slate-950/80 p-3 text-xs text-slate-300 sm:grid-cols-2 sm:p-3.5">
+                    <div><span className="font-bold text-emerald-300">Free Left Stick</span> — Touch Anywhere on Left to Move &amp; Sprint</div>
+                    <div><span className="font-bold text-emerald-300">Drag Screen</span> — Look &amp; Aim (Aim Assist {hud.aimAssist ? 'On' : 'Off'})</div>
+                    <div><span className="font-bold text-emerald-300">Hold FIRE + Drag</span> — Shoot / Charge Railgun &amp; Track</div>
+                    <div><span className="font-bold text-emerald-300">EMP / SKILL / C4 / TURRET</span> — Dedicated Tactical Buttons</div>
+                    <div><span className="font-bold text-emerald-300">DOCS Button</span> — Instant Cover (2× Tap Blue Icon to Return)</div>
+                    <div><span className="font-bold text-emerald-300">CUSTOMIZE HUD</span> — Move All Buttons, Prompts &amp; Touch Zone</div>
+                  </div>
+                ) : (
+                  <div className="mt-3 grid grid-cols-1 gap-x-6 gap-y-1.5 rounded-xl border border-slate-800 bg-slate-950/80 p-3 text-xs text-slate-300 sm:grid-cols-2 sm:p-3.5">
+                    <div><span className="font-bold text-amber-300">WASD / Shift / Space</span> — Move, Sprint, Jump (Flight Up)</div>
+                    <div><span className="font-bold text-amber-300">LMB or F / RMB or C</span> — Fire (Hold Railgun) / Aim (ADS)</div>
+                    <div><span className="font-bold text-amber-300">1–0, - / Scroll</span> — Switch Weapons</div>
+                    <div><span className="font-bold text-amber-300">R / G / Z / J</span> — Reload / Frag / Shove / EMP</div>
+                    <div><span className="font-bold text-amber-300">B / N / T / Q</span> — Armory / Squad / Ability (Flight Down)</div>
+                    <div><span className="font-bold text-amber-300">E / U / Y / Tab</span> — Doors / Upgrade / Mystery Box / Map</div>
+                    <div><span className="font-bold text-amber-300">V / X / M / L</span> — C4 / Turret / Heal Bot / Flashlight</div>
+                    <div><span className="font-bold text-amber-300">K / H / P / 2×O</span> — Rush / Revive / Pause / Docs Cover</div>
+                  </div>
+                )}
+              </div>
+
+              {/* Lighting & Display Section */}
+              <div className="border-t border-slate-800/90 pt-4">
+                <div className="font-display text-[10px] font-bold tracking-[0.2em] text-amber-300 uppercase">
+                  Display, Lighting &amp; Graphics
+                </div>
+
+                {/* Dynamic Map-Themed Day/Night Cycle Toggle */}
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/75 px-3.5 py-2.5">
+                  <div className="flex items-center gap-2">
+                    <Sun className="h-4 w-4 text-amber-300" />
+                    <div>
+                      <div className="font-display text-[10px] font-black tracking-wider text-slate-200">
+                        DYNAMIC DAY / NIGHT LIGHTS
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        {hud.dynamicLights
+                          ? `Map-themed cycle active (${
+                              hud.dayCyclePhase < 0.08 || hud.dayCyclePhase >= 0.92
+                                ? 'Dawn'
+                                : hud.dayCyclePhase < 0.42
+                                  ? 'Daylight'
+                                  : hud.dayCyclePhase < 0.58
+                                    ? 'Sunset'
+                                    : 'Night'
+                            })`
+                          : 'Locked to classic map night atmosphere'}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => engine.setDynamicLights(!hud.dynamicLights)}
+                    className={`cursor-pointer rounded-lg border px-3 py-1.5 font-display text-[10px] font-black transition ${
+                      hud.dynamicLights
+                        ? 'border-amber-400 bg-amber-400/20 text-amber-200'
+                        : 'border-slate-700 bg-slate-900 text-slate-400 hover:border-slate-500'
+                    }`}
+                  >
+                    {hud.dynamicLights ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+
+                {/* UI & Menu Size Customizer */}
+                <UiSizePanel uiScale={uiScale} onUpdateUiScale={onUpdateUiScale} />
+
+                {/* Lighting Quality Slider */}
+                <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/70 px-3.5 py-2 sm:mt-3.5 sm:px-4 sm:py-2.5">
+                  <span className="text-[11px] font-bold text-slate-300 sm:text-xs">LIGHTING &amp; SHADOW QUALITY</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={hud.lightQuality}
+                    onChange={(e) => engine.setLightQuality(Number(e.target.value))}
+                    className="w-32 accent-emerald-400 sm:w-44"
+                  />
+                  <span className="w-10 text-right font-mono text-xs text-emerald-300">{hud.lightQuality}%</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-5 flex justify-end border-t border-slate-800 pt-4">
+              <button
+                type="button"
+                onClick={() => setSettingsModalOpen(false)}
+                className="cursor-pointer rounded-xl bg-cyan-400 px-5 py-2 font-display text-xs font-black tracking-wider text-slate-950 uppercase transition hover:bg-cyan-300"
+              >
+                {hud.screen === 'paused' ? 'Back to Pause Menu' : 'Done'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* LATEST UPDATE NOTES MODAL */}
       <UpdateNotesModal
         open={updateModalOpen}
         onClose={() => setUpdateModalOpen(false)}
+        menuScale={uiScale.menuScale}
+      />
+
+      {/* ALL BUG FIXES MODAL */}
+      <BugFixesModal
+        open={bugFixesModalOpen}
+        onClose={() => setBugFixesModalOpen(false)}
         menuScale={uiScale.menuScale}
       />
 

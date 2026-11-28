@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ExternalLink, Maximize2 } from 'lucide-react';
 import { UiScaleSettings } from '../game/config';
 import { getLastBlobUrl, launchFullScreenGame, preloadStandaloneBundle } from '../utils/fullscreenTab';
-import { UpdateBanner, UpdateNotesModal } from './UpdateNotes';
+import { BugFixesModal, UpdateBanner, UpdateNotesModal } from './UpdateNotes';
 
 interface FullScreenGateProps {
   uiScale: UiScaleSettings;
@@ -12,6 +12,7 @@ interface FullScreenGateProps {
 export const FullScreenGate: React.FC<FullScreenGateProps> = ({ uiScale, onDismiss }) => {
   const [launchStatus, setLaunchStatus] = useState<'idle' | 'opened' | 'blocked'>('idle');
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [bugFixesModalOpen, setBugFixesModalOpen] = useState(false);
 
   useEffect(() => {
     void preloadStandaloneBundle();
@@ -38,7 +39,7 @@ export const FullScreenGate: React.FC<FullScreenGateProps> = ({ uiScale, onDismi
 
   return (
     <div className="custom-scroll fixed inset-0 z-50 flex flex-col items-center justify-center overflow-y-auto bg-slate-950 p-6 text-center">
-      <div style={menuCardStyle} className="my-auto w-full max-w-2xl space-y-5">
+      <div style={menuCardStyle} className="my-auto w-full max-w-3xl space-y-5">
         <div className="font-display text-xs font-bold tracking-[0.25em] text-amber-400/90 uppercase">
           DEAD ZONE 3D
         </div>
@@ -103,13 +104,20 @@ export const FullScreenGate: React.FC<FullScreenGateProps> = ({ uiScale, onDismi
         <UpdateBanner
           compact
           onOpenFullNotes={() => setUpdateModalOpen(true)}
-          className="mx-auto max-w-xl"
+          onOpenFullBugFixes={() => setBugFixesModalOpen(true)}
+          className="mx-auto max-w-3xl"
         />
       </div>
 
       <UpdateNotesModal
         open={updateModalOpen}
         onClose={() => setUpdateModalOpen(false)}
+        menuScale={uiScale.menuScale}
+      />
+
+      <BugFixesModal
+        open={bugFixesModalOpen}
+        onClose={() => setBugFixesModalOpen(false)}
         menuScale={uiScale.menuScale}
       />
     </div>
