@@ -9,36 +9,23 @@ export interface GameUpdateSection {
   changes: string[];
 }
 
-export const LATEST_UPDATE_HEADLINE = 'Update #65: Ultra-Fast Cloud & Chromebook Saving, Wave 61 Colossal Map Notice & Spawning Overhaul';
+export const LATEST_UPDATE_HEADLINE = 'Update #64: Rapid Healing Bot Buff, Permadeath Saves & Open-Space Traps';
 
 export const LATEST_UPDATE_HIGHLIGHTS: string[] = [
-  'Instant Chromebook & Local-First Saving (<1ms): Progress and mission snapshots write immediately to local device storage and race-confirm the fastest primary cloud save, removing slow pre-save reads and long stalls.',
-  'Automatic ChromeOS & Background Save Protection: Switching tabs, closing the Chromebook lid, or closing the browser automatically flushes an instant local emergency save and silent cloud sync so progress is never lost.',
-  'Wave 61 Colossal Map Notice & Spawning Overhaul: Main Menu milestone banner for the massive 228m × 228m Shattered Frontier Valley at Wave 61, paired with faster zombie spawn rates and heavier opening bursts.',
+  'Rapid Healing Bot (4.5× Faster Recovery): Deployed Healing Turrets inside their 5.5m emerald bubble now restore at least 55 HP/s (scaling up to 42% of max HP per second) for you, your AI squadmate, and Co-op teammates, paired with faster pulse visuals.',
+  'Permadeath Mission Saves (SAVE DELETED): Losing a Solo or Co-op Host run permanently erases that run’s saved mission across Cloud Firestore, server backups, and local vaults, and displays a SAVE DELETED notice on the Mission Failed screen.',
+  'Verified Wide-Open Trap Rings & $2,000 Activation Cost: Every Tesla, Cryo, and Flame hazard ring across all 7 maps sits cleanly in unobstructed empty space and always costs $2,000 to activate.',
 ];
 
 export const LATEST_BUG_FIXES: string[] = [
-  'Chromebook Touchscreen Input Hijack Fixed: Prevented touchscreen Chromebooks from accidentally locking into mobile virtual joysticks when using trackpad or physical keyboard.',
-  'Co-op "Saving..." Infinite Stall Fixed: Removed blocking pre-save leaderboard lookups and secondary backup waits so saving finishes in milliseconds instead of hanging on "SAVING...".',
-  'Solo Saved Runs Turning into Co-op Fixed: Resuming a saved Solo match now properly enforces Solo mode and prevents external squad joins from corrupting saved runs.',
+  'Healing Bot Recovery Speed Fixed: Eliminated sluggish 12 HP/s trickle healing inside the Healing Turret bubble so high-HP armor and perk builds recover rapidly in heavy waves.',
+  'Defeated Run Saves No Longer Persist: Automatically clears the lost run’s save slot on Mission Failed and prevents in-flight Wave 2+ auto-saves from resurrecting a deleted save.',
+  'Trap Overlap & Free Activation Fixed: Relocated tight sector traps into verified 6.45m+ open clearings and prevented Admin Zero Cooldowns from making $2,000 traps free.',
 ];
 
 export const BUG_FIX_HEADLINE = 'Complete Bug Fixes Log (From the Start)';
 
 export const BUG_FIX_SECTIONS: GameUpdateSection[] = [
-  {
-    id: 'update-65-chromebook-and-save-fixes',
-    category: 'UPDATE #65 BUG FIXES · CHROMEBOOK, SAVES & NETWORKING',
-    title: 'Chromebook Controls, Co-op Save Stalls & Solo Run Integrity',
-    summary: 'Eliminated Chromebook touch conflicts, infinite Co-op saving hangs, and saved run corruption.',
-    changes: [
-      'Chromebook Touchscreen / Trackpad Conflict Fixed: Fixed Chromebooks with touchscreens from mistakenly triggering mobile touch HUD mode when using the touchpad and physical keyboard.',
-      'Co-op "Saving..." Stall Resolved: Removed redundant blocking Firestore pre-reads and secondary server waits that caused Co-op hosts to get stuck on "SAVING...".',
-      'Saved Solo Run Co-op Conversion Guard: Prevented resumed Solo saves from turning into Co-op lobbies and blocked external admin joins during active solo matches.',
-      'Healing Turret Inventory Persistence: Fixed healingTurretsOwned resetting to 0 when saving and reloading Solo or Co-op games.',
-      'Wave 61 Boundary Position Clamping: Expanded network coordinate clamps so players and projectiles in the 228m Shattered Frontier Valley transmit smoothly without rubber-banding.',
-    ],
-  },
   {
     id: 'coop-sync-and-performance',
     category: 'CO-OP SYNC & PERFORMANCE',
@@ -100,21 +87,6 @@ export const BUG_FIX_SECTIONS: GameUpdateSection[] = [
 ];
 
 export const GAME_UPDATE_SECTIONS: GameUpdateSection[] = [
-  {
-    id: 'update-65-fast-saves-chromebook-wave61',
-    category: 'UPDATE #65 · CLOUD SAVING, PERFORMANCE & WORLD',
-    title: 'Ultra-Fast Chromebook Saving, Wave 61 Colossal Map Notice & Spawning Acceleration',
-    summary:
-      'Engineered sub-millisecond local-first saving, ChromeOS tab/lid emergency persistence, full Co-op squad teammate saves, Wave 61 milestone alerts, and faster hostile spawn pacing.',
-    changes: [
-      'Sub-Millisecond Save Confirmation: Progress writes immediately (<1ms) to the local device mirror and confirms as soon as the fastest primary cloud write completes, moving secondary mirrors and backups to background tasks.',
-      'Chromebook & Mobile Background Flush: Closing your Chromebook lid, switching tabs, or closing Chrome triggers an instant emergency local flush and silent cloud sync so progress is never lost to sleep or idle freezes.',
-      'Solo Run Preservation & Admin Solo Guard: Resuming saved Solo runs is locked to solo play to prevent accidental Co-op conversions, and Admin joins are blocked on 1-player solo matches to keep maps permanently saveable.',
-      'Full Co-op Squad Snapshot & Restore: Host saves snapshot up to 3 teammates (score, credits, kills, loadouts, and healing turrets) and restore them automatically upon room rejoin.',
-      'Wave 61 Huge Map Milestone Alert: Prominent Main Menu telemetry card guiding players toward the massive 228m × 228m Shattered Frontier Valley at Wave 61 with expanded network coordinate bounds.',
-      'Accelerated Zombie Spawning: Faster spawn intervals and heavier opening wave bursts for high-tempo survival action.',
-    ],
-  },
   {
     id: 'update-64-healing-bot-buff',
     category: 'UPDATE #64 · DEPLOYABLES & SUPPORT',
@@ -355,7 +327,7 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
             </h2>
 
             <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-slate-300">
-              {LATEST_UPDATE_HIGHLIGHTS.slice(0, 3).map((item, idx) => (
+              {LATEST_UPDATE_HIGHLIGHTS.map((item, idx) => (
                 <li key={idx} className="flex items-start gap-2">
                   <span className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-amber-400/90" aria-hidden="true" />
                   <span>{item}</span>
@@ -384,7 +356,7 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
             </div>
 
             <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-slate-300">
-              {LATEST_BUG_FIXES.slice(0, 3).map((fix, idx) => (
+              {LATEST_BUG_FIXES.map((fix, idx) => (
                 <li key={idx} className="flex items-start gap-2">
                   <span className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-emerald-400/90" aria-hidden="true" />
                   <span>{fix}</span>

@@ -1621,7 +1621,6 @@ export class DeadZoneEngine {
       maxGrenades: clampIntSafe(src.maxGrenades, 1, 30, 6),
       minesOwned: clampIntSafe(src.minesOwned, 0, 30, 0),
       turretsOwned: clampIntSafe(src.turretsOwned, 0, 20, 0),
-      healingTurretsOwned: clampIntSafe(src.healingTurretsOwned, 0, 10, 0),
       empCharge: clampIntSafe(src.empCharge, 0, 100, 0),
     };
   }
@@ -1684,8 +1683,8 @@ export class DeadZoneEngine {
   }
 
   public exportSavedRun(): SavedRunSnapshot | null {
-    const isCoop = this.activeRunMode === 'coop';
-    if (this.isCoopClient() || (isCoop && this.coopState.roomCode && !this.coopState.isHost)) return null;
+    const isCoop = this.isCoopActive() || this.activeRunMode === 'coop' || Boolean(this.coopState.roomCode);
+    if (this.isCoopClient() || (this.coopState.roomCode && !this.coopState.isHost)) return null;
     if (this.screen !== 'playing' && this.screen !== 'paused' && this.screen !== 'shop' && this.screen !== 'npc') {
       return null;
     }
@@ -1749,7 +1748,6 @@ export class DeadZoneEngine {
       maxGrenades: Math.max(1, Math.floor(this.maxGrenades)),
       minesOwned: Math.max(0, Math.floor(this.minesOwned + this.countOwnedMines())),
       turretsOwned: Math.max(0, Math.floor(this.turretsOwned + this.countOwnedTurrets())),
-      healingTurretsOwned: Math.max(0, Math.floor(this.healingTurretsOwned + this.countOwnedHealingTurrets())),
       empCharge: Math.max(0, Math.min(this.empMax, Math.floor(this.empCharge))),
       npc: {
         unlocked: this.npc.unlocked,
@@ -2004,14 +2002,7 @@ export class DeadZoneEngine {
     this.clearEntities();
     if (!fromCoopMatch) {
       this.clearRemotePlayers();
-      if (
-        this.coopState.roomCode ||
-        this.coopState.connecting ||
-        this.coopState.connected ||
-        this.coopState.error
-      ) {
-        this.net.leaveRoom();
-      }
+      if (this.coopState.roomCode) this.net.leaveRoom();
     }
     this.world.resetDoors();
     this.world.resetWorldInteractables(false);
@@ -2190,14 +2181,7 @@ export class DeadZoneEngine {
     }
     this.clearEntities();
     this.clearRemotePlayers();
-    if (
-      this.coopState.roomCode ||
-      this.coopState.connecting ||
-      this.coopState.connected ||
-      this.coopState.error
-    ) {
-      this.net.leaveRoom();
-    }
+    if (this.coopState.roomCode) this.net.leaveRoom();
     this.world.resetDoors();
     this.world.resetWorldInteractables(false);
     this.activeZipLine = null;
@@ -2291,7 +2275,6 @@ export class DeadZoneEngine {
     this.grenades = Math.max(0, Math.min(this.maxGrenades, Math.floor(saved.grenades ?? 2)));
     this.minesOwned = Math.max(0, Math.floor(saved.minesOwned || 0));
     this.turretsOwned = Math.max(0, Math.floor(saved.turretsOwned || 0));
-    this.healingTurretsOwned = Math.max(0, Math.floor(saved.healingTurretsOwned || 0));
     this.cancelDeployPreview();
     this.meleeCd = 0;
     this.empCharge = Math.max(0, Math.min(this.empMax, Math.floor(saved.empCharge || 0)));
@@ -2364,10 +2347,6 @@ export class DeadZoneEngine {
   }
 
   public continueSavedRun(saved: SavedRunSnapshot): void {
-    if (saved.mode === 'coop') {
-      this.continueSavedCoopRun(saved, this.coopState.selfName || 'SWAT-1');
-      return;
-    }
     const targetWave = this.applySavedRunState(saved, false);
     this.screen = 'playing';
     this.sfx.startAmbientMusic(false);
@@ -2378,10 +2357,6 @@ export class DeadZoneEngine {
   }
 
   public continueSavedCoopRun(saved: SavedRunSnapshot, callsign: string): void {
-    if (saved.mode !== 'coop') {
-      this.continueSavedRun(saved);
-      return;
-    }
     const targetWave = this.applySavedRunState(saved, true);
     this.screen = 'paused';
     this.startWave(targetWave, true);
@@ -2392,11 +2367,6 @@ export class DeadZoneEngine {
   }
 
   public reopenSavedCoopRoom(callsign?: string): void {
-    if (this.activeRunMode !== 'coop' || this.screen === 'menu' || this.screen === 'gameover') {
-      this.showToast('Solo runs cannot be converted into Co-op.', 3);
-      this.emitHud();
-      return;
-    }
     const hostName = (callsign || this.coopState.selfName || 'SWAT-1').trim() || 'SWAT-1';
     this.net.createRoom(hostName, 0, {
       startInGamePaused: true,
@@ -2560,9 +2530,6 @@ export class DeadZoneEngine {
     this.coopPeakPlayers.clear();
     this.coopRunId = null;
     this.activeRunMode = 'solo';
-    if (!this.coopState.roomCode && (this.coopState.connecting || this.coopState.error)) {
-      this.net.leaveRoom();
-    }
     this.resetGrantedPowers();
     this.localSwatRig.group.visible = false;
     this.localDowned = false;
@@ -2633,32 +2600,10 @@ export class DeadZoneEngine {
   }
 
   public createCoopRoom(name: string): void {
-    if (this.activeRunMode === 'solo' && this.screen !== 'menu' && this.screen !== 'gameover') {
-      this.showToast('Save & Return to Main Menu before hosting a Co-op squad.', 3);
-      this.emitHud();
-      return;
-    }
     this.net.createRoom(name);
   }
 
   public joinCoopRoom(code: string, name: string): void {
-    const isAdmin = isAdminDeveloper(name) || this.canUseDevTools();
-    if (!this.isCoopModeActive() && this.screen !== 'menu' && this.screen !== 'gameover') {
-      this.showToast(
-        isAdmin
-          ? 'Admin cannot join squads from a solo match — Save & Return to Main Menu first.'
-          : 'Save & Return to Main Menu before joining a Co-op squad.',
-        3.2
-      );
-      this.emitHud();
-      return;
-    }
-    const cleanCode = code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
-    if (isAdmin && (!cleanCode || cleanCode === 'ANY')) {
-      this.showToast('Select a Co-op lobby or 2+ player squad — Admin cannot join solo matches.', 3.2);
-      this.emitHud();
-      return;
-    }
     if (this.screen !== 'menu') {
       this.returnToMenu();
     }
@@ -2714,9 +2659,6 @@ export class DeadZoneEngine {
   }
 
   public isCoopModeActive(): boolean {
-    if (this.screen !== 'menu' && this.screen !== 'gameover') {
-      return this.activeRunMode === 'coop' || this.isCoopActive();
-    }
     return this.isCoopActive() || this.activeRunMode === 'coop' || Boolean(this.coopState.roomCode);
   }
 
@@ -2749,10 +2691,6 @@ export class DeadZoneEngine {
   }
 
   private handleLobbyUpdate(lobby: MultiplayerLobbyState): void {
-    if (lobby.roomCode && this.activeRunMode === 'solo' && this.screen !== 'menu' && this.screen !== 'gameover') {
-      this.net.leaveRoom();
-      return;
-    }
     const prevHost = this.wasCoopHost;
     const wasInCoopGame = Boolean(this.coopState.roomCode && this.coopState.inGame);
     this.coopState = lobby;
@@ -2898,10 +2836,6 @@ export class DeadZoneEngine {
 
   private handleNetworkMsg(msg: ServerToClientMsg): void {
     if (msg.type === 'match:started') {
-      if (this.activeRunMode === 'solo' && this.screen !== 'menu' && this.screen !== 'gameover') {
-        this.net.leaveRoom();
-        return;
-      }
       this.startNewGame(true, Boolean(msg.pausedBy));
       return;
     }
@@ -12159,7 +12093,6 @@ export class DeadZoneEngine {
       },
       zombieClusterStats: { ...this.zombieClusterStats },
       missionFailSaveDeleted: this.missionFailSaveDeleted,
-      runMode: this.activeRunMode,
       coop: {
         ...this.coopState,
         players: this.coopState.players.map((p) => {
@@ -12267,12 +12200,7 @@ export class DeadZoneEngine {
       this.controlMode === 'auto' &&
       this.isMobile &&
       !this.mobileCustomizerOpen &&
-      (performance.now() - this.lastTouchTime > 250 ||
-        e.code.startsWith('Key') ||
-        e.code.startsWith('Digit') ||
-        e.code === 'Space' ||
-        e.code === 'ShiftLeft' ||
-        e.code === 'ControlLeft')
+      performance.now() - this.lastTouchTime > 600
     ) {
       this.switchAutoToPc();
     }
@@ -12422,12 +12350,7 @@ export class DeadZoneEngine {
 
   private onTouchDetect = (): void => {
     this.lastTouchTime = performance.now();
-    if (
-      this.controlMode === 'auto' &&
-      !this.isMobile &&
-      !this.mobileCustomizerOpen &&
-      detectIsMobileDevice()
-    ) {
+    if (this.controlMode === 'auto' && !this.isMobile && !this.mobileCustomizerOpen) {
       this.isMobile = true;
       this.mouseDown = false;
       this.fFireDown = false;

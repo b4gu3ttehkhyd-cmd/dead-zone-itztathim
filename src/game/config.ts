@@ -1594,7 +1594,6 @@ export interface HudSnapshot {
   playerCoords: { x: number; z: number; heading: string };
   zombieClusterStats: { clusterCount: number; largestCluster: number; bossCount: number };
   missionFailSaveDeleted: boolean;
-  runMode: SavedRunMode;
   coop: MultiplayerLobbyState;
 }
 
@@ -1842,17 +1841,12 @@ export function saveUiScaleSettings(settings: UiScaleSettings): void {
 export function detectIsMobileDevice(): boolean {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
   const ua = navigator.userAgent || '';
-  const isCrOS = /CrOS/i.test(ua);
-  const mobileUa = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|Tablet/i.test(ua) && !isCrOS;
+  const mobileUa = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|Tablet/i.test(ua);
   const isIpadOs = navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
   const coarsePointer = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
   const noHover = typeof window.matchMedia === 'function' && window.matchMedia('(hover: none)').matches;
   const hasTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
   const smallViewport = Math.min(window.innerWidth, window.innerHeight) <= 900;
-  if (isCrOS && !noHover) {
-    // Chromebook with physical keyboard/touchpad should default to PC controls
-    return false;
-  }
   return mobileUa || isIpadOs || (coarsePointer && noHover) || (hasTouch && coarsePointer && smallViewport);
 }
 

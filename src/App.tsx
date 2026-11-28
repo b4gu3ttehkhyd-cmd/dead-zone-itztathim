@@ -43,7 +43,6 @@ import {
   isPasswordAuthInFlight,
   loadUserProfile,
   OnlinePresencePayload,
-  persistEmergencyMirrorSnapshot,
   removeCoopLeaderboardEntry,
   removeOnlinePresence,
   removePlayerFromLeaderboardScore,
@@ -233,7 +232,7 @@ function DeadZoneAppInner() {
           new Promise<never>((_, reject) => {
             outerTimeoutId = window.setTimeout(() => {
               reject(new Error('Save request timed out. Please try again.'));
-            }, 4500);
+            }, 9000);
           }),
         ]);
         if (outerTimeoutId !== null) {
@@ -399,7 +398,7 @@ function DeadZoneAppInner() {
             }
           }, delayMs);
         };
-        scheduleBgSync(750);
+        scheduleBgSync(1200);
       },
       onAutoSaveRun: (snapshot) => {
         if (!profileRef.current) return;
@@ -739,10 +738,7 @@ function DeadZoneAppInner() {
   // Compute current operator's presence payload & publish on change + 20s heartbeat
   const presencePayload: OnlinePresencePayload | null = useMemo(() => {
     if (showFullScreenGate || showAuthGate || !activeOnlineUid) return null;
-    const inActiveSoloMatch =
-      hud?.runMode === 'solo' && hud.screen !== 'menu' && hud.screen !== 'gameover';
-    const roomCode =
-      !inActiveSoloMatch && hud?.coop.roomCode ? hud.coop.roomCode.trim().toUpperCase() : null;
+    const roomCode = hud?.coop.roomCode ? hud.coop.roomCode.trim().toUpperCase() : null;
     const inCoopGame = Boolean(roomCode && hud?.coop.inGame && hud.screen !== 'gameover');
     let status: OnlinePlayerStatus = 'menu';
     if (roomCode) {
@@ -787,7 +783,6 @@ function DeadZoneAppInner() {
     profile?.equippedTitles,
     isGuest,
     hud?.screen,
-    hud?.runMode,
     hud?.wave,
     hud?.mapStage,
     hud?.coop.roomCode,
@@ -834,45 +829,12 @@ function DeadZoneAppInner() {
     };
     const heartbeatId = window.setInterval(sendHeartbeat, 12_000);
 
-    const flushEmergencySave = (alsoSyncCloud: boolean) => {
-      const current = profileRef.current;
-      const eng = engineRef.current;
-      if (!current || !eng) return;
-      const exported = eng.exportProfileProgress();
-      const rawRun = eng.exportSavedRun();
-      const savedRun = rawRun && !deletedOnLossIdsRef.current.has(rawRun.id) ? rawRun : null;
-      const isCoopSave = savedRun?.mode === 'coop' || eng.isCoopModeActive();
-      const updatedLocal = persistEmergencyMirrorSnapshot(
-        current,
-        exported.stats,
-        exported.camos,
-        savedRun,
-        { skipLeaderboardSync: isCoopSave }
-      );
-      if (updatedLocal) {
-        profileRef.current = updatedLocal;
-      }
-      if (alsoSyncCloud && (savedRun || pendingProgressRef.current)) {
-        pendingProgressRef.current = null;
-        void flushCloudSync(
-          exported.stats,
-          exported.camos,
-          savedRun ?? undefined,
-          { showToast: false },
-          { skipLeaderboardSync: isCoopSave }
-        );
-      }
-    };
-
     const handleVisibility = () => {
-      if (document.visibilityState === 'hidden') {
-        flushEmergencySave(true);
-      } else if (document.visibilityState === 'visible') {
+      if (document.visibilityState === 'visible') {
         sendHeartbeat();
       }
     };
     const handlePageHide = () => {
-      flushEmergencySave(false);
       void removeOnlinePresence(activeOnlineUid);
     };
     document.addEventListener('visibilitychange', handleVisibility);
@@ -886,7 +848,7 @@ function DeadZoneAppInner() {
       window.removeEventListener('beforeunload', handlePageHide);
       void removeOnlinePresence(activeOnlineUid);
     };
-  }, [activeOnlineUid, showFullScreenGate, showAuthGate, flushCloudSync]);
+  }, [activeOnlineUid, showFullScreenGate, showAuthGate]);
 
   useEffect(() => {
     engineRef.current?.setDocsCoverActive(docsCoverVisible);

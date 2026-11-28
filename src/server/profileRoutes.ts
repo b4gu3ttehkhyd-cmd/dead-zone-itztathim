@@ -542,18 +542,18 @@ function sanitizeSavedRun(raw: SavedRunSnapshot | null | undefined): SavedRunSna
   const rawId = typeof raw.id === 'string' ? raw.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) : '';
   const id = rawId.length >= 3 ? rawId : `save_${wave}_${Date.parse(savedAt) || 1}`;
   const mode: 'solo' | 'coop' = raw.mode === 'coop' ? 'coop' : 'solo';
-  const coopPlayerCount = mode === 'coop' ? clampInt(raw.coopPlayerCount, 1, 4, 1) : 1;
+  const coopPlayerCount = clampInt(raw.coopPlayerCount, 1, 4, 1);
   const rawCode =
-    mode === 'coop' && typeof raw.coopRoomCode === 'string'
+    typeof raw.coopRoomCode === 'string'
       ? raw.coopRoomCode.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8)
       : '';
-  const coopRoomCode = mode === 'coop' && rawCode.length >= 4 ? rawCode : null;
-  const coopPlayers = mode === 'coop' ? sanitizeSavedCoopPlayers(raw.coopPlayers) : [];
+  const coopRoomCode = rawCode.length >= 4 ? rawCode : null;
+  const coopPlayers = sanitizeSavedCoopPlayers(raw.coopPlayers);
 
   return {
     id,
     mode,
-    coopPlayerCount: mode === 'coop' ? Math.max(coopPlayerCount, coopPlayers.length > 0 ? coopPlayers.length + 1 : 1) : 1,
+    coopPlayerCount,
     coopRoomCode,
     ...(coopPlayers.length > 0 ? { coopPlayers } : {}),
     wave,
@@ -581,7 +581,6 @@ function sanitizeSavedRun(raw: SavedRunSnapshot | null | undefined): SavedRunSna
     maxGrenades: clampInt(raw.maxGrenades, 1, 30, 6),
     minesOwned: clampInt(raw.minesOwned, 0, 30, 0),
     turretsOwned: clampInt(raw.turretsOwned, 0, 20, 0),
-    healingTurretsOwned: clampInt(raw.healingTurretsOwned, 0, 10, 0),
     empCharge: clampInt(raw.empCharge, 0, 100, 0),
     npc: {
       unlocked: Boolean(raw.npc?.unlocked),
@@ -692,7 +691,6 @@ function sanitizeSavedCoopPlayers(rawList: unknown): SavedCoopPlayerSnapshot[] {
       maxGrenades: clampInt(raw.maxGrenades, 1, 30, 6),
       minesOwned: clampInt(raw.minesOwned, 0, 30, 0),
       turretsOwned: clampInt(raw.turretsOwned, 0, 20, 0),
-      healingTurretsOwned: clampInt(raw.healingTurretsOwned, 0, 10, 0),
       empCharge: clampInt(raw.empCharge, 0, 100, 0),
     });
     if (out.length >= 4) break;

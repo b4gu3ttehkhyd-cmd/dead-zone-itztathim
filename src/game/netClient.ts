@@ -316,9 +316,9 @@ export class CoopNetClient {
           state: {
             ...s,
             id: peerId,
-            x: clampNum(s.x, -150, 150, 0),
+            x: clampNum(s.x, -120, 120, 0),
             y: clampNum(s.y, -2, 80, 0),
-            z: clampNum(s.z, -150, 150, 12),
+            z: clampNum(s.z, -120, 120, 12),
             ...(typeof s.vx === 'number' && Number.isFinite(s.vx) ? { vx: clampNum(s.vx, -30, 30, 0) } : {}),
             ...(typeof s.vy === 'number' && Number.isFinite(s.vy) ? { vy: clampNum(s.vy, -30, 30, 0) } : {}),
             ...(typeof s.vz === 'number' && Number.isFinite(s.vz) ? { vz: clampNum(s.vz, -30, 30, 0) } : {}),
@@ -763,9 +763,9 @@ export class CoopNetClient {
           state: {
             id: senderId,
             ...(incomingSeq !== undefined ? { seq: incomingSeq } : {}),
-            x: clampNum(s.x, -150, 150, 0),
+            x: clampNum(s.x, -120, 120, 0),
             y: clampNum(s.y, -2, 80, 0),
-            z: clampNum(s.z, -150, 150, 12),
+            z: clampNum(s.z, -120, 120, 12),
             ...(typeof s.vx === 'number' && Number.isFinite(s.vx) ? { vx: clampNum(s.vx, -30, 30, 0) } : {}),
             ...(typeof s.vy === 'number' && Number.isFinite(s.vy) ? { vy: clampNum(s.vy, -30, 30, 0) } : {}),
             ...(typeof s.vz === 'number' && Number.isFinite(s.vz) ? { vz: clampNum(s.vz, -30, 30, 0) } : {}),
@@ -805,14 +805,14 @@ export class CoopNetClient {
             fromId: senderId,
             kind: fx.kind,
             start: [
-              clampNum(fx.start[0], -150, 150, 0),
+              clampNum(fx.start[0], -120, 120, 0),
               clampNum(fx.start[1], -10, 80, 1),
-              clampNum(fx.start[2], -150, 150, 0),
+              clampNum(fx.start[2], -120, 120, 0),
             ],
             end: [
-              clampNum(fx.end[0], -150, 150, 0),
+              clampNum(fx.end[0], -120, 120, 0),
               clampNum(fx.end[1], -10, 80, 1),
-              clampNum(fx.end[2], -150, 150, 0),
+              clampNum(fx.end[2], -120, 120, 0),
             ],
             color: clampNum(fx.color, 0, 0xffffff, 0xfde047),
             radius: fx.radius !== undefined ? clampNum(fx.radius, 0.1, 30, 5) : undefined,
@@ -834,8 +834,8 @@ export class CoopNetClient {
           zombieId: Math.floor(clampNum(msg.zombieId, 0, 1e9, 0)),
           isHeadshot: Boolean(msg.isHeadshot),
           isExplosion: Boolean(msg.isExplosion),
-          fromX: clampNum(msg.fromX, -150, 150, 0),
-          fromZ: clampNum(msg.fromZ, -150, 150, 0),
+          fromX: clampNum(msg.fromX, -120, 120, 0),
+          fromZ: clampNum(msg.fromZ, -120, 120, 0),
         },
         room.hostId
       );
@@ -855,9 +855,9 @@ export class CoopNetClient {
         dmg: Math.round(clampNum(msg.dmg, 1, 5_000_000, 10)),
         isHeadshot: Boolean(msg.isHeadshot),
         hitPt: [
-          clampNum(msg.hitPt[0], -150, 150, 0),
+          clampNum(msg.hitPt[0], -120, 120, 0),
           clampNum(msg.hitPt[1], -5, 80, 1),
-          clampNum(msg.hitPt[2], -150, 150, 0),
+          clampNum(msg.hitPt[2], -120, 120, 0),
         ],
         ammoMod: msg.ammoMod,
         knockback: kb,
@@ -871,9 +871,9 @@ export class CoopNetClient {
         type: 'combat:explosion_req',
         fromId: senderId,
         pos: [
-          clampNum(msg.pos[0], -150, 150, 0),
+          clampNum(msg.pos[0], -120, 120, 0),
           clampNum(msg.pos[1], -5, 80, 1),
-          clampNum(msg.pos[2], -150, 150, 0),
+          clampNum(msg.pos[2], -120, 120, 0),
         ],
         radius: clampNum(msg.radius, 1, 30, 8),
         maxDamage: Math.round(clampNum(msg.maxDamage, 1, 5_000_000, 300)),
@@ -945,8 +945,8 @@ export class CoopNetClient {
       this.sendToConn(target.conn, {
         type: 'player:damage',
         dmg: Math.round(clampNum(msg.dmg, 1, 5000, 10)),
-        sx: clampNum(msg.sx, -150, 150, 0),
-        sz: clampNum(msg.sz, -150, 150, 0),
+        sx: clampNum(msg.sx, -120, 120, 0),
+        sz: clampNum(msg.sz, -120, 120, 0),
       });
       return;
     }
@@ -1621,21 +1621,6 @@ export class CoopNetClient {
         if (!msg || typeof msg.type !== 'string') return;
 
         if (msg.type === 'room:join') {
-          const isAdminJoiner = typeof msg.name === 'string' && isAdminDeveloper(msg.name);
-          if (isAdminJoiner && room.inGame && room.guests.size === 0 && !room.guests.has(guestId)) {
-            this.sendToConn(conn, {
-              type: 'room:error',
-              message: 'Admin cannot join a 1-player solo match in progress (keeps the map saveable).',
-            });
-            window.setTimeout(() => {
-              try {
-                conn.close();
-              } catch {
-                // ignore
-              }
-            }, 250);
-            return;
-          }
           if (room.inGame && room.missionEnded) {
             this.sendToConn(conn, {
               type: 'room:error',
@@ -1771,15 +1756,15 @@ export class CoopNetClient {
     const cleanCode = code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
     this.setCallsign(cleanName);
     const isAdmin = isAdminDeveloper(cleanName);
-    if (cleanCode.length < 4 || (isAdmin && cleanCode === 'ANY')) {
-      this.state = {
-        ...this.state,
-        error: isAdmin
-          ? 'Select a Co-op lobby or 2+ player squad — Admin cannot join solo matches.'
-          : 'Enter a 5-character room code. Only Admin can join without codes.',
-      };
-      this.emitLobby();
-      return;
+    if (cleanCode.length < 4) {
+      if (!isAdmin) {
+        this.state = {
+          ...this.state,
+          error: 'Enter a 5-character room code. Only Admin can join without codes.',
+        };
+        this.emitLobby();
+        return;
+      }
     }
 
     this.teardownTransport();

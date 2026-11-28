@@ -1766,41 +1766,32 @@ export const Modals: React.FC<ModalsProps> = ({
                     </div>
                   </div>
 
-                  {viewerIsAdminDev && (() => {
-                    const quickJoinTarget = onlinePlayers.find(
-                      (p) =>
-                        p.uid !== selfOnlineUid &&
-                        Boolean(p.coopRoomCode) &&
-                        p.coopPlayers < p.coopMaxPlayers &&
-                        (p.status === 'coop_lobby' || (p.status === 'coop_playing' && p.coopPlayers >= 2))
-                    );
-                    return (
-                      <div className="pt-0.5">
-                        <button
-                          type="button"
-                          disabled={hud.coop.connecting || !quickJoinTarget}
-                          onClick={() => {
-                            if (quickJoinTarget?.coopRoomCode) {
-                              engine.joinCoopRoom(quickJoinTarget.coopRoomCode, profile?.displayName || callsign);
-                            }
-                          }}
-                          className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-amber-400/80 bg-gradient-to-r from-amber-400/25 via-amber-300/35 to-amber-500/25 px-3 py-1.5 font-display text-[11px] font-black text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.25)] transition hover:border-amber-300 hover:from-amber-400/35 hover:to-amber-500/35 disabled:cursor-not-allowed disabled:opacity-50"
-                          title={
-                            quickJoinTarget
-                              ? 'Admin Privilege: Join a Co-op squad or lobby without needing a room code'
-                              : 'No Co-op lobbies or 2+ player squads online (Admin cannot join solo matches)'
+                  {viewerIsAdminDev && (
+                    <div className="pt-0.5">
+                      <button
+                        type="button"
+                        disabled={hud.coop.connecting}
+                        onClick={() => {
+                          const target = onlinePlayers.find(
+                            (p) =>
+                              (p.status === 'coop_lobby' || p.status === 'coop_playing') &&
+                              p.coopRoomCode &&
+                              p.uid !== selfOnlineUid
+                          );
+                          if (target?.coopRoomCode) {
+                            engine.joinCoopRoom(target.coopRoomCode, profile?.displayName || callsign);
+                          } else {
+                            engine.joinCoopRoom('ANY', profile?.displayName || callsign);
                           }
-                        >
-                          <Crown className="h-3.5 w-3.5 text-amber-300" />
-                          <span>
-                            {quickJoinTarget
-                              ? 'ADMIN QUICK JOIN CO-OP (NO CODE REQUIRED)'
-                              : 'ADMIN QUICK JOIN — NO CO-OP SQUADS (SOLO LOCKED)'}
-                          </span>
-                        </button>
-                      </div>
-                    );
-                  })()}
+                        }}
+                        className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-amber-400/80 bg-gradient-to-r from-amber-400/25 via-amber-300/35 to-amber-500/25 px-3 py-1.5 font-display text-[11px] font-black text-amber-200 transition hover:border-amber-300 hover:from-amber-400/35 hover:to-amber-500/35 shadow-[0_0_12px_rgba(251,191,36,0.25)]"
+                        title="Admin Privilege: Join any active SWAT squad without needing a room code"
+                      >
+                        <Crown className="h-3.5 w-3.5 text-amber-300" />
+                        <span>ADMIN QUICK JOIN (NO CODE REQUIRED)</span>
+                      </button>
+                    </div>
+                  )}
 
                   {hud.coop.error && (
                     <div className="rounded-lg border border-rose-500/50 bg-rose-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-rose-300">
@@ -1962,7 +1953,7 @@ export const Modals: React.FC<ModalsProps> = ({
                   <div className="text-[10px] font-bold text-slate-400">
                     {onlinePlayers.filter((p) => p.status === 'coop_lobby' || p.status === 'coop_playing').length} in Co-op •{' '}
                     {viewerIsAdminDev ? (
-                      <span className="font-black text-amber-300">Admin bypass: Join Co-op squads (Solo locked)</span>
+                      <span className="font-black text-amber-300">Admin bypass: Join without codes</span>
                     ) : (
                       'Room Code required to join'
                     )}
@@ -1984,7 +1975,6 @@ export const Modals: React.FC<ModalsProps> = ({
                       const opIsAdminDev = isAdminDeveloper(op.displayName);
                       const opIsTester = !opIsAdminDev && isTesterPlayer(op.displayName);
                       const isCoop = (op.status === 'coop_lobby' || op.status === 'coop_playing');
-                      const isSoloActiveMatch = op.status === 'solo' || (op.status === 'coop_playing' && op.coopPlayers <= 1);
                       const inSameSquad = Boolean(hud.coop.roomCode && op.coopRoomCode && hud.coop.roomCode === op.coopRoomCode);
                       const squadFull = op.coopPlayers >= op.coopMaxPlayers;
 
@@ -2082,38 +2072,27 @@ export const Modals: React.FC<ModalsProps> = ({
                                   FULL ({op.coopPlayers}/{op.coopMaxPlayers})
                                 </span>
                               ) : viewerIsAdminDev ? (
-                                isSoloActiveMatch ? (
-                                  <span
-                                    className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1 font-display text-[10px] font-black text-slate-400"
-                                    title="Admin cannot join 1-player solo matches (keeps the map saveable)"
-                                  >
-                                    <Lock className="h-3 w-3 shrink-0 text-amber-400/70" />
-                                    <span>SOLO • NO JOIN</span>
+                                <button
+                                  type="button"
+                                  disabled={hud.coop.connecting}
+                                  onClick={() =>
+                                    engine.joinCoopRoom(
+                                      op.coopRoomCode || 'ANY',
+                                      profile?.displayName || callsign
+                                    )
+                                  }
+                                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-400/80 bg-gradient-to-r from-amber-400 to-amber-500 px-3 py-1.5 font-display text-[10px] font-black text-slate-950 shadow-[0_0_12px_rgba(251,191,36,0.35)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+                                  title="Admin Privilege: Drop directly into this squad without entering a code"
+                                >
+                                  <Crown className="h-3 w-3 shrink-0" />
+                                  <span>
+                                    {hud.coop.connecting
+                                      ? 'JOINING...'
+                                      : op.status === 'coop_playing'
+                                        ? `ADMIN JOIN W${op.wave}`
+                                        : 'ADMIN JOIN'}
                                   </span>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    disabled={hud.coop.connecting}
-                                    onClick={() =>
-                                      op.coopRoomCode &&
-                                      engine.joinCoopRoom(
-                                        op.coopRoomCode,
-                                        profile?.displayName || callsign
-                                      )
-                                    }
-                                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-400/80 bg-gradient-to-r from-amber-400 to-amber-500 px-3 py-1.5 font-display text-[10px] font-black text-slate-950 shadow-[0_0_12px_rgba(251,191,36,0.35)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
-                                    title="Admin Privilege: Drop directly into this Co-op squad without entering a code"
-                                  >
-                                    <Crown className="h-3 w-3 shrink-0" />
-                                    <span>
-                                      {hud.coop.connecting
-                                        ? 'JOINING...'
-                                        : op.status === 'coop_playing'
-                                          ? `ADMIN JOIN W${op.wave}`
-                                          : 'ADMIN JOIN'}
-                                    </span>
-                                  </button>
-                                )
+                                </button>
                               ) : (
                                 <button
                                   type="button"
@@ -2134,15 +2113,8 @@ export const Modals: React.FC<ModalsProps> = ({
                                 </button>
                               )
                             ) : (
-                              <span
-                                className="font-mono text-[10px] text-slate-500"
-                                title={op.status === 'solo' ? 'Solo matches cannot be joined (keeps map saves working)' : undefined}
-                              >
-                                {op.status === 'solo'
-                                  ? viewerIsAdminDev
-                                    ? 'SOLO • NO JOIN'
-                                    : 'SOLO RUN'
-                                  : 'ONLINE'}
+                              <span className="font-mono text-[10px] text-slate-500">
+                                {op.status === 'solo' ? 'SOLO RUN' : 'ONLINE'}
                               </span>
                             )}
                           </div>
@@ -2162,7 +2134,7 @@ export const Modals: React.FC<ModalsProps> = ({
                   <div className="text-[10px] text-slate-300">
                     {viewerIsAdminDev ? (
                       <span className="font-bold text-amber-300">
-                        Admin Privilege Active: Join Co-op lobbies &amp; 2+ player squads without codes (solo matches locked to protect saves).
+                        Admin Privilege Active: Click ADMIN JOIN on any squad to drop in immediately without needing a code!
                       </span>
                     ) : (
                       <span>
@@ -2229,7 +2201,7 @@ export const Modals: React.FC<ModalsProps> = ({
                 ? `Sector 7: ${MAP_NAMES[hud.mapStage]} (Huge 228m × 228m Map)`
                 : `Sector ${hud.mapStage}: ${MAP_NAMES[hud.mapStage]} • Huge Frontier Valley map unlocks at Wave 61 (${61 - hud.wave} waves away)`}
             </p>
-            {hud.runMode === 'coop' && (hud.coop.roomCode || hud.coop.connecting || hud.coop.error) && (
+            {(hud.coop.roomCode || hud.coop.connecting || hud.coop.error) && (
               <div className="mt-3 rounded-xl border border-sky-400/50 bg-sky-950/35 p-3 text-center">
                 {hud.coop.roomCode ? (
                   <>
@@ -2327,7 +2299,7 @@ export const Modals: React.FC<ModalsProps> = ({
                 <div className="mt-3 rounded-xl border border-emerald-500/40 bg-slate-950/85 p-2.5 text-left">
                   <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-1.5">
                     <span className="font-display text-[10px] font-black tracking-wider text-emerald-300">
-                      LIVE CO-OP SQUADS {viewerIsAdminDev || hud.runMode === 'solo' ? '(SOLO LOCKED)' : '(CODE REQUIRED)'}
+                      LIVE CO-OP SQUADS {viewerIsAdminDev ? '(ADMIN: JOIN WITHOUT CODE)' : '(CODE REQUIRED)'}
                     </span>
                     <span className="font-mono text-[10px] text-slate-400">{onlinePlayers.length} ONLINE</span>
                   </div>
@@ -2336,7 +2308,6 @@ export const Modals: React.FC<ModalsProps> = ({
                       .filter((op) => (op.status === 'coop_lobby' || op.status === 'coop_playing'))
                       .map((op) => {
                         const squadFull = op.coopPlayers >= op.coopMaxPlayers;
-                        const isSoloActiveMatch = op.status === 'coop_playing' && op.coopPlayers <= 1;
                         return (
                           <div
                             key={op.uid}
@@ -2373,18 +2344,22 @@ export const Modals: React.FC<ModalsProps> = ({
                               <span className="rounded bg-slate-800 px-2 py-1 font-display text-[9px] font-black text-slate-400">
                                 FULL
                               </span>
-                            ) : viewerIsAdminDev || hud.runMode === 'solo' ? (
-                              <span
-                                className="inline-flex shrink-0 items-center gap-1 rounded-md border border-slate-700 bg-slate-800/90 px-2.5 py-1 font-display text-[9px] font-black text-slate-400"
-                                title={
-                                  isSoloActiveMatch
-                                    ? 'Admin cannot join 1-player solo matches (keeps maps saveable)'
-                                    : 'Save & Return to Main Menu before joining Co-op so your Solo map save is protected'
+                            ) : viewerIsAdminDev ? (
+                              <button
+                                type="button"
+                                disabled={hud.coop.connecting}
+                                onClick={() =>
+                                  engine.joinCoopRoom(
+                                    op.coopRoomCode || 'ANY',
+                                    profile?.displayName || callsign
+                                  )
                                 }
+                                className="shrink-0 cursor-pointer inline-flex items-center gap-1 rounded-md border border-amber-400/80 bg-gradient-to-r from-amber-400 to-amber-500 px-2.5 py-1 font-display text-[10px] font-black text-slate-950 shadow hover:brightness-110 disabled:opacity-50"
+                                title="Admin Privilege: Drop in without entering code"
                               >
-                                <Lock className="h-3 w-3 text-amber-400/75" />
-                                <span>{isSoloActiveMatch ? 'SOLO LOCKED' : 'MENU TO JOIN'}</span>
-                              </span>
+                                <Crown className="h-3 w-3" />
+                                <span>{op.status === 'coop_playing' ? `ADMIN JOIN W${op.wave}` : 'ADMIN JOIN'}</span>
+                              </button>
                             ) : (
                               <button
                                 type="button"
@@ -2409,12 +2384,8 @@ export const Modals: React.FC<ModalsProps> = ({
                       })}
                   </div>
                   <div className="mt-2 text-center text-[9px] text-slate-400">
-                    {viewerIsAdminDev || hud.runMode === 'solo' ? (
-                      <span className="font-bold text-amber-300">
-                        {hud.runMode === 'solo'
-                          ? 'Solo runs stay Solo — Save & Return to Main Menu to join Co-op squads'
-                          : 'Admin join disabled in Solo mode — Save & Return to Main Menu to join multi-player Co-op squads'}
-                      </span>
+                    {viewerIsAdminDev ? (
+                      <span className="font-bold text-amber-300">Admin: Click any squad to join immediately without code</span>
                     ) : (
                       'Squads are private • Room code required to join (Only Admin can join without codes)'
                     )}

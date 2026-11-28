@@ -427,7 +427,6 @@ function sanitizeSavedCoopPlayers(rawList: unknown): SavedCoopPlayerSnapshot[] {
       maxGrenades: clampInt(raw.maxGrenades, 1, 30, 6),
       minesOwned: clampInt(raw.minesOwned, 0, 30, 0),
       turretsOwned: clampInt(raw.turretsOwned, 0, 20, 0),
-      healingTurretsOwned: clampInt(raw.healingTurretsOwned, 0, 10, 0),
       empCharge: clampInt(raw.empCharge, 0, 100, 0),
     });
     if (out.length >= 4) break;
@@ -527,12 +526,12 @@ export function sanitizeSavedRun(raw: SavedRunSnapshot | null | undefined): Save
   const rawId = typeof raw.id === 'string' ? raw.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) : '';
   const id = rawId.length >= 3 ? rawId : `save_${wave}_${Date.parse(savedAt) || 1}`;
   const mode: 'solo' | 'coop' = raw.mode === 'coop' ? 'coop' : 'solo';
-  const coopPlayerCount = mode === 'coop' ? clampInt(raw.coopPlayerCount, 1, 4, 1) : 1;
+  const coopPlayerCount = clampInt(raw.coopPlayerCount, 1, 4, 1);
   const rawCode =
-    mode === 'coop' && typeof raw.coopRoomCode === 'string'
+    typeof raw.coopRoomCode === 'string'
       ? raw.coopRoomCode.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8)
       : '';
-  const coopRoomCode = mode === 'coop' && rawCode.length >= 4 ? rawCode : null;
+  const coopRoomCode = rawCode.length >= 4 ? rawCode : null;
 
   const coopPlayers = mode === 'coop' ? sanitizeSavedCoopPlayers(raw.coopPlayers) : [];
 
@@ -567,7 +566,6 @@ export function sanitizeSavedRun(raw: SavedRunSnapshot | null | undefined): Save
     maxGrenades: clampInt(raw.maxGrenades, 1, 30, 6),
     minesOwned: clampInt(raw.minesOwned, 0, 30, 0),
     turretsOwned: clampInt(raw.turretsOwned, 0, 20, 0),
-    healingTurretsOwned: clampInt(raw.healingTurretsOwned, 0, 10, 0),
     empCharge: clampInt(raw.empCharge, 0, 100, 0),
     npc: {
       unlocked: Boolean(raw.npc?.unlocked),
@@ -1322,16 +1320,12 @@ function stripUndefinedDeep<T>(value: T): T {
   return value;
 }
 
-const mergedCloudProfileUids = new Set<string>();
-
-function writeCloudMirror(uid: string, rec: CloudMirrorRecord, alreadySanitized = false): boolean {
+function writeCloudMirror(uid: string, rec: CloudMirrorRecord): boolean {
   if (typeof window === 'undefined' || !uid) return false;
-  const equippedTitles = alreadySanitized
-    ? rec.equippedTitles ?? []
-    : sanitizePlayerTitles(rec.equippedTitles, rec.equippedTitle);
-  const cleanStats = alreadySanitized ? rec.stats : sanitizeStats(rec.stats);
-  const cleanCamos = alreadySanitized ? rec.camos : sanitizeCamos(rec.camos);
-  const cleanRuns = alreadySanitized ? rec.savedRuns : sanitizeSavedRunsList(rec.savedRuns, null);
+  const equippedTitles = sanitizePlayerTitles(rec.equippedTitles, rec.equippedTitle);
+  const cleanStats = sanitizeStats(rec.stats);
+  const cleanCamos = sanitizeCamos(rec.camos);
+  const cleanRuns = sanitizeSavedRunsList(rec.savedRuns, null);
   const deletedSaveIds = rec.deletedSaveIds.slice(-50);
   const ackedResetAtMs = typeof rec.ackedResetAtMs === 'number' ? rec.ackedResetAtMs : 0;
   const updatedAtMs = rec.updatedAtMs || Date.now();
@@ -1559,8 +1553,6 @@ export async function loadUserProfile(uid: string): Promise<PlayerProfileData | 
     })();
   }
 
-  mergedCloudProfileUids.add(uid);
-
   return {
     uid,
     displayName: cleanDisplayName,
@@ -1629,144 +1621,6 @@ export function upsertLeaderboardEntry(
   return merged
     .sort((a, b) => b.bestScore - a.bestScore || b.bestWave - a.bestWave || b.bestKills - a.bestKills)
     .slice(0, 50);
-}
-
-/**
- * Synchronously (<1ms) flushes gameplay progress and active run snapshot to local device storage
- * (Local Vault or Cloud Mirror) so ChromeOS sleep/lid-close/tab-switch/pagehide never loses progress.
- */
-export function persistEmergencyMirrorSnapshot(
-  profile: PlayerProfileData,
-  nextStats: PersistentStats,
-  nextCamos: PlayerCamosData,
-  savedRunUpsert?: SavedRunSnapshot | null,
-  options?: {
-    skipLeaderboardSync?: boolean;
-  }
-): PlayerProfileData | null {
-  if (typeof window === 'undefined' || !profile?.uid) return null;
-  const isCoopSync = Boolean(options?.skipLeaderboardSync || savedRunUpsert?.mode === 'coop');
-  const baseProfileStats = sanitizeStats(profile.stats);
-  const incomingStats = isCoopSync
-    ? {
-        ...nextStats,
-        bestScore: baseProfileStats.bestScore,
-        bestWave: baseProfileStats.bestWave,
-        bestKills: baseProfileStats.bestKills,
-      }
-    : nextStats;
-  const mergedInputStats = mergeStats(baseProfileStats, incomingStats);
-  if (isCoopSync) {
-    mergedInputStats.bestScore = baseProfileStats.bestScore;
-    mergedInputStats.bestWave = baseProfileStats.bestWave;
-    mergedInputStats.bestKills = baseProfileStats.bestKills;
-  }
-
-  const camos = sanitizeCamos(nextCamos);
-  const equippedTitles = sanitizePlayerTitles(profile.equippedTitles, profile.equippedTitle);
-  const equippedTitle: PlayerTitleId | null = equippedTitles[0] ?? null;
-  const baseRuns = sanitizeSavedRunsList(profile.savedRuns, profile.savedRun);
-  const cleanUpsert = savedRunUpsert ? sanitizeSavedRun(savedRunUpsert) : null;
-  const hasSavedRunUpsert = Boolean(cleanUpsert);
-  const upsertedRuns = cleanUpsert ? upsertSavedRunInList(baseRuns, cleanUpsert) : baseRuns;
-
-  if (localVaultSessionKey && !(isMobileMode() && auth.currentUser)) {
-    const vault = readLocalVault();
-    const existingRec = vault[localVaultSessionKey];
-    const now = Date.now();
-    const existingStats = existingRec ? sanitizeStats(existingRec.stats) : baseProfileStats;
-    const preservedStats = isCoopSync
-      ? {
-          ...mergeStats(existingStats, mergedInputStats),
-          bestScore: existingStats.bestScore,
-          bestWave: existingStats.bestWave,
-          bestKills: existingStats.bestKills,
-        }
-      : mergeStats(existingStats, mergedInputStats);
-    const mergedCamos = existingRec ? mergeCamosData(existingRec.camos, camos) : camos;
-    const mergedRuns = hasSavedRunUpsert
-      ? upsertedRuns
-      : existingRec
-        ? sanitizeSavedRunsList(existingRec.savedRuns, existingRec.savedRun)
-        : baseRuns;
-    const latestRun = mergedRuns[0] ?? null;
-    const rec: StoredLocalProfile = existingRec
-      ? {
-          ...existingRec,
-          stats: preservedStats,
-          camos: mergedCamos,
-          equippedTitle,
-          equippedTitles,
-          savedRuns: mergedRuns,
-          savedRun: latestRun,
-          updatedAtMs: now,
-        }
-      : {
-          uid: profile.uid,
-          displayName: profile.displayName,
-          usernameKey: profile.usernameKey,
-          passwordSalt: generateSaltHex(),
-          passwordHash: generateSaltHex(),
-          hashAlg: 'sha256-fallback',
-          stats: preservedStats,
-          camos: mergedCamos,
-          equippedTitle,
-          equippedTitles,
-          savedRun: latestRun,
-          savedRuns: mergedRuns,
-          createdAtMs: now,
-          updatedAtMs: now,
-        };
-    vault[localVaultSessionKey] = rec;
-    writeLocalVault(vault);
-    return toPublicLocalProfile(rec);
-  }
-
-  const existingMirror = readCloudMirror(profile.uid);
-  const deletedIds = new Set<string>(existingMirror?.deletedSaveIds ?? []);
-  if (cleanUpsert) {
-    deletedIds.delete(cleanUpsert.id);
-  }
-  const finalStats = existingMirror ? mergeStats(existingMirror.stats, mergedInputStats) : mergedInputStats;
-  if (isCoopSync && existingMirror) {
-    finalStats.bestScore = Math.max(sanitizeStats(existingMirror.stats).bestScore, baseProfileStats.bestScore);
-    finalStats.bestWave = Math.max(sanitizeStats(existingMirror.stats).bestWave, baseProfileStats.bestWave);
-    finalStats.bestKills = Math.max(sanitizeStats(existingMirror.stats).bestKills, baseProfileStats.bestKills);
-  }
-  const finalCamos = existingMirror ? mergeCamosData(existingMirror.camos, camos) : camos;
-  const finalSavedRuns = sanitizeSavedRunsList(
-    cleanUpsert
-      ? [cleanUpsert, ...baseRuns, ...(existingMirror?.savedRuns ?? [])]
-      : [...baseRuns, ...(existingMirror?.savedRuns ?? [])]
-  )
-    .filter((r) => !deletedIds.has(r.id))
-    .slice(0, MAX_SAVED_RUNS);
-  const finalSavedRun = finalSavedRuns[0] ?? null;
-
-  writeCloudMirror(
-    profile.uid,
-    {
-      stats: finalStats,
-      camos: finalCamos,
-      equippedTitle,
-      equippedTitles,
-      savedRuns: finalSavedRuns,
-      deletedSaveIds: Array.from(deletedIds),
-      ackedResetAtMs: existingMirror?.ackedResetAtMs ?? 0,
-      updatedAtMs: Date.now(),
-    },
-    true
-  );
-
-  return {
-    ...profile,
-    stats: finalStats,
-    camos: finalCamos,
-    equippedTitle,
-    equippedTitles,
-    savedRun: finalSavedRun,
-    savedRuns: finalSavedRuns,
-  };
 }
 
 export async function syncProfileAndLeaderboard(
@@ -1941,10 +1795,30 @@ export async function syncProfileAndLeaderboard(
     deletedIds.delete(cleanUpsert.id);
   }
 
+  // Check if an admin reset this user's leaderboard score since last ack (bounded timeout so it never hangs)
   let ackedResetAtMs = existingMirror?.ackedResetAtMs ?? 0;
   let forceClearFromAdminReset = resetBestStats;
-  if (resetBestStats) {
-    ackedResetAtMs = Math.max(Date.now(), ackedResetAtMs);
+  let existingLeaderboardSnapData: Record<string, unknown> | null = null;
+  if (!isCoopSync || resetBestStats) {
+    try {
+      const preLbSnap = await withTimeout(getDoc(leaderboardRef), 900, null);
+      if (preLbSnap && preLbSnap.exists()) {
+        const lbData = preLbSnap.data() as Record<string, unknown>;
+        existingLeaderboardSnapData = lbData;
+        const lbResetAtMs = lbData.resetAt instanceof Timestamp ? lbData.resetAt.toMillis() : 0;
+        const lbBestScore = clampInt(lbData.bestScore, 0, 1000000000, 0);
+        if (resetBestStats) {
+          ackedResetAtMs = Math.max(Date.now(), lbResetAtMs, ackedResetAtMs);
+        } else if (lbResetAtMs > ackedResetAtMs && lbBestScore === 0) {
+          forceClearFromAdminReset = true;
+          ackedResetAtMs = lbResetAtMs;
+        }
+      } else if (resetBestStats) {
+        ackedResetAtMs = Math.max(Date.now(), ackedResetAtMs);
+      }
+    } catch {
+      if (resetBestStats) ackedResetAtMs = Math.max(Date.now(), ackedResetAtMs);
+    }
   }
 
   const mirrorStatsBase =
@@ -1965,24 +1839,20 @@ export async function syncProfileAndLeaderboard(
     .slice(0, MAX_SAVED_RUNS);
   let finalSavedRun = finalSavedRuns[0] ?? null;
 
-  // 0. Write local gameplay mirror IMMEDIATELY (<1ms) so progress is safely persisted even if Chromebook sleeps/goes offline
-  let mirrorSavedOk = writeCloudMirror(
-    profile.uid,
-    {
-      stats: finalStats,
-      camos: finalCamos,
-      equippedTitle,
-      equippedTitles,
-      savedRuns: finalSavedRuns,
-      deletedSaveIds: Array.from(deletedIds),
-      ackedResetAtMs,
-      updatedAtMs: Date.now(),
-    },
-    true
-  );
+  // 0. Write local gameplay mirror IMMEDIATELY so progress is safely persisted even if cloud is slow/offline
+  let mirrorSavedOk = writeCloudMirror(profile.uid, {
+    stats: finalStats,
+    camos: finalCamos,
+    equippedTitle,
+    equippedTitles,
+    savedRuns: finalSavedRuns,
+    deletedSaveIds: Array.from(deletedIds),
+    ackedResetAtMs,
+    updatedAtMs: Date.now(),
+  });
 
-  // 1-3. Run fast direct Firestore subcollection writes, parent profile doc, and server backup concurrently
-  const CLOUD_WRITE_TIMEOUT_MS = 2800;
+  // 1-3. Run Firestore subcollections, parent profile doc, and server backup concurrently with strict timeouts
+  const CLOUD_WRITE_TIMEOUT_MS = 5000;
   let subcollectionSavedOk = false;
   let subcollectionErr: unknown = null;
   let parentSavedOk = false;
@@ -2033,33 +1903,26 @@ export async function syncProfileAndLeaderboard(
     }
 
     const [progRes, slotRes] = await Promise.allSettled([progressWrite, saveSlotWrite]);
-    if (progRes.status === 'fulfilled' && (!cleanUpsert || slotRes.status === 'fulfilled')) {
+    if (progRes.status === 'fulfilled' || slotRes.status === 'fulfilled') {
       subcollectionSavedOk = true;
-      return;
     }
-    if (progRes.status === 'fulfilled' || (cleanUpsert && slotRes.status === 'fulfilled')) {
-      subcollectionSavedOk = true;
-      return;
+    if (progRes.status === 'rejected' && slotRes.status === 'rejected') {
+      throw progRes.reason || slotRes.reason;
     }
-    throw (progRes.status === 'rejected' ? progRes.reason : null) ||
-      (slotRes.status === 'rejected' ? slotRes.reason : null);
   };
 
   const subcollectionTask = (async () => {
     try {
       await runSubcollectionSave();
-      return true;
     } catch (err) {
       subcollectionErr = err;
       console.warn('Firestore subcollection sync fell back:', err);
-      return false;
     }
   })();
 
-  const canSkipParentRead = mergedCloudProfileUids.has(profile.uid) && Boolean(existingMirror) && !resetBestStats;
   const parentProfileTask = (async () => {
-    const deadlineMs = Date.now() + CLOUD_WRITE_TIMEOUT_MS + 400;
-    const remMs = () => Math.max(900, deadlineMs - Date.now());
+    const deadlineMs = Date.now() + 6000;
+    const remMs = () => Math.max(1000, deadlineMs - Date.now());
     const profilePatch: Record<string, unknown> = stripUndefinedDeep({
       stats: finalStats,
       camos: finalCamos,
@@ -2067,23 +1930,13 @@ export async function syncProfileAndLeaderboard(
       equippedTitles,
       updatedAt: serverTimestamp(),
     });
-    if (hasSavedRunUpsert || finalSavedRuns.length > 0) {
+    if (hasSavedRunUpsert) {
       profilePatch.savedRun = stripUndefinedDeep(finalSavedRun);
       profilePatch.savedRuns = stripUndefinedDeep(finalSavedRuns);
     }
 
-    if (canSkipParentRead) {
-      try {
-        await withRejectTimeout(updateDoc(profileRef, profilePatch), CLOUD_WRITE_TIMEOUT_MS, 'Cloud profile direct update');
-        parentSavedOk = true;
-        return true;
-      } catch {
-        // Fall through to full read/repair path if doc doesn't exist or update rejected
-      }
-    }
-
     try {
-      const profSnap = await withRejectTimeout(getDoc(profileRef), 2000, 'Cloud profile read');
+      const profSnap = await withRejectTimeout(getDoc(profileRef), 3000, 'Cloud profile read');
       if (profSnap.exists()) {
         const cloudData = profSnap.data();
         const cloudStatsBase = forceClearFromAdminReset
@@ -2144,16 +1997,13 @@ export async function syncProfileAndLeaderboard(
         try {
           await withRejectTimeout(updateDoc(profileRef, activePatch), remMs(), 'Cloud profile update');
           parentSavedOk = true;
-          mergedCloudProfileUids.add(profile.uid);
-          return true;
         } catch (updErr) {
-          if (Date.now() < deadlineMs - 400) {
+          if (Date.now() < deadlineMs - 500) {
             await withRejectTimeout(setDoc(profileRef, fullRepairedDoc), remMs(), 'Cloud profile write');
             parentSavedOk = true;
-            mergedCloudProfileUids.add(profile.uid);
-            return true;
+          } else {
+            throw updErr;
           }
-          throw updErr;
         }
       } else {
         await withRejectTimeout(
@@ -2177,13 +2027,17 @@ export async function syncProfileAndLeaderboard(
           'Cloud profile create'
         );
         parentSavedOk = true;
-        mergedCloudProfileUids.add(profile.uid);
-        return true;
       }
     } catch (err) {
-      profileErr = err;
-      console.warn('Firestore parent profile sync skipped:', err);
-      return false;
+      // Direct update fallback: if read timed out or failed, attempt updateDoc directly
+      try {
+        await withRejectTimeout(updateDoc(profileRef, profilePatch), 2800, 'Cloud profile direct fallback update');
+        parentSavedOk = true;
+        profileErr = null;
+      } catch (directErr) {
+        profileErr = err;
+        console.warn('Firestore parent profile sync skipped:', directErr);
+      }
     }
   })();
 
@@ -2216,103 +2070,41 @@ export async function syncProfileAndLeaderboard(
       }
       if (serverRes.camos) finalCamos = mergeCamosData(finalCamos, sanitizeCamos(serverRes.camos));
       if (Array.isArray(serverRes.savedRuns)) {
-        finalSavedRuns = sanitizeSavedRunsList(serverRes.savedRuns, serverRes.savedRun)
-          .filter((r) => !deletedIds.has(r.id))
-          .slice(0, MAX_SAVED_RUNS);
+        finalSavedRuns = sanitizeSavedRunsList(serverRes.savedRuns, serverRes.savedRun);
         finalSavedRun = finalSavedRuns[0] ?? null;
       }
-      return true;
     }
-    return false;
   })();
 
-  // Return immediately once the fastest primary Firestore write succeeds; finish secondary mirrors in background
-  const fastPrimaryCloudOk = await new Promise<boolean>((resolve) => {
-    let settledCount = 0;
-    let resolved = false;
-    const onDone = (ok: boolean) => {
-      settledCount++;
-      if (!resolved && (ok || settledCount >= 2)) {
-        resolved = true;
-        resolve(ok);
-      }
-    };
-    void subcollectionTask.then(onDone, () => onDone(false));
-    void parentProfileTask.then(onDone, () => onDone(false));
-  });
+  await Promise.all([
+    Promise.all([subcollectionTask, parentProfileTask]),
+    withTimeout(serverBackupTask, 1800, undefined),
+  ]);
 
-  if (!fastPrimaryCloudOk) {
-    await withTimeout(serverBackupTask, 900, false);
-  } else {
-    void Promise.allSettled([subcollectionTask, parentProfileTask, serverBackupTask]).then(() => {
-      if (!subcollectionSavedOk && parentSavedOk) {
-        void runSubcollectionSave().catch(() => undefined);
-      }
-      mirrorSavedOk =
-        writeCloudMirror(
-          profile.uid,
-          {
-            stats: finalStats,
-            camos: finalCamos,
-            equippedTitle,
-            equippedTitles,
-            savedRuns: finalSavedRuns,
-            deletedSaveIds: Array.from(deletedIds),
-            ackedResetAtMs,
-            updatedAtMs: Date.now(),
-          },
-          true
-        ) || mirrorSavedOk;
-    });
+  if (!subcollectionSavedOk && parentSavedOk) {
+    // Retry secondary subcollection mirror in background so save UI never stalls
+    void runSubcollectionSave().catch(() => undefined);
   }
 
-  // 4. Refresh per-UID local mirror with latest known state
+  // 4. Refresh per-UID local mirror with any merged cloud/server data
   mirrorSavedOk =
-    writeCloudMirror(
-      profile.uid,
-      {
-        stats: finalStats,
-        camos: finalCamos,
-        equippedTitle,
-        equippedTitles,
-        savedRuns: finalSavedRuns,
-        deletedSaveIds: Array.from(deletedIds),
-        ackedResetAtMs,
-        updatedAtMs: Date.now(),
-      },
-      true
-    ) || mirrorSavedOk;
+    writeCloudMirror(profile.uid, {
+      stats: finalStats,
+      camos: finalCamos,
+      equippedTitle,
+      equippedTitles,
+      savedRuns: finalSavedRuns,
+      deletedSaveIds: Array.from(deletedIds),
+      ackedResetAtMs,
+      updatedAtMs: Date.now(),
+    }) || mirrorSavedOk;
 
   // 5. Public leaderboard sync (Solo bests only — never sync Co-op matches to Solo leaderboard)
   if (!isCoopSync || forceClearFromAdminReset) void (async () => {
     try {
-      const lbSnap = await withTimeout(getDoc(leaderboardRef), 1500, null);
-      const lbExists = Boolean(lbSnap?.exists());
-      const lbData = lbSnap?.exists() ? lbSnap.data() : null;
-      if (!forceClearFromAdminReset && lbData) {
-        const lbResetAtMs = lbData.resetAt instanceof Timestamp ? lbData.resetAt.toMillis() : 0;
-        const lbBestScore = clampInt(lbData.bestScore, 0, 1000000000, 0);
-        if (lbResetAtMs > ackedResetAtMs && lbBestScore === 0) {
-          ackedResetAtMs = lbResetAtMs;
-          finalStats = { ...finalStats, bestScore: 0, bestWave: 1, bestKills: 0 };
-          writeCloudMirror(
-            profile.uid,
-            {
-              stats: finalStats,
-              camos: finalCamos,
-              equippedTitle,
-              equippedTitles,
-              savedRuns: finalSavedRuns,
-              deletedSaveIds: Array.from(deletedIds),
-              ackedResetAtMs,
-              updatedAtMs: Date.now(),
-            },
-            true
-          );
-          void updateDoc(profileRef, { stats: finalStats, updatedAt: serverTimestamp() }).catch(() => undefined);
-          return;
-        }
-      }
+      const lbSnap = existingLeaderboardSnapData ? null : await withTimeout(getDoc(leaderboardRef), 2000, null);
+      const lbExists = existingLeaderboardSnapData !== null || Boolean(lbSnap?.exists());
+      const lbData = existingLeaderboardSnapData ?? (lbSnap?.exists() ? lbSnap.data() : null);
       const fullLeaderboardDoc: Record<string, unknown> = {
         uid: profile.uid,
         displayName: cleanDisplayName,
@@ -2342,14 +2134,14 @@ export async function syncProfileAndLeaderboard(
               gamesPlayed: finalStats.gamesPlayed,
               updatedAt: serverTimestamp(),
             }),
-            2500,
+            3000,
             'Leaderboard update'
           );
         } catch {
-          await withRejectTimeout(setDoc(leaderboardRef, fullLeaderboardDoc), 2500, 'Leaderboard write');
+          await withRejectTimeout(setDoc(leaderboardRef, fullLeaderboardDoc), 3000, 'Leaderboard write');
         }
       } else {
-        await withRejectTimeout(setDoc(leaderboardRef, fullLeaderboardDoc), 2500, 'Leaderboard create');
+        await withRejectTimeout(setDoc(leaderboardRef, fullLeaderboardDoc), 3000, 'Leaderboard create');
       }
     } catch (err) {
       console.warn('Firestore leaderboard sync skipped:', err);
@@ -2425,101 +2217,61 @@ export async function deleteSavedRunFromProfile(
   let resolvedRuns = nextRuns.filter((r) => !deletedIds.has(r.id));
   let resolvedLatest = resolvedRuns[0] ?? null;
 
-  // 0. Update per-UID local mirror immediately so deleted slot disappears right away
-  const preservedTitles = sanitizePlayerTitles(
-    profile.equippedTitles ?? existingMirror?.equippedTitles,
-    profile.equippedTitle ?? existingMirror?.equippedTitle
-  );
-  const mirrorOk = writeCloudMirror(
-    profile.uid,
-    {
-      stats: sanitizeStats(profile.stats),
-      camos: sanitizeCamos(profile.camos),
-      equippedTitle: preservedTitles[0] ?? null,
-      equippedTitles: preservedTitles,
-      savedRuns: resolvedRuns,
-      deletedSaveIds: Array.from(deletedIds),
-      ackedResetAtMs: existingMirror?.ackedResetAtMs ?? 0,
-      updatedAtMs: Date.now(),
-    },
-    true
-  );
-
-  // 1-3. Run Firestore subcollection delete, parent doc update, and server delete concurrently
+  // 1. Delete from Firestore saves subcollection
   let subDeleteOk = false;
-  let parentDeleteOk = false;
-  let serverDeleteOk = false;
-
-  const subDeleteTask = (async () => {
-    if (!cleanSaveId) return false;
+  if (cleanSaveId) {
     try {
-      await withRejectTimeout(deleteDoc(doc(db, 'profiles', profile.uid, 'saves', cleanSaveId)), 2500, 'Subcollection delete');
+      await deleteDoc(doc(db, 'profiles', profile.uid, 'saves', cleanSaveId));
       subDeleteOk = true;
-      return true;
     } catch (err) {
       console.warn('Firestore subcollection save delete skipped:', err);
-      return false;
     }
-  })();
+  }
 
-  const parentDeleteTask = (async () => {
-    try {
-      const profileRef = doc(db, 'profiles', profile.uid);
-      if (mergedCloudProfileUids.has(profile.uid)) {
-        await withRejectTimeout(
-          updateDoc(profileRef, {
-            savedRuns: resolvedRuns,
-            savedRun: resolvedLatest,
-            updatedAt: serverTimestamp(),
-          }),
-          2500,
-          'Profile save delete update'
-        );
-        parentDeleteOk = true;
-        return true;
-      }
-      const profSnap = await withRejectTimeout(getDoc(profileRef), 2000, 'Profile save delete read');
-      if (profSnap.exists()) {
-        const cloudData = profSnap.data();
-        const cloudRuns = sanitizeSavedRunsList(
-          cloudData.savedRuns,
-          cloudData.savedRun as SavedRunSnapshot | null | undefined
-        );
-        resolvedRuns = sanitizeSavedRunsList([...resolvedRuns, ...cloudRuns]).filter((r) => !deletedIds.has(r.id));
-        resolvedLatest = resolvedRuns[0] ?? null;
-        await withRejectTimeout(
-          updateDoc(profileRef, {
-            savedRuns: resolvedRuns,
-            savedRun: resolvedLatest,
-            updatedAt: serverTimestamp(),
-          }),
-          2500,
-          'Profile save delete update'
-        );
-        parentDeleteOk = true;
-        return true;
-      }
-      return false;
-    } catch (err) {
-      console.warn('Firestore parent save delete skipped:', err);
-      return false;
+  // 2. Best-effort update on parent profile doc
+  let parentDeleteOk = false;
+  try {
+    const profileRef = doc(db, 'profiles', profile.uid);
+    const profSnap = await getDoc(profileRef);
+    if (profSnap.exists()) {
+      const cloudData = profSnap.data();
+      const cloudRuns = sanitizeSavedRunsList(
+        cloudData.savedRuns,
+        cloudData.savedRun as SavedRunSnapshot | null | undefined
+      );
+      resolvedRuns = sanitizeSavedRunsList([...resolvedRuns, ...cloudRuns]).filter((r) => !deletedIds.has(r.id));
+      resolvedLatest = resolvedRuns[0] ?? null;
+      await updateDoc(profileRef, {
+        savedRuns: resolvedRuns,
+        savedRun: resolvedLatest,
+        updatedAt: serverTimestamp(),
+      });
+      parentDeleteOk = true;
     }
-  })();
+  } catch (err) {
+    console.warn('Firestore parent save delete skipped:', err);
+  }
 
-  const serverDeleteTask = (async () => {
-    if (!cleanSaveId) return false;
+  // 3. Delete from Firebase-authenticated server cloud backup
+  let serverDeleteOk = false;
+  if (cleanSaveId) {
     const srvDel = await firebaseServerSyncFetch<FirebaseServerSyncResponse>(
       `/api/firebase-sync/saved-run/${encodeURIComponent(cleanSaveId)}`,
       { method: 'DELETE' }
     );
     if (srvDel && srvDel.ok) {
       serverDeleteOk = true;
-      return true;
     }
-    return false;
-  })();
+  }
 
-  await Promise.allSettled([subDeleteTask, parentDeleteTask, withTimeout(serverDeleteTask, 1200, false)]);
+  // 4. Update per-UID local mirror so deleted slot stays deleted
+  const mirrorOk = writeCloudMirror(profile.uid, {
+    stats: profile.stats,
+    camos: profile.camos,
+    savedRuns: resolvedRuns,
+    deletedSaveIds: Array.from(deletedIds),
+    updatedAtMs: Date.now(),
+  });
 
   if (!subDeleteOk && !parentDeleteOk && !serverDeleteOk && !mirrorOk) {
     throw new Error('Could not delete saved mission. Please try again.');

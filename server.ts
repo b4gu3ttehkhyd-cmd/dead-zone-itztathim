@@ -503,17 +503,15 @@ async function startServer(): Promise<void> {
             });
             return;
           }
-          // Admin bypass without code: join a Co-op lobby or 2+ player squad (never a 1-player solo match)
-          const targetRoom = Array.from(rooms.values()).find(
-            (r) =>
-              r.clients.size < MAX_PLAYERS_PER_ROOM &&
-              !r.clients.has(conn.id) &&
-              (!r.inGame || r.clients.size >= 2)
-          );
+          // Admin bypass without code: join the active open room
+          const targetRoom =
+            Array.from(rooms.values()).find(
+              (r) => r.clients.size < MAX_PLAYERS_PER_ROOM && !r.clients.has(conn.id)
+            ) || Array.from(rooms.values())[0];
           if (!targetRoom) {
             sendMsg(ws, {
               type: 'room:error',
-              message: 'No Co-op lobbies or 2+ player squads found (Admin cannot join solo matches).',
+              message: 'No active SWAT rooms found to join without codes.',
             });
             return;
           }
@@ -522,13 +520,6 @@ async function startServer(): Promise<void> {
         const room = rooms.get(code);
         if (!room) {
           sendMsg(ws, { type: 'room:error', message: `Room "${code}" was not found.` });
-          return;
-        }
-        if (isAdmin && room.inGame && room.clients.size <= 1 && !room.clients.has(conn.id)) {
-          sendMsg(ws, {
-            type: 'room:error',
-            message: 'Admin cannot join a 1-player solo match in progress (keeps the map saveable).',
-          });
           return;
         }
         if (room.clients.size >= MAX_PLAYERS_PER_ROOM && !room.clients.has(conn.id)) {
