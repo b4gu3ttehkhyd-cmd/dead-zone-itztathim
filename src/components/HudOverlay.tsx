@@ -19,6 +19,7 @@ import {
   HeartPulse,
   Map as MapIcon,
   Maximize2,
+  MessageSquare,
   Minimize2,
   Move,
   Pause,
@@ -34,6 +35,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { CoopChat } from './CoopChat';
 import {
   ABILITIES,
   AbilityId,
@@ -211,6 +213,16 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
   const [stickSprint, setStickSprint] = useState(false);
   const [fireHeld, setFireHeld] = useState(false);
   const [flyHeldDir, setFlyHeldDir] = useState<-1 | 0 | 1>(0);
+  const [mobileChatOpen, setMobileChatOpen] = useState(false);
+  const [mobileChatReadCount, setMobileChatReadCount] = useState(0);
+
+  useEffect(() => {
+    if (mobileChatOpen || !hud.coop.roomCode) {
+      setMobileChatReadCount(hud.coopChat.length);
+    }
+  }, [mobileChatOpen, hud.coopChat.length, hud.coop.roomCode]);
+
+  const mobileChatUnread = Math.max(0, hud.coopChat.length - mobileChatReadCount);
 
   const handleTouchTap = (e: React.TouchEvent, action: () => void) => {
     if (customizing) return;
@@ -730,15 +742,15 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
       >
         {customizing && (
           <div
-            className={`pointer-events-none absolute -inset-1.5 rounded-2xl border-2 border-dashed transition ${
+            className={`pointer-events-none absolute -inset-1.5 border-2 border-dashed transition ${
               isSelected
-                ? 'border-amber-300 bg-amber-400/12 shadow-[0_0_18px_rgba(251,191,36,0.45)]'
-                : 'border-cyan-400/45 bg-slate-950/15'
+                ? 'border-[#e62e2e] bg-[#e62e2e]/14 shadow-[0_0_18px_rgba(230,46,46,0.45)]'
+                : 'border-[rgba(230,46,46,0.42)] bg-[#140808]/20'
             }`}
           />
         )}
         {isSelected && (
-          <div className="pointer-events-none absolute -top-6 left-1/2 -translate-x-1/2 whitespace-nowrap rounded border border-amber-300 bg-slate-950 px-1.5 py-0.5 font-display text-[9px] font-black text-amber-200 shadow">
+          <div className="pointer-events-none absolute -top-6 left-1/2 -translate-x-1/2 whitespace-nowrap border border-[#e62e2e] bg-[#140808] px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#fdeaea] shadow">
             {MOBILE_CONTROL_META[id].short} • {Math.round(slot.scale * 100)}%
           </div>
         )}
@@ -766,19 +778,19 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
   const empReady = hud.empCharge >= hud.empMax;
 
   let abilityRingProgress = 0;
-  let abilityRingColor = '#22d3ee';
+  let abilityRingColor = '#e62e2e';
   if (abilityCfg) {
     if (hud.abilityActiveTimer > 0) {
       const lv = hud.abilityUpgrades[abilityCfg.id] ?? 0;
       const totalDur = abilityCfg.baseDuration + lv * abilityCfg.durationPerLv;
       abilityRingProgress = hud.abilityActiveTimer / Math.max(0.1, totalDur);
-      abilityRingColor = '#34d399';
+      abilityRingColor = '#66bb6a';
     } else if (hud.abilityCooldownTimer > 0) {
       abilityRingProgress = 1 - hud.abilityCooldownTimer / Math.max(1, abilityCfg.cooldown);
-      abilityRingColor = '#38bdf8';
+      abilityRingColor = '#e62e2e';
     } else {
       abilityRingProgress = 1;
-      abilityRingColor = '#22d3ee';
+      abilityRingColor = '#66bb6a';
     }
   }
 
@@ -835,10 +847,10 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
       {customizing && (
         <div
           data-keep-mobile="true"
-          className="pointer-events-auto fixed inset-0 z-30 bg-slate-950/75"
+          className="pointer-events-auto fixed inset-0 z-30 bg-[#140808]/80"
           style={{
             backgroundImage:
-              'linear-gradient(to right, rgba(56,189,248,0.1) 1px, transparent 1px), linear-gradient(to bottom, rgba(56,189,248,0.1) 1px, transparent 1px)',
+              'linear-gradient(to right, rgba(230,46,46,0.12) 1px, transparent 1px), linear-gradient(to bottom, rgba(230,46,46,0.12) 1px, transparent 1px)',
             backgroundSize: '40px 40px',
           }}
         />
@@ -858,14 +870,14 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
           }}
           className={`pointer-events-auto fixed bottom-0 left-0 z-[32] border-r-2 border-t-2 border-dashed transition-colors ${
             selectedId === 'joystick'
-              ? 'border-amber-300 bg-amber-400/12 shadow-[inset_0_0_28px_rgba(251,191,36,0.18)]'
-              : 'border-emerald-400/70 bg-emerald-500/10'
+              ? 'border-[#e62e2e] bg-[#e62e2e]/14 shadow-[inset_0_0_28px_rgba(230,46,46,0.2)]'
+              : 'border-[#66bb6a]/70 bg-[#66bb6a]/10'
           }`}
         >
-          <div className="pointer-events-none absolute left-2 top-2 rounded border border-emerald-400/60 bg-slate-950/90 px-2 py-0.5 font-display text-[9px] font-black tracking-wider text-emerald-200 shadow">
+          <div className="pointer-events-none absolute left-2 top-2 border border-[#66bb6a]/60 bg-[#140808]/95 px-2 py-0.5 font-mono text-[9px] font-bold tracking-wider text-[#a5d6a7] shadow">
             FREE MOVE TOUCH ZONE • {Math.round(layout.joystickZoneWidth)}% × {Math.round(layout.joystickZoneHeight)}%
           </div>
-          <div className="pointer-events-none absolute bottom-2 left-2 rounded bg-slate-950/75 px-1.5 py-0.5 text-[9px] font-semibold text-slate-300">
+          <div className="pointer-events-none absolute bottom-2 left-2 bg-[#140808]/85 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-[#fdeaea]/75">
             Buttons placed here stay clickable on top
           </div>
           {/* Draggable Top-Right Corner Handle to Resize Touch Zone Directly */}
@@ -876,7 +888,7 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
             onPointerUp={endZoneResize}
             onPointerCancel={endZoneResize}
             title="Drag corner to resize movement touch area"
-            className="pointer-events-auto absolute -right-3 -top-3 z-[46] flex h-8 w-8 cursor-nesw-resize items-center justify-center rounded-full border-2 border-amber-200 bg-amber-400 text-slate-950 shadow-lg active:scale-95"
+            className="pointer-events-auto absolute -right-3 -top-3 z-[46] flex h-8 w-8 cursor-nesw-resize items-center justify-center border-2 border-[#fdeaea] bg-[#e62e2e] text-[#140808] shadow-lg active:scale-95"
           >
             <Move className="h-4 w-4" />
           </div>
@@ -896,7 +908,7 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
         >
           <div
             data-keep-mobile="true"
-            className="pointer-events-auto relative h-24 w-24 shrink-0 overflow-hidden rounded-xl border-2 border-emerald-500/60 bg-slate-950/92 p-0.5 shadow-[0_0_16px_rgba(16,185,129,0.25)] sm:h-28 sm:w-28"
+            className="pointer-events-auto relative h-24 w-24 shrink-0 overflow-hidden border border-[rgba(230,46,46,0.55)] bg-[#140808]/92 p-0.5 shadow-[0_0_16px_rgba(230,46,46,0.16)] sm:h-28 sm:w-28"
             onTouchStart={(e) => {
               e.stopPropagation();
               handleTouchTap(e, () => engine?.toggleMinimapExpanded());
@@ -906,7 +918,7 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
               handleClickTap(() => engine?.toggleMinimapExpanded());
             }}
           >
-            <canvas ref={onBindRadar} width={160} height={160} className="h-full w-full rounded-lg" />
+            <canvas ref={onBindRadar} width={160} height={160} className="h-full w-full" />
             <button
               type="button"
               data-keep-mobile="true"
@@ -919,19 +931,19 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                 e.stopPropagation();
                 handleClickTap(() => engine?.toggleMinimapMode());
               }}
-              className="absolute left-1 top-1 rounded border border-emerald-400/50 bg-slate-950/90 px-1 py-0.5 font-display text-[7px] font-black tracking-wider text-emerald-300"
+              className="absolute left-1 top-1 border border-[rgba(230,46,46,0.55)] bg-[#140808]/92 px-1 py-0.5 font-mono text-[7px] font-bold tracking-wider text-[#fdeaea]"
             >
               {hud.minimapMode === 'full' ? 'ALL' : 'LOC'}
             </button>
-            <span className="pointer-events-none absolute right-1 top-1 rounded bg-slate-950/85 p-0.5 text-emerald-300">
+            <span className="pointer-events-none absolute right-1 top-1 border border-[rgba(230,46,46,0.35)] bg-[#140808]/90 p-0.5 text-[#e62e2e]">
               <Maximize2 className="h-2.5 w-2.5" />
             </span>
             {hud.zombieClusterStats.largestCluster >= 3 && (
-              <span className="pointer-events-none absolute bottom-1 right-1 rounded border border-rose-400/60 bg-rose-950/90 px-1 py-0.2 font-mono text-[7px] font-black text-rose-200">
+              <span className="pointer-events-none absolute bottom-1 right-1 border border-[#e62e2e] bg-[#140808]/92 px-1 py-0.2 font-mono text-[7px] font-bold text-[#fdeaea]">
                 ×{hud.zombieClusterStats.largestCluster}
               </span>
             )}
-            <span className="pointer-events-none absolute bottom-1 left-1 rounded bg-slate-950/85 px-1 py-0.2 font-mono text-[7px] font-bold text-slate-300">
+            <span className="pointer-events-none absolute bottom-1 left-1 bg-[#140808]/90 px-1 py-0.2 font-mono text-[7px] font-bold text-[#a5d6a7]">
               {hud.playerCoords.heading}
             </span>
           </div>
@@ -939,12 +951,12 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
           <div className="flex w-36 flex-col gap-1 sm:w-44">
             {/* Co-op SWAT Squad Roster (Mobile) */}
             {hud.coop.roomCode && (
-              <div className="rounded-lg border border-sky-500/55 bg-slate-950/88 px-2 py-1 shadow">
+              <div className="border border-[rgba(230,46,46,0.42)] bg-[#140808]/92 px-2 py-1 shadow">
                 <div className="flex items-center justify-between text-[8px] font-bold">
-                  <span className="font-display tracking-wider text-sky-300">
+                  <span className="font-mono tracking-wider text-[#e62e2e]">
                     SWAT • {hud.coop.roomCode}
                   </span>
-                  <span className="font-mono text-slate-300">{hud.coop.players.length}/4</span>
+                  <span className="font-mono tabular-nums text-[#fdeaea]/75">{hud.coop.players.length}/4</span>
                 </div>
                 {hud.coop.players
                   .filter((p) => p.id !== hud.coop.selfId)
@@ -955,9 +967,9 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                     return (
                       <div key={p.id} className="mt-1">
                         <div className="flex items-center justify-between gap-1 text-[8px] font-bold">
-                          <span className="flex min-w-0 items-center gap-1 truncate text-slate-200">
+                          <span className="flex min-w-0 items-center gap-1 truncate text-[#fdeaea]">
                             <span
-                              className="inline-block h-1.5 w-1.5 shrink-0 rounded-full"
+                              className="inline-block h-1.5 w-1.5 shrink-0"
                               style={{ backgroundColor: `#${p.badgeColor.toString(16).padStart(6, '0')}` }}
                             />
                             <span
@@ -969,13 +981,13 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                             </span>
                             {pAdmin && (
                               <>
-                                <span className="shrink-0 text-slate-400">•</span>
+                                <span className="shrink-0 text-[#fdeaea]/40">•</span>
                                 <AdminDevBadge size="xs" />
                               </>
                             )}
                             {pTester && (
                               <>
-                                <span className="shrink-0 text-slate-400">•</span>
+                                <span className="shrink-0 text-[#fdeaea]/40">•</span>
                                 <TesterBadge size="xs" />
                               </>
                             )}
@@ -983,16 +995,16 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                               titleIds={p.titleIds}
                               legacyTitleId={p.titleId}
                               size="xs"
-                              dotClassName="shrink-0 text-slate-400"
+                              dotClassName="shrink-0 text-[#fdeaea]/40"
                             />
                           </span>
-                          <span className={p.downed ? 'text-rose-400' : p.alive ? 'text-emerald-300' : 'text-slate-500'}>
+                          <span className={p.downed ? 'text-[#e62e2e]' : p.alive ? 'text-[#a5d6a7]' : 'text-[#fdeaea]/40'}>
                             {p.downed ? 'DOWN' : p.alive ? `${p.hp}` : 'KIA'}
                           </span>
                         </div>
-                        <div className="mt-0.5 h-1 w-full overflow-hidden rounded bg-slate-800">
+                        <div className="mt-0.5 h-1 w-full overflow-hidden bg-[#240e0e]">
                           <div
-                            className={`h-full ${p.downed ? 'bg-rose-500' : 'bg-sky-400'}`}
+                            className={`h-full ${p.downed ? 'bg-[#e62e2e]' : 'bg-[#66bb6a]'}`}
                             style={{ width: `${pPct}%` }}
                           />
                         </div>
@@ -1004,18 +1016,18 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
 
             {/* Squad Mate Compact Status DIRECTLY ABOVE Player Vitality */}
             {hud.npc.unlocked && (
-              <div className="rounded-lg border border-cyan-500/55 bg-slate-950/88 px-2 py-1 shadow">
+              <div className="border border-[rgba(230,46,46,0.42)] bg-[#140808]/92 px-2 py-1 shadow">
                 <div className="flex items-center justify-between text-[9px] font-bold">
-                  <span className="font-display tracking-wider text-cyan-300">
+                  <span className="font-mono tracking-wider text-[#fdeaea]">
                     SQUAD • {hud.npc.holdPosition ? 'HOLD' : 'FOLLOW'}
                   </span>
                   <span
-                    className={`font-mono ${
+                    className={`font-mono tabular-nums ${
                       hud.npc.downed
-                        ? 'text-rose-400'
+                        ? 'text-[#e62e2e]'
                         : hud.npc.isReloading
                           ? 'text-amber-300'
-                          : 'text-slate-200'
+                          : 'text-[#a5d6a7]'
                     }`}
                   >
                     {hud.npc.downed
@@ -1025,17 +1037,17 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                         : `${hud.npc.magAmmo}/${hud.npc.magSize}`}
                   </span>
                 </div>
-                <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded bg-slate-800">
+                <div className="mt-0.5 h-1.5 w-full overflow-hidden bg-[#240e0e]">
                   <div
                     className={`h-full transition-all duration-100 ${
-                      hud.npc.downed || hud.npc.hp / Math.max(1, hud.npc.maxHp) < 0.3 ? 'bg-rose-500' : 'bg-cyan-400'
+                      hud.npc.downed || hud.npc.hp / Math.max(1, hud.npc.maxHp) < 0.3 ? 'bg-[#e62e2e]' : 'bg-[#66bb6a]'
                     }`}
                     style={{ width: `${Math.max(0, Math.min(100, (hud.npc.hp / Math.max(1, hud.npc.maxHp)) * 100))}%` }}
                   />
                 </div>
-                <div className="mt-0.5 h-1 w-full overflow-hidden rounded bg-slate-800">
+                <div className="mt-0.5 h-1 w-full overflow-hidden bg-[#240e0e]">
                   <div
-                    className={`h-full ${hud.npc.isReloading ? 'bg-amber-400' : 'bg-sky-400'}`}
+                    className={`h-full ${hud.npc.isReloading ? 'bg-amber-400' : 'bg-[#fdeaea]/75'}`}
                     style={{
                       width: hud.npc.isReloading
                         ? `${Math.round(hud.npc.reloadProgress * 100)}%`
@@ -1048,38 +1060,38 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
 
             {/* Player Vitality & Stamina */}
             <div
-              className={`rounded-lg border bg-slate-950/88 px-2 py-1.5 shadow ${
+              className={`border bg-[#140808]/92 px-2 py-1.5 shadow ${
                 isLowHealth
-                  ? 'warn-flash border-rose-500 shadow-[0_0_12px_rgba(244,63,94,0.45)]'
+                  ? 'warn-flash border-[#e62e2e] shadow-[0_0_12px_rgba(230,46,46,0.5)]'
                   : isAdminDeveloper(hud.coop.selfName)
-                    ? 'border-amber-400/75 shadow-[0_0_14px_rgba(250,204,21,0.28)]'
+                    ? 'border-amber-400/80 shadow-[0_0_12px_rgba(250,204,21,0.22)]'
                     : isTesterPlayer(hud.coop.selfName)
-                      ? 'border-purple-400/75 shadow-[0_0_14px_rgba(168,85,247,0.3)]'
-                      : 'border-slate-700/80'
+                      ? 'border-purple-400/75 shadow-[0_0_12px_rgba(168,85,247,0.24)]'
+                      : 'border-[rgba(230,46,46,0.42)]'
               }`}
             >
               {(isAdminDeveloper(hud.coop.selfName) ||
                 isTesterPlayer(hud.coop.selfName) ||
                 sanitizePlayerTitles(hud.equippedTitles, hud.equippedTitle).length > 0) && (
                 <div
-                  className={`mb-1 flex flex-wrap items-center gap-1 border-b pb-1 font-display text-[9px] font-bold ${
+                  className={`mb-1 flex flex-wrap items-center gap-1 border-b pb-1 font-mono text-[9px] font-bold ${
                     isAdminDeveloper(hud.coop.selfName)
-                      ? 'border-amber-400/25 text-amber-200'
+                      ? 'border-amber-400/30 text-amber-200'
                       : isTesterPlayer(hud.coop.selfName)
                         ? 'border-purple-400/30 text-purple-200'
-                        : 'border-cyan-400/25 text-slate-100'
+                        : 'border-[rgba(230,46,46,0.28)] text-[#fdeaea]'
                   }`}
                 >
                   <span className="truncate">{hud.coop.selfName}</span>
                   {isAdminDeveloper(hud.coop.selfName) && (
                     <>
-                      <span className="shrink-0 text-slate-400">•</span>
+                      <span className="shrink-0 text-[#fdeaea]/40">•</span>
                       <AdminDevBadge size="xs" />
                     </>
                   )}
                   {!isAdminDeveloper(hud.coop.selfName) && isTesterPlayer(hud.coop.selfName) && (
                     <>
-                      <span className="shrink-0 text-slate-400">•</span>
+                      <span className="shrink-0 text-[#fdeaea]/40">•</span>
                       <TesterBadge size="xs" />
                     </>
                   )}
@@ -1087,53 +1099,53 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                     titleIds={hud.equippedTitles}
                     legacyTitleId={hud.equippedTitle}
                     size="xs"
-                    dotClassName="shrink-0 text-slate-400"
+                    dotClassName="shrink-0 text-[#fdeaea]/40"
                   />
                 </div>
               )}
               <div className="flex items-baseline justify-between">
-                <span className={`font-display text-[9px] font-bold ${isLowHealth ? 'text-rose-400' : 'text-emerald-400'}`}>
+                <span className={`font-mono text-[9px] font-bold tracking-wider ${isLowHealth ? 'text-[#e62e2e]' : 'text-[#a5d6a7]'}`}>
                   {hud.godMode ? 'INVINCIBLE' : isLowHealth ? 'LOW HP!' : 'HP'}
                 </span>
-                <span className={`font-display text-xs font-black ${isLowHealth ? 'text-rose-300' : 'text-white'}`}>
+                <span className={`font-mono text-xs font-bold tabular-nums ${isLowHealth ? 'text-[#e62e2e]' : 'text-[#fdeaea]'}`}>
                   {hud.hp}
-                  <span className="text-[9px] font-semibold text-slate-400">/{hud.maxHp}</span>
+                  <span className="text-[9px] font-normal text-[#fdeaea]/55">/{hud.maxHp}</span>
                 </span>
               </div>
-              <div className="mt-0.5 h-2 w-full overflow-hidden rounded bg-slate-800">
+              <div className="mt-0.5 h-2 w-full overflow-hidden bg-[#240e0e]">
                 <div
-                  className={`h-full transition-all duration-100 ${hpPct < 35 ? 'bg-rose-500' : 'bg-emerald-400'}`}
+                  className={`h-full transition-all duration-100 ${hpPct < 35 ? 'bg-[#e62e2e]' : 'bg-[#66bb6a]'}`}
                   style={{ width: `${hpPct}%` }}
                 />
               </div>
-              <div className="mt-1 flex items-center justify-between text-[8px] font-bold">
+              <div className="mt-1 flex items-center justify-between font-mono text-[8px] font-bold">
                 <span
                   className={
                     isOutOfStamina
-                      ? 'warn-flash font-display text-orange-400'
+                      ? 'warn-flash text-[#e62e2e]'
                       : isLowStamina
-                        ? 'warn-flash font-display text-amber-300'
-                        : 'text-slate-400'
+                        ? 'warn-flash text-amber-300'
+                        : 'text-[#fdeaea]/55'
                   }
                 >
                   {isOutOfStamina ? 'OUT OF STAMINA!' : isLowStamina ? 'LOW STAMINA!' : 'STAMINA'}
                 </span>
                 <span
-                  className={
-                    isOutOfStamina ? 'text-orange-300' : isLowStamina ? 'text-amber-200' : 'text-sky-300'
-                  }
+                  className={`tabular-nums ${
+                    isOutOfStamina ? 'text-[#e62e2e]' : isLowStamina ? 'text-amber-300' : 'text-[#fdeaea]/85'
+                  }`}
                 >
                   {Math.round(hud.stamina)}%
                 </span>
               </div>
-              <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded bg-slate-800">
+              <div className="mt-0.5 h-1.5 w-full overflow-hidden bg-[#240e0e]">
                 <div
                   className={`h-full transition-all duration-100 ${
                     isOutOfStamina
-                      ? 'warn-flash bg-orange-500'
+                      ? 'warn-flash bg-[#e62e2e]'
                       : isLowStamina
                         ? 'bg-amber-400'
-                        : 'bg-sky-400'
+                        : 'bg-[#fdeaea]/80'
                   }`}
                   style={{ width: `${hud.stamina}%` }}
                 />
@@ -1143,30 +1155,30 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
             {/* Mobile Wave Objective */}
             {hud.bounty && (
               <div
-                className={`rounded-lg border px-2 py-1 shadow ${
+                className={`border px-2 py-1 shadow ${
                   hud.bounty.completed
-                    ? 'border-emerald-500/70 bg-emerald-950/75'
+                    ? 'border-[#66bb6a] bg-[#140808]/92'
                     : hud.bounty.failed
-                      ? 'border-rose-500/55 bg-slate-950/85 opacity-80'
-                      : 'border-amber-400/55 bg-slate-950/88'
+                      ? 'border-[#e62e2e]/60 bg-[#140808]/88 opacity-80'
+                      : 'border-[rgba(230,46,46,0.48)] bg-[#140808]/92'
                 }`}
               >
-                <div className="flex items-center justify-between gap-1 text-[8px] font-bold">
-                  <span className="truncate font-display tracking-wider text-amber-300">
+                <div className="flex items-center justify-between gap-1 font-mono text-[8px] font-bold">
+                  <span className="truncate tracking-wider text-[#e62e2e]">
                     {hud.coop.roomCode ? 'SQUAD OBJ' : `W${hud.wave} OBJ`}
                   </span>
-                  <span className="shrink-0 font-display font-black text-amber-200">
+                  <span className="shrink-0 tabular-nums text-amber-300">
                     +${hud.bounty.reward.toLocaleString()}
                   </span>
                 </div>
-                <div className="mt-0.5 truncate text-[9px] font-semibold text-slate-100">{hud.bounty.title}</div>
-                <div className="mt-1 h-1 w-full overflow-hidden rounded bg-slate-800">
+                <div className="mt-0.5 truncate text-[9px] font-semibold text-[#fdeaea]">{hud.bounty.title}</div>
+                <div className="mt-1 h-1 w-full overflow-hidden bg-[#240e0e]">
                   <div
                     className={`h-full transition-all duration-150 ${
                       hud.bounty.completed
-                        ? 'bg-emerald-400'
+                        ? 'bg-[#66bb6a]'
                         : hud.bounty.failed
-                          ? 'bg-rose-500'
+                          ? 'bg-[#e62e2e]'
                           : 'bg-amber-400'
                     }`}
                     style={{
@@ -1182,14 +1194,14 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                     }}
                   />
                 </div>
-                <div className="mt-0.5 flex items-center justify-between text-[8px] font-bold">
+                <div className="mt-0.5 flex items-center justify-between font-mono text-[8px] font-bold">
                   <span
                     className={
                       hud.bounty.completed
-                        ? 'text-emerald-300'
+                        ? 'text-[#a5d6a7]'
                         : hud.bounty.failed
-                          ? 'text-rose-400'
-                          : 'text-slate-300'
+                          ? 'text-[#e62e2e]'
+                          : 'text-[#fdeaea]/70'
                     }
                   >
                     {hud.bounty.completed
@@ -1219,27 +1231,27 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
             transformOrigin: 'top center',
           }}
         >
-          <div className="flex items-center gap-2 rounded-xl border border-slate-700/80 bg-slate-950/92 px-2.5 py-1 shadow-lg sm:gap-3.5 sm:px-4">
+          <div className="flex items-center gap-2 border border-[rgba(230,46,46,0.48)] bg-[#140808]/92 px-2.5 py-1 shadow-lg sm:gap-3.5 sm:px-4">
             <div className="text-center">
-              <div className="text-[7px] sm:text-[8px] font-bold tracking-widest text-slate-400">WAVE</div>
-              <div className="font-display text-xs sm:text-sm font-black leading-tight text-emerald-400">{hud.wave}</div>
+              <div className="font-mono text-[7px] font-bold tracking-widest text-[#fdeaea]/55 sm:text-[8px]">WAVE</div>
+              <div className="font-display text-xs leading-tight text-[#a5d6a7] sm:text-sm">{hud.wave}</div>
             </div>
-            <div className="h-4 sm:h-5 w-px bg-slate-800" />
+            <div className="h-4 w-px bg-[rgba(230,46,46,0.28)] sm:h-5" />
             <div className="text-center">
-              <div className="text-[7px] sm:text-[8px] font-bold tracking-widest text-slate-400">LEFT</div>
-              <div className="font-display text-xs sm:text-sm font-black leading-tight text-rose-400">{hud.zombiesRemaining}</div>
+              <div className="font-mono text-[7px] font-bold tracking-widest text-[#fdeaea]/55 sm:text-[8px]">LEFT</div>
+              <div className="font-display text-xs leading-tight text-[#e62e2e] sm:text-sm">{hud.zombiesRemaining}</div>
             </div>
-            <div className="h-4 sm:h-5 w-px bg-slate-800" />
+            <div className="h-4 w-px bg-[rgba(230,46,46,0.28)] sm:h-5" />
             <div className="text-center">
-              <div className="text-[7px] sm:text-[8px] font-bold tracking-widest text-slate-400">CREDITS</div>
-              <div className="font-display text-xs sm:text-sm font-black leading-tight text-amber-300">
+              <div className="font-mono text-[7px] font-bold tracking-widest text-[#fdeaea]/55 sm:text-[8px]">CREDITS</div>
+              <div className="font-display text-xs leading-tight text-amber-300 sm:text-sm">
                 ${hud.credits.toLocaleString()}
               </div>
             </div>
-            <div className="h-4 sm:h-5 w-px bg-slate-800" />
+            <div className="h-4 w-px bg-[rgba(230,46,46,0.28)] sm:h-5" />
             <div className="text-center">
-              <div className="text-[7px] sm:text-[8px] font-bold tracking-widest text-slate-400">POINTS</div>
-              <div className="font-display text-xs sm:text-sm font-black leading-tight text-sky-300">
+              <div className="font-mono text-[7px] font-bold tracking-widest text-[#fdeaea]/55 sm:text-[8px]">POINTS</div>
+              <div className="font-display text-xs leading-tight text-[#fdeaea] sm:text-sm">
                 {hud.score.toLocaleString()}
               </div>
             </div>
@@ -1248,17 +1260,17 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
           {(hud.rapidFireTimer > 0 || hud.instaKillTimer > 0 || hud.doubleCreditsTimer > 0) && (
             <div className="flex flex-wrap justify-center gap-1">
               {hud.rapidFireTimer > 0 && (
-                <span className="rounded border border-cyan-400/70 bg-slate-950/90 px-1.5 py-0.5 font-display text-[9px] font-bold text-cyan-300">
+                <span className="border border-cyan-400/70 bg-[#140808]/92 px-1.5 py-0.5 font-mono text-[9px] font-bold tabular-nums text-cyan-300">
                   RAPID {hud.rapidFireTimer.toFixed(1)}s
                 </span>
               )}
               {hud.instaKillTimer > 0 && (
-                <span className="rounded border border-rose-500/70 bg-slate-950/90 px-1.5 py-0.5 font-display text-[9px] font-bold text-rose-300">
+                <span className="border border-[#e62e2e] bg-[#140808]/92 px-1.5 py-0.5 font-mono text-[9px] font-bold tabular-nums text-[#e62e2e]">
                   INSTA {hud.instaKillTimer.toFixed(1)}s
                 </span>
               )}
               {hud.doubleCreditsTimer > 0 && (
-                <span className="rounded border border-amber-400/70 bg-slate-950/90 px-1.5 py-0.5 font-display text-[9px] font-bold text-amber-300">
+                <span className="border border-amber-400/70 bg-[#140808]/92 px-1.5 py-0.5 font-mono text-[9px] font-bold tabular-nums text-amber-300">
                   2X$ {hud.doubleCreditsTimer.toFixed(1)}s
                 </span>
               )}
@@ -1270,30 +1282,30 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
             const pct = Math.max(0, Math.min(100, (hud.randomEvent.timer / Math.max(1, hud.randomEvent.duration)) * 100));
             const themeClass =
               evtDef.accentColor === 'cyan'
-                ? 'border-cyan-400/80 bg-cyan-950/90 text-cyan-200'
+                ? 'border-cyan-400/80 bg-[#140808]/94 text-cyan-200'
                 : evtDef.accentColor === 'amber'
-                  ? 'border-amber-400/80 bg-amber-950/90 text-amber-200'
+                  ? 'border-amber-400/80 bg-[#140808]/94 text-amber-200'
                   : evtDef.accentColor === 'emerald'
-                    ? 'border-emerald-400/80 bg-emerald-950/90 text-emerald-200'
-                    : 'border-fuchsia-400/80 bg-fuchsia-950/90 text-fuchsia-200';
+                    ? 'border-[#66bb6a] bg-[#140808]/94 text-[#a5d6a7]'
+                    : 'border-fuchsia-400/80 bg-[#140808]/94 text-fuchsia-200';
             const barClass =
               evtDef.accentColor === 'cyan'
                 ? 'bg-cyan-400'
                 : evtDef.accentColor === 'amber'
                   ? 'bg-amber-400'
                   : evtDef.accentColor === 'emerald'
-                    ? 'bg-emerald-400'
+                    ? 'bg-[#66bb6a]'
                     : 'bg-fuchsia-400';
             return (
-              <div className={`w-52 rounded-lg border px-2.5 py-1 shadow-lg sm:w-64 ${themeClass}`}>
-                <div className="flex items-center justify-between gap-1 font-display text-[9px] font-black">
+              <div className={`w-52 border px-2.5 py-1 shadow-lg sm:w-64 ${themeClass}`}>
+                <div className="flex items-center justify-between gap-1 font-mono text-[9px] font-bold">
                   <span className="flex items-center gap-1 truncate">
                     <Sparkles className="h-3 w-3 shrink-0" />
                     <span className="truncate">EVENT: {evtDef.name}</span>
                   </span>
-                  <span className="shrink-0 font-mono">{hud.randomEvent.timer.toFixed(1)}s</span>
+                  <span className="shrink-0 tabular-nums">{hud.randomEvent.timer.toFixed(1)}s</span>
                 </div>
-                <div className="mt-0.5 h-1 w-full overflow-hidden rounded bg-slate-900/90">
+                <div className="mt-0.5 h-1 w-full overflow-hidden bg-[#240e0e]">
                   <div className={`h-full transition-all duration-100 ${barClass}`} style={{ width: `${pct}%` }} />
                 </div>
               </div>
@@ -1313,17 +1325,17 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                 {activeBosses.map((b) => (
                   <div
                     key={b.id}
-                    className="w-52 rounded-lg border border-rose-500/75 bg-slate-950/92 px-2.5 py-1 shadow-lg sm:w-64"
+                    className="w-52 border border-[#e62e2e] bg-[#140808]/95 px-2.5 py-1 shadow-lg sm:w-64"
                   >
-                    <div className="flex items-center justify-between font-display text-[9px] font-black text-rose-300">
-                      <span className="truncate">
+                    <div className="flex items-center justify-between font-mono text-[9px] font-bold text-[#fdeaea]">
+                      <span className="truncate text-[#e62e2e]">
                         {b.name} {b.enraged ? '• ENRAGED' : ''}
                       </span>
-                      <span>{b.hp.toLocaleString()}</span>
+                      <span className="tabular-nums">{b.hp.toLocaleString()}</span>
                     </div>
-                    <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded bg-slate-800">
+                    <div className="mt-0.5 h-1.5 w-full overflow-hidden bg-[#240e0e]">
                       <div
-                        className="h-full bg-rose-500 transition-all duration-100"
+                        className="h-full bg-[#e62e2e] transition-all duration-100"
                         style={{ width: `${(b.hp / Math.max(1, b.maxHp)) * 100}%` }}
                       />
                     </div>
@@ -1334,46 +1346,46 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
           })()}
 
           {isLowHealth && (
-            <div className="warn-flash rounded-lg border-2 border-rose-500 bg-rose-950/92 px-3 py-1 text-center shadow-[0_0_16px_rgba(244,63,94,0.5)]">
-              <div className="font-display text-[10px] font-black tracking-wider text-rose-200">
+            <div className="warn-flash border-2 border-[#e62e2e] bg-[#140808]/95 px-3 py-1 text-center shadow-[0_0_16px_rgba(230,46,46,0.5)]">
+              <div className="font-mono text-[10px] font-bold tracking-wider text-[#fdeaea]">
                 LOW HEALTH ({hud.hp} HP) — BUY MEDKIT IN ARMORY
               </div>
             </div>
           )}
 
           {isOutOfStamina && (
-            <div className="warn-flash rounded-lg border-2 border-orange-500 bg-orange-950/92 px-3 py-1 text-center shadow-[0_0_16px_rgba(249,115,22,0.5)]">
-              <div className="font-display text-[10px] font-black tracking-wider text-orange-200">
+            <div className="warn-flash border-2 border-orange-500 bg-[#140808]/95 px-3 py-1 text-center shadow-[0_0_16px_rgba(249,115,22,0.45)]">
+              <div className="font-mono text-[10px] font-bold tracking-wider text-orange-200">
                 OUT OF STAMINA ({Math.round(hud.stamina)}%) — RECOVERING
               </div>
             </div>
           )}
 
           {isLowStamina && (
-            <div className="warn-flash rounded-lg border border-amber-400 bg-amber-950/90 px-3 py-1 text-center shadow-[0_0_12px_rgba(245,158,11,0.4)]">
-              <div className="font-display text-[10px] font-black tracking-wider text-amber-200">
+            <div className="warn-flash border border-amber-400 bg-[#140808]/92 px-3 py-1 text-center">
+              <div className="font-mono text-[10px] font-bold tracking-wider text-amber-200">
                 LOW STAMINA ({Math.round(hud.stamina)}%)
               </div>
             </div>
           )}
 
           {outOfAmmo && (
-            <div className="warn-flash rounded-lg border border-amber-400 bg-amber-950/92 px-3 py-1 text-center shadow-lg">
-              <div className="font-display text-[10px] font-black tracking-wider text-amber-200">
+            <div className="warn-flash border border-amber-400 bg-[#140808]/94 px-3 py-1 text-center shadow-lg">
+              <div className="font-mono text-[10px] font-bold tracking-wider text-amber-200">
                 OUT OF AMMO ({curWep.shortName}) — SWITCH WEAPON OR ARMORY
               </div>
             </div>
           )}
 
           {hud.banner && (
-            <div className={`rounded-lg border bg-slate-950/92 px-3 py-1 text-center shadow ${bannerToneCls}`}>
-              <div className="font-display text-[10px] font-black tracking-wider">{hud.banner.title}</div>
-              <div className="text-[10px] text-slate-300">{hud.banner.subtitle}</div>
+            <div className={`border bg-[#140808]/94 px-3 py-1 text-center shadow ${bannerToneCls}`}>
+              <div className="font-display text-xs tracking-wider">{hud.banner.title}</div>
+              <div className="font-mono text-[10px] text-[#fdeaea]/75">{hud.banner.subtitle}</div>
             </div>
           )}
 
           {hud.toast && (
-            <div className="rounded border border-slate-700 bg-slate-950/90 px-2.5 py-0.5 text-[10px] font-bold text-slate-100">
+            <div className="border border-[rgba(230,46,46,0.45)] bg-[#140808]/92 px-2.5 py-0.5 font-mono text-[10px] font-bold text-[#fdeaea]">
               {hud.toast}
             </div>
           )}
@@ -1400,40 +1412,40 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
           'interactPrompts',
           <div className="flex flex-col items-center gap-1.5" onTouchStart={(e) => e.stopPropagation()}>
             {customizing ? (
-              <div className="flex flex-col items-center gap-1 rounded-xl border border-amber-400/75 bg-slate-950/92 px-3 py-2 text-center shadow-xl">
+              <div className="flex flex-col items-center gap-1 border border-[#e62e2e]/80 bg-[#140808]/95 px-3 py-2 text-center shadow-xl">
                 <div className="flex items-center gap-1.5">
-                  <span className="rounded-lg bg-amber-400 px-2.5 py-1 font-display text-[9px] font-black text-slate-950">
+                  <span className="bg-[#e62e2e] px-2.5 py-1 font-mono text-[9px] font-bold text-[#140808]">
                     OPEN DOOR
                   </span>
-                  <span className="rounded-lg border border-sky-400/80 bg-sky-500/20 px-2 py-1 font-display text-[9px] font-black text-sky-200">
+                  <span className="border border-[#66bb6a] bg-[#1b0a0a] px-2 py-1 font-mono text-[9px] font-bold text-[#a5d6a7]">
                     UPGRADE
                   </span>
                 </div>
-                <div className="rounded-lg border border-rose-400/80 bg-rose-950/85 px-2.5 py-0.5 font-display text-[9px] font-black text-rose-100">
+                <div className="border border-[rgba(230,46,46,0.55)] bg-[#1b0a0a] px-2.5 py-0.5 font-mono text-[9px] font-bold text-[#fdeaea]">
                   HOLD TO REVIVE / MYSTERY BOX
                 </div>
               </div>
             ) : (
               <>
                 {hud.currentWeapon === 'railgun' && hud.railgunCharge > 0.01 && (
-                  <div className="pointer-events-none w-44 rounded-lg border border-cyan-400/80 bg-slate-950/92 px-2.5 py-1">
-                    <div className="flex justify-between font-display text-[9px] font-bold text-cyan-300">
+                  <div className="pointer-events-none w-44 border border-cyan-400/80 bg-[#140808]/94 px-2.5 py-1">
+                    <div className="flex justify-between font-mono text-[9px] font-bold text-cyan-300">
                       <span>ARC-9 CHARGE</span>
-                      <span>{Math.round(hud.railgunCharge * 100)}%</span>
+                      <span className="tabular-nums">{Math.round(hud.railgunCharge * 100)}%</span>
                     </div>
-                    <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded bg-slate-800">
+                    <div className="mt-0.5 h-1.5 w-full overflow-hidden bg-[#240e0e]">
                       <div className="h-full bg-cyan-400" style={{ width: `${hud.railgunCharge * 100}%` }} />
                     </div>
                   </div>
                 )}
 
                 {hud.deployPreview && (
-                  <div className="flex items-center gap-2 rounded-xl border border-amber-400/80 bg-slate-950/92 p-1.5 shadow-xl">
+                  <div className="flex items-center gap-2 border border-[#e62e2e] bg-[#140808]/95 p-1.5 shadow-xl">
                     <button
                       type="button"
                       onTouchStart={(e) => handleTouchTap(e, () => engine?.mobilePlaceDeploy())}
                       onClick={() => handleClickTap(() => engine?.mobilePlaceDeploy())}
-                      className="min-h-[44px] rounded-lg bg-emerald-500 px-3.5 font-display text-[11px] font-black text-slate-950 active:scale-95"
+                      className="min-h-[44px] border border-[#66bb6a] bg-[#66bb6a] px-3.5 font-mono text-[11px] font-bold text-[#140808] active:scale-95"
                     >
                       PLACE {hud.deployPreview === 'mine' ? 'C4 MINE' : 'TURRET'}
                     </button>
@@ -1441,7 +1453,7 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                       type="button"
                       onTouchStart={(e) => handleTouchTap(e, () => engine?.mobileCancelDeploy())}
                       onClick={() => handleClickTap(() => engine?.mobileCancelDeploy())}
-                      className="min-h-[44px] rounded-lg border border-rose-500/70 bg-rose-950/80 px-3 font-display text-[11px] font-black text-rose-200 active:scale-95"
+                      className="min-h-[44px] border border-[#e62e2e] bg-[#1b0a0a] px-3 font-mono text-[11px] font-bold text-[#fdeaea] active:scale-95"
                     >
                       CANCEL
                     </button>
@@ -1463,14 +1475,14 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                     onMouseDown={() => engine?.setMobileRevive(true)}
                     onMouseUp={() => engine?.setMobileRevive(false)}
                     onMouseLeave={() => engine?.setMobileRevive(false)}
-                    className="min-h-[46px] min-w-[210px] rounded-xl border-2 border-rose-400 bg-rose-950/90 px-4 py-1.5 text-center shadow-xl active:scale-95"
+                    className="min-h-[46px] min-w-[210px] border-2 border-[#e62e2e] bg-[#140808]/95 px-4 py-1.5 text-center shadow-xl active:scale-95"
                   >
-                    <div className="font-display text-[11px] font-black text-rose-100">
+                    <div className="font-mono text-[11px] font-bold text-[#fdeaea]">
                       HOLD TO REVIVE SQUAD ($5,000)
                     </div>
-                    <div className="mt-1 h-1.5 w-full overflow-hidden rounded bg-slate-800">
+                    <div className="mt-1 h-1.5 w-full overflow-hidden bg-[#240e0e]">
                       <div
-                        className="h-full bg-emerald-400"
+                        className="h-full bg-[#66bb6a]"
                         style={{ width: `${Math.round(hud.npc.reviveProgress * 100)}%` }}
                       />
                     </div>
@@ -1492,14 +1504,14 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                     onMouseDown={() => engine?.setMobileRevive(true)}
                     onMouseUp={() => engine?.setMobileRevive(false)}
                     onMouseLeave={() => engine?.setMobileRevive(false)}
-                    className="min-h-[46px] min-w-[210px] rounded-xl border-2 border-sky-400 bg-slate-950/92 px-4 py-1.5 text-center shadow-xl active:scale-95"
+                    className="min-h-[46px] min-w-[210px] border-2 border-[#66bb6a] bg-[#140808]/95 px-4 py-1.5 text-center shadow-xl active:scale-95"
                   >
-                    <div className="font-display text-[11px] font-black text-sky-100">
+                    <div className="font-mono text-[11px] font-bold text-[#a5d6a7]">
                       HOLD TO REVIVE {hud.reviveTeammatePrompt.name.toUpperCase()}
                     </div>
-                    <div className="mt-1 h-1.5 w-full overflow-hidden rounded bg-slate-800">
+                    <div className="mt-1 h-1.5 w-full overflow-hidden bg-[#240e0e]">
                       <div
-                        className="h-full bg-emerald-400"
+                        className="h-full bg-[#66bb6a]"
                         style={{ width: `${Math.round(hud.reviveTeammatePrompt.progress * 100)}%` }}
                       />
                     </div>
@@ -1511,7 +1523,7 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                     type="button"
                     onTouchStart={(e) => handleTouchTap(e, () => engine?.interactNearestZipLine())}
                     onClick={() => handleClickTap(() => engine?.interactNearestZipLine())}
-                    className="min-h-[44px] rounded-xl border-2 border-yellow-400/90 bg-slate-950/92 px-4 py-1.5 font-display text-[11px] font-black text-yellow-200 shadow-xl active:scale-95"
+                    className="min-h-[44px] border-2 border-amber-400/90 bg-[#140808]/95 px-4 py-1.5 font-mono text-[11px] font-bold text-amber-200 shadow-xl active:scale-95"
                   >
                     {hud.zipLinePrompt.riding
                       ? `DROP OFF ZIP-LINE (${hud.zipLinePrompt.label.toUpperCase()})`
@@ -1529,14 +1541,14 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                     }
                     onTouchStart={(e) => handleTouchTap(e, () => engine?.activateNearestTrap())}
                     onClick={() => handleClickTap(() => engine?.activateNearestTrap())}
-                    className={`min-h-[44px] min-w-[215px] rounded-xl border-2 px-4 py-1.5 font-display text-[11px] font-black shadow-xl active:scale-95 disabled:opacity-85 ${
+                    className={`min-h-[44px] min-w-[215px] border-2 px-4 py-1.5 font-mono text-[11px] font-bold shadow-xl active:scale-95 disabled:opacity-85 ${
                       hud.trapPrompt.cooldownTimer > 0 || hud.trapPrompt.globalCooldown > 0
-                        ? 'border-amber-400/80 bg-slate-950/92 text-amber-200'
+                        ? 'border-amber-400/80 bg-[#140808]/95 text-amber-200'
                         : hud.trapPrompt.kind === 'flame'
-                          ? 'border-orange-400/90 bg-orange-950/90 text-orange-100'
+                          ? 'border-[#e62e2e] bg-[#1b0a0a]/95 text-[#fdeaea]'
                           : hud.trapPrompt.kind === 'cryo'
-                            ? 'border-cyan-300/90 bg-cyan-950/90 text-cyan-100'
-                            : 'border-sky-400/90 bg-sky-950/90 text-sky-100'
+                            ? 'border-cyan-300/90 bg-[#140808]/95 text-cyan-200'
+                            : 'border-amber-300/90 bg-[#140808]/95 text-amber-200'
                     }`}
                   >
                     <div>
@@ -1549,9 +1561,9 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                             : `ACTIVATE ${hud.trapPrompt.name.toUpperCase()} (${hud.trapPrompt.cost > 0 ? `$${hud.trapPrompt.cost.toLocaleString()}` : 'FREE'})`}
                     </div>
                     {(hud.trapPrompt.activeTimer > 0 || hud.trapPrompt.cooldownTimer > 0) && (
-                      <div className="mt-1 h-1.5 w-full overflow-hidden rounded bg-slate-800">
+                      <div className="mt-1 h-1.5 w-full overflow-hidden bg-[#240e0e]">
                         <div
-                          className={hud.trapPrompt.activeTimer > 0 ? 'h-full bg-emerald-400' : 'h-full bg-amber-400'}
+                          className={hud.trapPrompt.activeTimer > 0 ? 'h-full bg-[#66bb6a]' : 'h-full bg-amber-400'}
                           style={{
                             width: `${Math.round(
                               hud.trapPrompt.activeTimer > 0
@@ -1571,10 +1583,10 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                     disabled={hud.healingTurretPrompt.repairCost <= 0}
                     onTouchStart={(e) => handleTouchTap(e, () => engine?.repairHealingTurret(hud.healingTurretPrompt!.id))}
                     onClick={() => handleClickTap(() => engine?.repairHealingTurret(hud.healingTurretPrompt!.id))}
-                    className={`min-h-[44px] rounded-xl border-2 px-4 py-1.5 font-display text-[11px] font-black shadow-xl active:scale-95 ${
+                    className={`min-h-[44px] border-2 px-4 py-1.5 font-mono text-[11px] font-bold shadow-xl active:scale-95 ${
                       hud.healingTurretPrompt.repairCost > 0
-                        ? 'border-emerald-400/85 bg-emerald-500/25 text-emerald-200'
-                        : 'border-slate-700 bg-slate-900/80 text-slate-400'
+                        ? 'border-[#66bb6a] bg-[#140808]/95 text-[#a5d6a7]'
+                        : 'border-[rgba(230,46,46,0.3)] bg-[#140808]/90 text-[#fdeaea]/55'
                     }`}
                   >
                     {hud.healingTurretPrompt.repairCost > 0
@@ -1584,12 +1596,12 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                 )}
 
                 {hud.doorPrompt && (
-                  <div className="flex flex-wrap items-center justify-center gap-1.5 rounded-xl border border-amber-400/75 bg-slate-950/92 p-1.5 shadow-xl">
+                  <div className="flex flex-wrap items-center justify-center gap-1.5 border border-[#e62e2e]/80 bg-[#140808]/95 p-1.5 shadow-xl">
                     <button
                       type="button"
                       onTouchStart={(e) => handleTouchTap(e, () => engine?.mobileInteractDoor())}
                       onClick={() => handleClickTap(() => engine?.mobileInteractDoor())}
-                      className="min-h-[42px] rounded-lg bg-amber-400 px-3 font-display text-[10px] font-black text-slate-950 active:scale-95"
+                      className="min-h-[42px] border border-[#e62e2e] bg-[#e62e2e] px-3 font-mono text-[10px] font-bold text-[#140808] active:scale-95"
                     >
                       {hud.doorPrompt.isBroken
                         ? `REBUILD ($${hud.doorPrompt.repairCost})`
@@ -1600,7 +1612,7 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                         type="button"
                         onTouchStart={(e) => handleTouchTap(e, () => engine?.mobileUpgradeDoor())}
                         onClick={() => handleClickTap(() => engine?.mobileUpgradeDoor())}
-                        className="min-h-[42px] rounded-lg border border-sky-400/80 bg-sky-500/20 px-3 font-display text-[10px] font-black text-sky-200 active:scale-95"
+                        className="min-h-[42px] border border-[#66bb6a] bg-[#1b0a0a] px-3 font-mono text-[10px] font-bold text-[#a5d6a7] active:scale-95"
                       >
                         UPGRADE Lv.{hud.doorPrompt.level + 1} (${hud.doorPrompt.upgradeCost})
                       </button>
@@ -1614,7 +1626,7 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                     disabled={hud.mysteryPrompt.rolling || hud.mysteryPrompt.cooldownWaves > 0}
                     onTouchStart={(e) => handleTouchTap(e, () => engine?.mobileUseMysteryBox())}
                     onClick={() => handleClickTap(() => engine?.mobileUseMysteryBox())}
-                    className="min-h-[44px] rounded-xl border-2 border-yellow-400/85 bg-slate-950/92 px-4 py-1.5 font-display text-[11px] font-black text-yellow-200 shadow-xl active:scale-95 disabled:opacity-70"
+                    className="min-h-[44px] border-2 border-amber-400/90 bg-[#140808]/95 px-4 py-1.5 font-mono text-[11px] font-bold text-amber-200 shadow-xl active:scale-95 disabled:opacity-70"
                   >
                     {hud.mysteryPrompt.rolling
                       ? 'MYSTERY BOX ROLLING...'
@@ -1637,9 +1649,9 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
           onClick={() => handleClickTap(onToggleDocsCover)}
           aria-label="Docs Cover-Up"
           title="Open Google Docs Cover (Double-tap blue Docs icon or 2×O to return)"
-          className="flex h-11 min-w-[58px] items-center justify-center gap-1 rounded-xl border-2 border-blue-400/80 bg-slate-950/90 px-2.5 font-display text-[9px] font-black text-blue-200 shadow-xl active:scale-95"
+          className="flex h-11 min-w-[58px] items-center justify-center gap-1 border border-[rgba(230,46,46,0.55)] bg-[#140808]/92 px-2.5 font-mono text-[9px] font-bold text-[#fdeaea] shadow-xl active:scale-95"
         >
-          <FileText className="h-3.5 w-3.5 text-blue-400" />
+          <FileText className="h-3.5 w-3.5 text-[#e62e2e]" />
           <span>DOCS</span>
         </button>
       )}
@@ -1648,27 +1660,50 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
       {renderSlot(
         'topActions',
         <div
-          className="flex items-center gap-1 rounded-xl border border-slate-700/80 bg-slate-950/94 p-1 shadow-xl"
+          className="flex items-center gap-1 border border-[rgba(230,46,46,0.45)] bg-[#140808]/94 p-0.5 shadow-xl"
           onTouchStart={(e) => e.stopPropagation()}
         >
           <button
             type="button"
             onClick={() => handleClickTap(onOpenShop)}
             onTouchStart={(e) => handleTouchTap(e, onOpenShop)}
-            className="flex h-10 min-w-[42px] items-center justify-center gap-1 rounded-lg border border-amber-400/70 bg-amber-500/15 px-2 font-display text-[10px] font-black text-amber-200 active:scale-95"
+            aria-label="Armory Shop"
+            className="flex h-9 min-w-[36px] items-center justify-center gap-1 border border-[#e62e2e] bg-[#e62e2e] px-2 font-mono text-[9px] font-bold text-[#140808] active:scale-95"
           >
             <ShoppingBag className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">SHOP</span>
+            <span>SHOP</span>
           </button>
-          {!hud.coop.roomCode && (
+          {!hud.coop.roomCode ? (
             <button
               type="button"
               onClick={() => handleClickTap(onOpenNpc)}
               onTouchStart={(e) => handleTouchTap(e, onOpenNpc)}
-              className="flex h-10 min-w-[42px] items-center justify-center gap-1 rounded-lg border border-cyan-400/70 bg-cyan-500/15 px-2 font-display text-[10px] font-black text-cyan-200 active:scale-95"
+              aria-label="Squad Mate NPC"
+              className="flex h-9 min-w-[36px] items-center justify-center gap-1 border border-[rgba(230,46,46,0.42)] bg-[#1b0a0a] px-1.5 font-mono text-[9px] font-bold text-[#fdeaea] active:scale-95"
             >
-              <Users className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">NPC</span>
+              <Users className="h-3.5 w-3.5 text-[#e62e2e]" />
+              <span className="hidden lg:inline">NPC</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              data-keep-mobile="true"
+              onClick={() => handleClickTap(() => setMobileChatOpen((v) => !v))}
+              onTouchStart={(e) => handleTouchTap(e, () => setMobileChatOpen((v) => !v))}
+              aria-label="Squad Chat"
+              className={`relative flex h-9 min-w-[36px] items-center justify-center gap-1 border px-1.5 font-mono text-[9px] font-bold active:scale-95 ${
+                mobileChatOpen
+                  ? 'border-[#e62e2e] bg-[#e62e2e] text-[#140808]'
+                  : 'border-[rgba(230,46,46,0.45)] bg-[#1b0a0a] text-[#fdeaea]'
+              }`}
+            >
+              <MessageSquare className="h-3.5 w-3.5" />
+              <span className="hidden lg:inline">CHAT</span>
+              {mobileChatUnread > 0 && !mobileChatOpen && (
+                <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center bg-[#e62e2e] px-1 font-mono text-[8px] font-bold text-[#140808]">
+                  {mobileChatUnread > 9 ? '9+' : mobileChatUnread}
+                </span>
+              )}
             </button>
           )}
           <button
@@ -1676,13 +1711,13 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
             onClick={() => handleClickTap(onToggleFlashlight)}
             onTouchStart={(e) => handleTouchTap(e, onToggleFlashlight)}
             aria-label="Flashlight"
-            className={`flex h-10 w-10 items-center justify-center rounded-lg border active:scale-95 ${
+            className={`flex h-9 w-9 items-center justify-center border active:scale-95 ${
               hud.flashlightOn
-                ? 'border-amber-300 bg-amber-400/25 text-amber-200'
-                : 'border-slate-700 bg-slate-900/90 text-slate-400'
+                ? 'border-amber-300 bg-amber-400/20 text-amber-200'
+                : 'border-[rgba(230,46,46,0.3)] bg-[#1b0a0a] text-[#fdeaea]/65'
             }`}
           >
-            <Flashlight className="h-4 w-4" />
+            <Flashlight className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
@@ -1690,13 +1725,13 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
             onTouchStart={(e) => handleTouchTap(e, () => engine?.toggleThirdPerson())}
             aria-label="Toggle 3rd Person Camera"
             title="3rd Person SWAT View"
-            className={`flex h-10 w-10 items-center justify-center rounded-lg border active:scale-95 ${
+            className={`flex h-9 w-9 items-center justify-center border active:scale-95 ${
               hud.thirdPerson
-                ? 'border-sky-400 bg-sky-500/25 text-sky-200'
-                : 'border-slate-700 bg-slate-900/90 text-slate-400'
+                ? 'border-[#e62e2e] bg-[#e62e2e]/20 text-[#fdeaea]'
+                : 'border-[rgba(230,46,46,0.3)] bg-[#1b0a0a] text-[#fdeaea]/65'
             }`}
           >
-            <Eye className="h-4 w-4" />
+            <Eye className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
@@ -1704,14 +1739,14 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
             onTouchStart={(e) => handleTouchTap(e, () => engine?.inspectWeapon())}
             aria-label="Inspect Weapon"
             title="Inspect Weapon in 3D"
-            className={`flex h-10 items-center justify-center gap-1 rounded-lg border px-2 font-display text-[10px] font-black active:scale-95 ${
+            className={`flex h-9 min-w-[36px] items-center justify-center gap-1 border px-1.5 font-mono text-[9px] font-bold active:scale-95 ${
               hud.inspectingWeapon
-                ? 'border-emerald-400 bg-emerald-500/25 text-emerald-200'
-                : 'border-slate-700 bg-slate-900/90 text-slate-300'
+                ? 'border-[#66bb6a] bg-[#66bb6a]/20 text-[#a5d6a7]'
+                : 'border-[rgba(230,46,46,0.3)] bg-[#1b0a0a] text-[#fdeaea]/80'
             }`}
           >
             <Search className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">INSPECT</span>
+            <span className="hidden lg:inline">INSPECT</span>
           </button>
           {hud.isAdminDev && (
             <button
@@ -1720,10 +1755,10 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
               onTouchStart={(e) => handleTouchTap(e, () => engine?.devTogglePanel(true))}
               aria-label="Admin Dev Menu"
               title="Itztathim Admin Dev Menu"
-              className="flex h-10 items-center justify-center gap-1 rounded-lg border border-amber-300/80 bg-amber-500/25 px-2 font-display text-[10px] font-black text-amber-200 active:scale-95"
+              className="flex h-9 items-center justify-center gap-1 border border-amber-400/85 bg-[#1b0a0a] px-1.5 font-mono text-[9px] font-bold text-amber-200 active:scale-95"
             >
               <Crown className="h-3.5 w-3.5 text-amber-300" />
-              <span className="hidden sm:inline">DEV</span>
+              <span className="hidden lg:inline">DEV</span>
             </button>
           )}
           <button
@@ -1733,20 +1768,33 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
             onTouchStart={(e) => handleTouchTap(e, onOpenCustomizer)}
             aria-label="Customize Mobile HUD"
             title="Customize Buttons"
-            className="flex h-10 w-10 items-center justify-center rounded-lg border border-emerald-400/70 bg-emerald-500/15 text-emerald-200 active:scale-95"
+            className="flex h-9 w-9 items-center justify-center border border-[#66bb6a]/70 bg-[#1b0a0a] text-[#a5d6a7] active:scale-95"
           >
-            <SlidersHorizontal className="h-4 w-4" />
+            <SlidersHorizontal className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
             onClick={() => handleClickTap(() => engine?.togglePause())}
             onTouchStart={(e) => handleTouchTap(e, () => engine?.togglePause())}
             aria-label="Pause"
-            className="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-600 bg-slate-900 text-slate-100 active:scale-95"
+            className="flex h-9 w-9 items-center justify-center border border-[rgba(230,46,46,0.45)] bg-[#1b0a0a] text-[#fdeaea] active:scale-95"
           >
-            <Pause className="h-4 w-4" />
+            <Pause className="h-3.5 w-3.5" />
           </button>
         </div>
+      )}
+
+      {/* CO-OP SQUAD CHAT (Mobile Drawer + Transient Preview) */}
+      {hud.coop.roomCode && !customizing && (
+        <CoopChat
+          messages={hud.coopChat}
+          roomCode={hud.coop.roomCode}
+          selfId={hud.coop.selfId}
+          engine={engine}
+          variant="hud-mobile"
+          mobileOpen={mobileChatOpen}
+          onMobileClose={() => setMobileChatOpen(false)}
+        />
       )}
 
       {/* ADMIN / GIFTED / ABILITY FLIGHT CONTROLS FOR MOBILE */}
@@ -1779,10 +1827,10 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
               }}
               onContextMenu={(e) => e.preventDefault()}
               style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none', touchAction: 'none' }}
-              className={`pointer-events-auto flex h-13 w-[68px] touch-none select-none flex-col items-center justify-center rounded-xl border-2 font-display text-[9px] font-black shadow-xl transition-transform ${
+              className={`pointer-events-auto flex h-13 w-[68px] touch-none select-none flex-col items-center justify-center border-2 font-mono text-[9px] font-bold shadow-xl transition-transform ${
                 flyHeldDir === 1
-                  ? 'scale-95 border-cyan-100 bg-cyan-400/70 text-slate-950 shadow-[0_0_20px_rgba(34,211,238,0.85)]'
-                  : 'border-cyan-300/90 bg-cyan-950/80 text-cyan-100'
+                  ? 'scale-95 border-[#66bb6a] bg-[#66bb6a] text-[#140808]'
+                  : 'border-[#66bb6a]/80 bg-[#140808]/92 text-[#a5d6a7]'
               }`}
             >
               <ArrowUp className="pointer-events-none h-4 w-4" />
@@ -1805,10 +1853,10 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
               }}
               onContextMenu={(e) => e.preventDefault()}
               style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none', touchAction: 'none' }}
-              className={`pointer-events-auto flex h-13 w-[68px] touch-none select-none flex-col items-center justify-center rounded-xl border-2 font-display text-[9px] font-black shadow-xl transition-transform ${
+              className={`pointer-events-auto flex h-13 w-[68px] touch-none select-none flex-col items-center justify-center border-2 font-mono text-[9px] font-bold shadow-xl transition-transform ${
                 flyHeldDir === -1
-                  ? 'scale-95 border-amber-100 bg-amber-400/75 text-slate-950 shadow-[0_0_20px_rgba(251,191,36,0.85)]'
-                  : 'border-amber-300/90 bg-amber-950/80 text-amber-100'
+                  ? 'scale-95 border-[#e62e2e] bg-[#e62e2e] text-[#140808]'
+                  : 'border-[#e62e2e]/80 bg-[#140808]/92 text-[#fdeaea]'
               }`}
             >
               <ArrowDown className="pointer-events-none h-4 w-4" />
@@ -1832,39 +1880,39 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
             stickMouseActiveRef.current = true;
             updateStickFromClient(e.clientX, e.clientY);
           }}
-          className={`relative flex h-32 w-32 items-center justify-center rounded-full border-2 bg-slate-950/75 shadow-xl transition-colors ${
+          className={`relative flex h-32 w-32 items-center justify-center rounded-full border-2 bg-[#140808]/82 shadow-xl transition-colors ${
             stickSprint
-              ? 'border-emerald-400 shadow-[0_0_24px_rgba(16,185,129,0.5)]'
+              ? 'border-[#66bb6a] shadow-[0_0_24px_rgba(102,187,106,0.45)]'
               : stickAnchorPos
-                ? 'border-emerald-300/80'
-                : 'border-slate-400/60'
+                ? 'border-[#e62e2e]'
+                : 'border-[rgba(230,46,46,0.55)]'
           }`}
         >
           <span
-            className={`pointer-events-none absolute top-1.5 font-display text-[8px] font-black tracking-widest ${
-              stickSprint ? 'text-emerald-300' : 'text-slate-300/75'
+            className={`pointer-events-none absolute top-1.5 font-mono text-[8px] font-bold tracking-widest ${
+              stickSprint ? 'text-[#a5d6a7]' : 'text-[#fdeaea]/60'
             }`}
           >
             SPRINT
           </span>
           {layout.floatingJoystick && !stickAnchorPos && (
-            <span className="pointer-events-none absolute bottom-1.5 font-display text-[7px] font-bold tracking-wider text-emerald-300/80">
+            <span className="pointer-events-none absolute bottom-1.5 font-mono text-[7px] font-bold tracking-wider text-[#e62e2e]/85">
               FREE STICK
             </span>
           )}
-          <span className="pointer-events-none absolute h-0.5 w-16 bg-slate-400/25" />
-          <span className="pointer-events-none absolute h-16 w-0.5 bg-slate-400/25" />
+          <span className="pointer-events-none absolute h-0.5 w-16 bg-[rgba(230,46,46,0.3)]" />
+          <span className="pointer-events-none absolute h-16 w-0.5 bg-[rgba(230,46,46,0.3)]" />
           <div
             className={`pointer-events-none flex h-12 w-12 items-center justify-center rounded-full border-2 shadow-lg ${
               stickSprint
-                ? 'border-emerald-200 bg-emerald-400/85'
-                : 'border-white/80 bg-slate-200/45'
+                ? 'border-[#a5d6a7] bg-[#66bb6a]/85'
+                : 'border-[#e62e2e] bg-[#240e0e]/90'
             }`}
             style={{
               transform: `translate3d(${knobPos.x.toFixed(1)}px, ${knobPos.y.toFixed(1)}px, 0)`,
             }}
           >
-            <div className="h-4 w-4 rounded-full bg-white/85" />
+            <div className="h-4 w-4 rounded-full bg-[#fdeaea]/90" />
           </div>
         </div>
       )}
@@ -1886,16 +1934,16 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
             setFireHeld(true);
             engine?.setMobileFire(true);
           }}
-          className={`relative flex h-20 w-20 flex-col items-center justify-center rounded-full border-2 font-display text-xs font-black tracking-wider shadow-2xl transition-transform ${
+          className={`relative flex h-20 w-20 flex-col items-center justify-center rounded-full border-2 font-mono text-xs font-bold tracking-wider shadow-2xl transition-transform ${
             fireHeld
-              ? 'scale-95 border-amber-200 bg-rose-500 text-white shadow-[0_0_30px_rgba(244,63,94,0.9)]'
-              : 'border-rose-300/90 bg-gradient-to-b from-rose-500/90 to-rose-700/90 text-white shadow-[0_0_22px_rgba(225,29,72,0.55)]'
+              ? 'scale-95 border-[#fdeaea] bg-[#e62e2e] text-[#140808] shadow-[0_0_28px_rgba(230,46,46,0.85)]'
+              : 'border-[#e62e2e] bg-[#1b0a0a]/94 text-[#fdeaea] shadow-[0_0_20px_rgba(230,46,46,0.45)]'
           }`}
         >
           {hud.currentWeapon === 'railgun' && (
-            <RadialRing progress={hud.railgunCharge} color="#22d3ee" trackColor="rgba(255,255,255,0.2)" strokeWidth={4} />
+            <RadialRing progress={hud.railgunCharge} color="#22d3ee" trackColor="rgba(253,234,234,0.2)" strokeWidth={4} />
           )}
-          <Crosshair className="h-7 w-7" />
+          <Crosshair className={`h-7 w-7 ${fireHeld ? 'text-[#140808]' : 'text-[#e62e2e]'}`} />
           <span className="mt-0.5 text-[10px]">
             {hud.currentWeapon === 'railgun' ? 'CHARGE' : 'FIRE'}
           </span>
@@ -1909,10 +1957,10 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
           type="button"
           onTouchStart={(e) => handleTouchTap(e, () => engine?.mobileToggleAds())}
           onClick={() => handleClickTap(() => engine?.mobileToggleAds())}
-          className={`flex h-14 w-14 flex-col items-center justify-center rounded-full border-2 font-display text-[9px] font-black shadow-xl active:scale-95 ${
+          className={`flex h-14 w-14 flex-col items-center justify-center rounded-full border-2 font-mono text-[9px] font-bold shadow-xl active:scale-95 ${
             hud.isAds
-              ? 'border-amber-300 bg-amber-400/35 text-amber-100 shadow-[0_0_20px_rgba(251,191,36,0.55)]'
-              : 'border-slate-400/75 bg-slate-950/85 text-slate-100'
+              ? 'border-[#e62e2e] bg-[#e62e2e] text-[#140808] shadow-[0_0_18px_rgba(230,46,46,0.55)]'
+              : 'border-[rgba(230,46,46,0.55)] bg-[#140808]/90 text-[#fdeaea]'
           }`}
         >
           <Crosshair className="h-5 w-5" />
@@ -1927,9 +1975,9 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
           type="button"
           onTouchStart={(e) => handleTouchTap(e, () => engine?.mobileJump())}
           onClick={() => handleClickTap(() => engine?.mobileJump())}
-          className="flex h-14 w-14 flex-col items-center justify-center rounded-full border-2 border-slate-400/75 bg-slate-950/85 font-display text-[9px] font-black text-slate-100 shadow-xl active:scale-95 active:border-emerald-400"
+          className="flex h-14 w-14 flex-col items-center justify-center rounded-full border-2 border-[rgba(230,46,46,0.55)] bg-[#140808]/90 font-mono text-[9px] font-bold text-[#fdeaea] shadow-xl active:scale-95 active:border-[#66bb6a]"
         >
-          <ArrowUp className="h-5 w-5" />
+          <ArrowUp className="h-5 w-5 text-[#e62e2e]" />
           <span>JUMP</span>
         </button>
       )}
@@ -1941,17 +1989,17 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
           type="button"
           onTouchStart={(e) => handleTouchTap(e, () => engine?.mobileReload())}
           onClick={() => handleClickTap(() => engine?.mobileReload())}
-          className={`relative flex h-14 w-14 flex-col items-center justify-center rounded-full border-2 font-display text-[9px] font-black shadow-xl active:scale-95 ${
+          className={`relative flex h-14 w-14 flex-col items-center justify-center rounded-full border-2 font-mono text-[9px] font-bold shadow-xl active:scale-95 ${
             hud.isReloading
-              ? 'border-amber-400 bg-amber-500/25 text-amber-200'
+              ? 'border-amber-400 bg-[#1b0a0a]/95 text-amber-300'
               : lowAmmo
-                ? 'border-rose-400 bg-rose-500/30 text-rose-100 shadow-[0_0_16px_rgba(244,63,94,0.5)]'
-                : 'border-slate-400/75 bg-slate-950/85 text-slate-100'
+                ? 'border-[#e62e2e] bg-[#e62e2e]/25 text-[#fdeaea] shadow-[0_0_16px_rgba(230,46,46,0.5)]'
+                : 'border-[rgba(230,46,46,0.55)] bg-[#140808]/90 text-[#fdeaea]'
           }`}
         >
           {hud.isReloading && <RadialRing progress={hud.reloadProgress} color="#fbbf24" />}
           <RotateCw className={`h-4 w-4 ${hud.isReloading ? 'animate-spin' : ''}`} />
-          <span className="mt-0.5">{hud.isReloading ? `${Math.round(hud.reloadProgress * 100)}%` : 'RLD'}</span>
+          <span className="mt-0.5 tabular-nums">{hud.isReloading ? `${Math.round(hud.reloadProgress * 100)}%` : 'RLD'}</span>
         </button>
       )}
 
@@ -1962,22 +2010,22 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
           type="button"
           onTouchStart={(e) => handleTouchTap(e, () => engine?.mobileGrenade())}
           onClick={() => handleClickTap(() => engine?.mobileGrenade())}
-          className={`relative flex h-14 w-[62px] flex-col items-center justify-between overflow-hidden rounded-2xl border-2 px-1.5 py-1.5 font-display shadow-xl active:scale-95 ${
+          className={`relative flex h-14 w-[62px] flex-col items-center justify-between overflow-hidden border-2 px-1.5 py-1.5 font-mono shadow-xl active:scale-95 ${
             hud.grenades > 0
-              ? 'border-orange-400/90 bg-slate-950/92 text-orange-100'
-              : 'border-slate-700 bg-slate-950/80 text-slate-500'
+              ? 'border-amber-400/85 bg-[#140808]/94 text-[#fdeaea]'
+              : 'border-[rgba(230,46,46,0.28)] bg-[#140808]/85 text-[#fdeaea]/45'
           }`}
         >
           <div className="flex items-center gap-1">
-            <Bomb className="h-3.5 w-3.5 text-orange-400" />
-            <span className="text-[9px] font-black tracking-wide">FRAG</span>
+            <Bomb className={`h-3.5 w-3.5 ${hud.grenades > 0 ? 'text-amber-400' : 'text-[#fdeaea]/40'}`} />
+            <span className="text-[9px] font-bold tracking-wide">FRAG</span>
           </div>
-          <span className="font-mono text-xs font-black leading-none tabular-nums">
+          <span className="text-xs font-bold leading-none tabular-nums">
             {hud.grenades}/{hud.maxGrenades}
           </span>
-          <div className="h-1 w-full overflow-hidden rounded-full bg-slate-800">
+          <div className="h-1 w-full overflow-hidden bg-[#240e0e]">
             <div
-              className="h-full bg-orange-400 transition-all duration-150"
+              className="h-full bg-amber-400 transition-all duration-150"
               style={{ width: `${Math.round((hud.grenades / Math.max(1, hud.maxGrenades)) * 100)}%` }}
             />
           </div>
@@ -1991,13 +2039,13 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
           type="button"
           onTouchStart={(e) => handleTouchTap(e, () => engine?.mobileMelee())}
           onClick={() => handleClickTap(() => engine?.mobileMelee())}
-          className={`relative flex h-13 w-13 flex-col items-center justify-center rounded-full border-2 font-display text-[8px] font-black shadow-xl active:scale-95 ${
+          className={`relative flex h-13 w-13 flex-col items-center justify-center rounded-full border-2 font-mono text-[8px] font-bold shadow-xl active:scale-95 ${
             meleeReady
-              ? 'border-emerald-400/85 bg-slate-950/90 text-emerald-200'
-              : 'border-slate-700 bg-slate-950/80 text-slate-400'
+              ? 'border-[#66bb6a] bg-[#140808]/92 text-[#a5d6a7]'
+              : 'border-[rgba(230,46,46,0.3)] bg-[#140808]/85 text-[#fdeaea]/50'
           }`}
         >
-          <RadialRing progress={meleeProgress} color={meleeReady ? '#34d399' : '#64748b'} strokeWidth={3} />
+          <RadialRing progress={meleeProgress} color={meleeReady ? '#66bb6a' : '#e62e2e'} strokeWidth={3} />
           <Hand className="h-4 w-4" />
           <span className="mt-0.5 tabular-nums">{meleeReady ? 'SHOVE' : `${hud.meleeCd.toFixed(1)}s`}</span>
         </button>
@@ -2010,27 +2058,27 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
           type="button"
           onTouchStart={(e) => handleTouchTap(e, () => engine?.mobileAbility())}
           onClick={() => handleClickTap(() => engine?.mobileAbility())}
-          className={`relative flex h-16 w-[68px] flex-col items-center justify-between overflow-hidden rounded-2xl border-2 px-1.5 py-1.5 font-display shadow-xl active:scale-95 ${
+          className={`relative flex h-16 w-[68px] flex-col items-center justify-between overflow-hidden border-2 px-1.5 py-1.5 font-mono shadow-xl active:scale-95 ${
             hud.abilityActiveTimer > 0
-              ? 'border-emerald-300 bg-emerald-500/30 text-emerald-50 shadow-[0_0_20px_rgba(52,211,153,0.55)]'
+              ? 'border-[#66bb6a] bg-[#66bb6a]/25 text-[#fdeaea] shadow-[0_0_18px_rgba(102,187,106,0.45)]'
               : abilityCfg && hud.abilityCooldownTimer <= 0
-                ? 'border-cyan-300 bg-cyan-500/25 text-cyan-50 shadow-[0_0_16px_rgba(34,211,238,0.45)]'
-                : 'border-slate-600/90 bg-slate-950/90 text-slate-300'
+                ? 'border-[#e62e2e] bg-[#1b0a0a]/95 text-[#fdeaea]'
+                : 'border-[rgba(230,46,46,0.3)] bg-[#140808]/90 text-[#fdeaea]/60'
           }`}
         >
           <div className="flex items-center gap-0.5">
-            <Zap className={`h-3.5 w-3.5 shrink-0 ${hud.abilityActiveTimer > 0 ? 'text-emerald-300' : 'text-cyan-300'}`} />
-            <span className="max-w-[44px] truncate text-[9px] font-black tracking-wide">
+            <Zap className={`h-3.5 w-3.5 shrink-0 ${hud.abilityActiveTimer > 0 ? 'text-[#a5d6a7]' : 'text-[#e62e2e]'}`} />
+            <span className="max-w-[44px] truncate text-[9px] font-bold tracking-wide">
               {abilityCfg ? ABILITY_SHORT_LABELS[abilityCfg.id] : 'SKILL'}
             </span>
           </div>
           <span
-            className={`font-mono text-[10px] font-black leading-none tabular-nums ${
+            className={`text-[10px] font-bold leading-none tabular-nums ${
               hud.abilityActiveTimer > 0
-                ? 'text-emerald-200'
+                ? 'text-[#a5d6a7]'
                 : abilityCfg && hud.abilityCooldownTimer <= 0
-                  ? 'text-white'
-                  : 'text-slate-300'
+                  ? 'text-[#fdeaea]'
+                  : 'text-[#fdeaea]/60'
             }`}
           >
             {hud.abilityActiveTimer > 0
@@ -2041,7 +2089,7 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                   ? 'READY'
                   : 'SHOP'}
           </span>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800/90">
+          <div className="h-1.5 w-full overflow-hidden bg-[#240e0e]">
             <div
               className="h-full transition-all duration-100"
               style={{
@@ -2060,24 +2108,24 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
           type="button"
           onTouchStart={(e) => handleTouchTap(e, () => engine?.mobileEmp())}
           onClick={() => handleClickTap(() => engine?.mobileEmp())}
-          className={`relative flex h-16 w-[68px] flex-col items-center justify-between overflow-hidden rounded-2xl border-2 px-1.5 py-1.5 font-display shadow-xl active:scale-95 ${
+          className={`relative flex h-16 w-[68px] flex-col items-center justify-between overflow-hidden border-2 px-1.5 py-1.5 font-mono shadow-xl active:scale-95 ${
             empReady
               ? 'emp-ready-flash border-sky-200 bg-sky-500/40 text-white'
-              : 'border-slate-600/90 bg-slate-950/90 text-sky-200'
+              : 'border-[rgba(230,46,46,0.42)] bg-[#140808]/92 text-[#fdeaea]'
           }`}
         >
           <div className="flex items-center gap-1">
             <Radio className={`h-3.5 w-3.5 ${empReady ? 'text-white' : 'text-sky-400'}`} />
-            <span className="text-[9px] font-black tracking-wide">EMP</span>
+            <span className="text-[9px] font-bold tracking-wide">EMP</span>
           </div>
           <span
-            className={`font-mono text-[10px] font-black leading-none tabular-nums ${
-              empReady ? 'text-white' : 'text-sky-200'
+            className={`text-[10px] font-bold leading-none tabular-nums ${
+              empReady ? 'text-white' : 'text-sky-300'
             }`}
           >
             {empReady ? 'READY!' : `${hud.empCharge}%`}
           </span>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800/90">
+          <div className="h-1.5 w-full overflow-hidden bg-[#240e0e]">
             <div
               className={`h-full transition-all duration-150 ${empReady ? 'bg-sky-200' : 'bg-sky-400'}`}
               style={{ width: `${Math.round(empPct * 100)}%` }}
@@ -2093,19 +2141,19 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
           type="button"
           onTouchStart={(e) => handleTouchTap(e, () => engine?.mobileDeploy('mine'))}
           onClick={() => handleClickTap(() => engine?.mobileDeploy('mine'))}
-          className={`relative flex h-14 w-[62px] flex-col items-center justify-between overflow-hidden rounded-2xl border-2 px-1.5 py-1.5 font-display shadow-xl active:scale-95 ${
+          className={`relative flex h-12 w-[58px] flex-col items-center justify-between overflow-hidden border-2 px-1.5 py-1 font-mono shadow-xl active:scale-95 ${
             hud.deployPreview === 'mine'
-              ? 'border-orange-300 bg-orange-500/40 text-white shadow-[0_0_18px_rgba(251,146,60,0.65)]'
+              ? 'border-[#e62e2e] bg-[#2b0b0b]/95 text-[#fdeaea]'
               : hud.minesOwned > 0
-                ? 'border-orange-400/90 bg-slate-950/92 text-orange-100'
-                : 'border-slate-700/90 bg-slate-950/80 text-slate-400'
+                ? 'border-amber-400/85 bg-[#140808]/94 text-[#fdeaea]'
+                : 'border-[rgba(230,46,46,0.28)] bg-[#140808]/88 text-[#fdeaea]/50'
           }`}
         >
           <div className="flex items-center gap-1">
-            <Flame className="h-3.5 w-3.5 text-orange-400" />
-            <span className="text-[9px] font-black tracking-wide">C4</span>
+            <Flame className={`h-3 w-3 ${hud.minesOwned > 0 || hud.minesPlaced > 0 ? 'text-[#e62e2e]' : 'text-[#fdeaea]/40'}`} />
+            <span className="text-[8px] font-bold tracking-wide">C4</span>
           </div>
-          <span className="font-mono text-[11px] font-black leading-none tabular-nums">
+          <span className="text-[10px] font-bold leading-none tabular-nums">
             {hud.deployPreview === 'mine'
               ? 'PLACE'
               : hud.minesOwned > 0
@@ -2114,9 +2162,9 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                   ? `${hud.minesPlaced} SET`
                   : '0'}
           </span>
-          <div className="h-1 w-full overflow-hidden rounded-full bg-slate-800">
+          <div className="h-1 w-full overflow-hidden bg-[#240e0e]">
             <div
-              className={`h-full ${hud.minesOwned > 0 || hud.deployPreview === 'mine' ? 'bg-orange-400' : 'bg-slate-700'}`}
+              className={`h-full ${hud.minesOwned > 0 || hud.deployPreview === 'mine' ? 'bg-[#e62e2e]' : 'bg-[#240e0e]'}`}
               style={{ width: hud.minesOwned > 0 || hud.minesPlaced > 0 ? '100%' : '0%' }}
             />
           </div>
@@ -2130,19 +2178,19 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
           type="button"
           onTouchStart={(e) => handleTouchTap(e, () => engine?.mobileDeploy('turret'))}
           onClick={() => handleClickTap(() => engine?.mobileDeploy('turret'))}
-          className={`relative flex h-14 w-[64px] flex-col items-center justify-between overflow-hidden rounded-2xl border-2 px-1.5 py-1.5 font-display shadow-xl active:scale-95 ${
+          className={`relative flex h-12 w-[60px] flex-col items-center justify-between overflow-hidden border-2 px-1 py-1 font-mono shadow-xl active:scale-95 ${
             hud.deployPreview === 'turret'
-              ? 'border-cyan-300 bg-cyan-500/40 text-white shadow-[0_0_18px_rgba(34,211,238,0.65)]'
+              ? 'border-[#e62e2e] bg-[#2b0b0b]/95 text-[#fdeaea]'
               : hud.turretsOwned > 0 || hud.turretsPlaced > 0
-                ? 'border-cyan-400/90 bg-slate-950/92 text-cyan-100'
-                : 'border-slate-700/90 bg-slate-950/80 text-slate-400'
+                ? 'border-[rgba(230,46,46,0.75)] bg-[#140808]/94 text-[#fdeaea]'
+                : 'border-[rgba(230,46,46,0.28)] bg-[#140808]/88 text-[#fdeaea]/50'
           }`}
         >
           <div className="flex items-center gap-0.5">
-            <Cpu className="h-3.5 w-3.5 text-cyan-400" />
-            <span className="text-[8px] font-black tracking-wide">TURRET</span>
+            <Cpu className={`h-3 w-3 ${hud.turretsOwned > 0 || hud.turretsPlaced > 0 ? 'text-[#fdeaea]' : 'text-[#fdeaea]/40'}`} />
+            <span className="text-[8px] font-bold tracking-wide">TURRET</span>
           </div>
-          <span className="font-mono text-[10px] font-black leading-none tabular-nums">
+          <span className="text-[10px] font-bold leading-none tabular-nums">
             {hud.deployPreview === 'turret'
               ? 'PLACE'
               : hud.turretsOwned > 0
@@ -2151,16 +2199,16 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                   ? `${hud.turretsPlaced} LIVE`
                   : '0'}
           </span>
-          <div className="h-1 w-full overflow-hidden rounded-full bg-slate-800">
+          <div className="h-1 w-full overflow-hidden bg-[#240e0e]">
             <div
               className={`h-full transition-all duration-100 ${
                 hud.turretsPlaced > 0
                   ? hud.turretCooling
-                    ? 'bg-rose-500'
-                    : 'bg-cyan-400'
+                    ? 'bg-[#e62e2e]'
+                    : 'bg-[#66bb6a]'
                   : hud.turretsOwned > 0
-                    ? 'bg-cyan-400'
-                    : 'bg-slate-700'
+                    ? 'bg-[#fdeaea]'
+                    : 'bg-[#240e0e]'
               }`}
               style={{
                 width:
@@ -2182,19 +2230,19 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
           type="button"
           onTouchStart={(e) => handleTouchTap(e, () => engine?.mobileDeploy('healingTurret'))}
           onClick={() => handleClickTap(() => engine?.mobileDeploy('healingTurret'))}
-          className={`relative flex h-14 w-[64px] flex-col items-center justify-between overflow-hidden rounded-2xl border-2 px-1.5 py-1.5 font-display shadow-xl active:scale-95 ${
+          className={`relative flex h-12 w-[58px] flex-col items-center justify-between overflow-hidden border-2 px-1 py-1 font-mono shadow-xl active:scale-95 ${
             hud.deployPreview === 'healingTurret'
-              ? 'border-emerald-300 bg-emerald-500/40 text-white shadow-[0_0_18px_rgba(16,185,129,0.65)]'
+              ? 'border-[#66bb6a] bg-[#0e2112]/95 text-[#fdeaea]'
               : hud.healingTurretsOwned > 0 || hud.healingTurretsPlaced > 0
-                ? 'border-emerald-400/90 bg-slate-950/92 text-emerald-100'
-                : 'border-slate-700/90 bg-slate-950/80 text-slate-400'
+                ? 'border-[#66bb6a]/85 bg-[#140808]/94 text-[#a5d6a7]'
+                : 'border-[rgba(230,46,46,0.28)] bg-[#140808]/88 text-[#fdeaea]/50'
           }`}
         >
           <div className="flex items-center gap-0.5">
-            <HeartPulse className="h-3.5 w-3.5 text-emerald-400" />
-            <span className="text-[8px] font-black tracking-wide">HEAL</span>
+            <HeartPulse className={`h-3 w-3 ${hud.healingTurretsOwned > 0 || hud.healingTurretsPlaced > 0 ? 'text-[#66bb6a]' : 'text-[#fdeaea]/40'}`} />
+            <span className="text-[8px] font-bold tracking-wide">HEAL</span>
           </div>
-          <span className="font-mono text-[10px] font-black leading-none tabular-nums">
+          <span className="text-[10px] font-bold leading-none tabular-nums">
             {hud.deployPreview === 'healingTurret'
               ? 'PLACE'
               : hud.healingTurretsOwned > 0
@@ -2203,10 +2251,10 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                   ? `${hud.healingTurretsPlaced} LIVE`
                   : '0'}
           </span>
-          <div className="h-1 w-full overflow-hidden rounded-full bg-slate-800">
+          <div className="h-1 w-full overflow-hidden bg-[#240e0e]">
             <div
               className={`h-full transition-all duration-100 ${
-                hud.healingTurretsPlaced > 0 || hud.healingTurretsOwned > 0 ? 'bg-emerald-400' : 'bg-slate-700'
+                hud.healingTurretsPlaced > 0 || hud.healingTurretsOwned > 0 ? 'bg-[#66bb6a]' : 'bg-[#240e0e]'
               }`}
               style={{
                 width: hud.healingTurretsPlaced > 0 || hud.healingTurretsOwned > 0 ? '100%' : '0%',
@@ -2224,14 +2272,14 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
             type="button"
             onTouchStart={(e) => handleTouchTap(e, () => engine?.mobileSquadOrder())}
             onClick={() => handleClickTap(() => engine?.mobileSquadOrder())}
-            className={`flex h-11 min-w-[64px] items-center justify-center gap-1 rounded-xl border-2 px-2.5 font-display text-[9px] font-black shadow-xl active:scale-95 ${
+            className={`flex h-11 min-w-[64px] items-center justify-center gap-1 border-2 px-2.5 font-mono text-[9px] font-bold shadow-xl active:scale-95 ${
               hud.npc.downed
-                ? 'border-rose-400 bg-rose-600/35 text-rose-100'
+                ? 'border-[#e62e2e] bg-[#e62e2e]/30 text-[#fdeaea]'
                 : hud.npc.unlocked
                   ? hud.npc.holdPosition
-                    ? 'border-sky-400 bg-sky-500/25 text-sky-100'
-                    : 'border-emerald-400/80 bg-slate-950/88 text-emerald-200'
-                  : 'border-slate-600 bg-slate-950/80 text-slate-300'
+                    ? 'border-amber-400 bg-[#140808]/92 text-amber-200'
+                    : 'border-[#66bb6a] bg-[#140808]/92 text-[#a5d6a7]'
+                  : 'border-[rgba(230,46,46,0.42)] bg-[#140808]/90 text-[#fdeaea]/80'
             }`}
           >
             <Users className="h-3.5 w-3.5" />
@@ -2254,13 +2302,13 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
           type="button"
           onTouchStart={(e) => handleTouchTap(e, onRushWave)}
           onClick={() => handleClickTap(onRushWave)}
-          className={`flex h-11 min-w-[64px] items-center justify-center gap-1 rounded-xl border-2 px-2.5 font-display text-[9px] font-black shadow-xl active:scale-95 ${
+          className={`flex h-11 min-w-[64px] items-center justify-center gap-1 border-2 px-2.5 font-mono text-[9px] font-bold shadow-xl active:scale-95 ${
             hud.queuedToSpawn > 0
-              ? 'border-rose-400 bg-rose-600/30 text-rose-100 shadow-[0_0_14px_rgba(244,63,94,0.4)]'
-              : 'border-slate-700/80 bg-slate-950/75 text-slate-400'
+              ? 'border-[#e62e2e] bg-[#2b0b0b]/94 text-[#fdeaea] shadow-[0_0_14px_rgba(230,46,46,0.4)]'
+              : 'border-[rgba(230,46,46,0.3)] bg-[#140808]/88 text-[#fdeaea]/50'
           }`}
         >
-          <ShieldAlert className="h-3.5 w-3.5" />
+          <ShieldAlert className="h-3.5 w-3.5 text-[#e62e2e]" />
           <span>{hud.queuedToSpawn > 0 ? `RUSH +${Math.min(30, hud.queuedToSpawn)}` : 'RUSH'}</span>
         </button>
       )}
@@ -2269,8 +2317,8 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
       {renderSlot(
         'weaponBar',
         <div
-          className={`flex items-center gap-1 rounded-xl border bg-slate-950/94 p-1 shadow-xl ${
-            outOfAmmo ? 'warn-flash border-rose-500 shadow-[0_0_14px_rgba(244,63,94,0.45)]' : 'border-slate-600/85'
+          className={`flex items-center gap-1 border bg-[#140808]/94 p-1 shadow-xl ${
+            outOfAmmo ? 'warn-flash border-[#e62e2e] shadow-[0_0_14px_rgba(230,46,46,0.5)]' : 'border-[rgba(230,46,46,0.5)]'
           }`}
           onTouchStart={(e) => e.stopPropagation()}
         >
@@ -2279,7 +2327,7 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
             onTouchStart={(e) => handleTouchTap(e, () => engine?.mobileCycleWeapon(-1))}
             onClick={() => handleClickTap(() => engine?.mobileCycleWeapon(-1))}
             aria-label="Previous Weapon"
-            className="flex h-11 w-9 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-100 active:scale-95"
+            className="flex h-11 w-9 items-center justify-center border border-[rgba(230,46,46,0.35)] bg-[#1b0a0a] text-[#fdeaea] active:scale-95"
           >
             <ChevronLeft className="h-5 w-5" />
           </button>
@@ -2288,14 +2336,14 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
             type="button"
             onTouchStart={(e) => handleTouchTap(e, () => engine?.mobileReload())}
             onClick={() => handleClickTap(() => engine?.mobileReload())}
-            className="flex min-h-[44px] min-w-[116px] flex-col items-center justify-center rounded-lg px-2 py-0.5 text-center active:bg-slate-800/70 sm:min-w-[136px]"
+            className="flex min-h-[44px] min-w-[116px] flex-col items-center justify-center px-2 py-0.5 text-center active:bg-[#240e0e] sm:min-w-[136px]"
           >
             <div className="flex items-center gap-1">
-              <span className="font-display text-[10px] font-black tracking-wide text-amber-300">
+              <span className="font-mono text-[10px] font-bold tracking-wide text-amber-300">
                 {curWep.shortName}
               </span>
               <span
-                className="rounded px-1 py-0.2 font-display text-[8px] font-black"
+                className="px-1 py-0.2 font-mono text-[8px] font-bold"
                 style={{
                   color: curMasteryProg.currentDef.color,
                   backgroundColor: `${curMasteryProg.currentDef.color}25`,
@@ -2305,27 +2353,27 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                 ★{curMasteryProg.currentDef.badge}
               </span>
               {outOfAmmo ? (
-                <span className="rounded bg-rose-600/90 px-1 font-display text-[8px] font-black text-white">
+                <span className="bg-[#e62e2e] px-1 font-mono text-[8px] font-bold text-[#140808]">
                   EMPTY
                 </span>
               ) : needsReload ? (
-                <span className="rounded bg-amber-500/80 px-1 font-display text-[8px] font-black text-slate-950">
+                <span className="bg-amber-400 px-1 font-mono text-[8px] font-bold text-[#140808]">
                   RELOAD
                 </span>
               ) : (
                 ammoModCfg.short && (
-                  <span className="rounded bg-cyan-500/20 px-1 font-display text-[8px] font-bold text-cyan-300">
+                  <span className="border border-cyan-400/50 bg-[#1b0a0a] px-1 font-mono text-[8px] font-bold text-cyan-300">
                     {ammoModCfg.short}
                   </span>
                 )
               )}
             </div>
-            <div className={`font-display text-sm font-black leading-tight ${outOfAmmo || lowAmmo ? 'text-rose-400' : 'text-white'}`}>
+            <div className={`font-display text-sm leading-tight tabular-nums ${outOfAmmo || lowAmmo ? 'text-[#e62e2e]' : 'text-[#fdeaea]'}`}>
               {curAmmo}
-              <span className="text-[11px] font-semibold text-slate-400"> / {curReserve}</span>
+              <span className="font-mono text-[11px] font-normal text-[#fdeaea]/55"> / {curReserve}</span>
             </div>
             {hud.isReloading && (
-              <div className="mt-0.5 h-1 w-full overflow-hidden rounded bg-slate-800">
+              <div className="mt-0.5 h-1 w-full overflow-hidden bg-[#240e0e]">
                 <div className="h-full bg-amber-400" style={{ width: `${Math.round(hud.reloadProgress * 100)}%` }} />
               </div>
             )}
@@ -2336,7 +2384,7 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
             onTouchStart={(e) => handleTouchTap(e, () => engine?.mobileCycleWeapon(1))}
             onClick={() => handleClickTap(() => engine?.mobileCycleWeapon(1))}
             aria-label="Next Weapon"
-            className="flex h-11 w-9 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-100 active:scale-95"
+            className="flex h-11 w-9 items-center justify-center border border-[rgba(230,46,46,0.35)] bg-[#1b0a0a] text-[#fdeaea] active:scale-95"
           >
             <ChevronRight className="h-5 w-5" />
           </button>
@@ -2349,30 +2397,30 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
       {customizing && dockHidden && (
         <div
           data-keep-mobile="true"
-          className={`pointer-events-auto fixed left-1/2 z-50 flex max-w-[94vw] -translate-x-1/2 items-center gap-2 rounded-full border-2 border-amber-400/90 bg-slate-950/95 px-3 py-1.5 shadow-[0_0_24px_rgba(245,158,11,0.4)] ${
+          className={`pointer-events-auto fixed left-1/2 z-50 flex max-w-[94vw] -translate-x-1/2 items-center gap-2 border-2 border-[#e62e2e] bg-[#140808]/95 px-3 py-1.5 shadow-[0_0_24px_rgba(230,46,46,0.3)] ${
             dockBottom ? 'bottom-3' : 'top-3'
           }`}
         >
           <button
             type="button"
             onClick={() => setDockHidden(false)}
-            className="flex cursor-pointer items-center gap-1.5 rounded-full border border-amber-400/80 bg-amber-500/30 px-3 py-1 font-display text-[11px] font-black tracking-wide text-amber-200 hover:bg-amber-500/50"
+            className="flex cursor-pointer items-center gap-1.5 border border-[#e62e2e]/70 bg-[#e62e2e]/15 px-3 py-1 font-mono text-[11px] font-bold tracking-wider text-[#fdeaea] hover:bg-[#e62e2e] hover:text-[#140808]"
           >
-            <Eye className="h-4 w-4 text-amber-300" />
+            <Eye className="h-4 w-4 text-[#e62e2e]" />
             <span>SHOW / EXPAND PANEL</span>
           </button>
           <button
             type="button"
             onClick={() => setDockBottom((v) => !v)}
             title="Move floating bar to top or bottom"
-            className="cursor-pointer rounded-full border border-slate-700 bg-slate-900 px-2.5 py-1 font-display text-[10px] font-bold text-slate-300 hover:border-slate-500"
+            className="cursor-pointer border border-[#e62e2e]/30 bg-[#1b0a0a] px-2.5 py-1 font-mono text-[10px] font-bold text-[#fdeaea]/75 hover:border-[#e62e2e]/60 hover:text-[#fdeaea]"
           >
             {dockBottom ? 'MOVE TOP' : 'MOVE BTM'}
           </button>
           <button
             type="button"
             onClick={onCloseCustomizer}
-            className="flex cursor-pointer items-center gap-1 rounded-full bg-emerald-500 px-3 py-1 font-display text-[10px] font-black text-slate-950 hover:bg-emerald-400 shadow-md"
+            className="flex cursor-pointer items-center gap-1 border border-[#66bb6a] bg-[#66bb6a] px-3 py-1 font-mono text-[10px] font-bold text-[#140808] hover:bg-[#a5d6a7]"
           >
             <Check className="h-3.5 w-3.5" />
             <span>SAVE & DONE</span>
@@ -2383,20 +2431,20 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
       {customizing && !dockHidden && (
         <div
           data-keep-mobile="true"
-          className={`custom-scroll pointer-events-auto fixed left-1/2 z-50 max-h-[82vh] w-[94vw] max-w-xl -translate-x-1/2 overflow-y-auto rounded-2xl border-2 border-amber-400/80 bg-slate-950/97 p-3 shadow-[0_0_30px_rgba(0,0,0,0.85)] ${
+          className={`custom-scroll pointer-events-auto fixed left-1/2 z-50 max-h-[82vh] w-[94vw] max-w-xl -translate-x-1/2 overflow-y-auto border-2 border-[#e62e2e]/80 bg-[#140808]/97 p-3 shadow-[0_0_30px_rgba(0,0,0,0.85)] ${
             dockBottom ? 'bottom-3' : 'top-3'
           }`}
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e62e2e]/25 pb-2">
             <div className="flex items-center gap-2">
-              <Move className="h-4 w-4 text-amber-300" />
+              <Move className="h-4 w-4 text-[#e62e2e]" />
               <div>
-                <div className="font-display text-xs font-black tracking-wider text-amber-300">
+                <div className="font-display text-sm tracking-wider text-[#fdeaea]">
                   CUSTOMIZE MOBILE BUTTONS
                 </div>
-                <div className="text-[10px] text-slate-400">
+                <div className="font-mono text-[10px] text-[#fdeaea]/55">
                   Drag any button to move • Tap to resize — Selected:{' '}
-                  <strong className="text-white">{MOBILE_CONTROL_META[selectedId].label}</strong>
+                  <strong className="text-[#fdeaea]">{MOBILE_CONTROL_META[selectedId].label}</strong>
                 </div>
               </div>
             </div>
@@ -2405,22 +2453,22 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                 type="button"
                 onClick={() => setDockHidden(true)}
                 title="Hide this panel so you can see and test buttons with full screen clear"
-                className="flex cursor-pointer items-center gap-1 rounded-lg border border-amber-400/80 bg-amber-500/25 px-2.5 py-1 font-display text-[10px] font-black text-amber-200 hover:bg-amber-500/40 shadow-sm"
+                className="flex cursor-pointer items-center gap-1 border border-[#e62e2e]/60 bg-[#e62e2e]/15 px-2.5 py-1 font-mono text-[10px] font-bold text-[#fdeaea] hover:bg-[#e62e2e]/30"
               >
-                <EyeOff className="h-3.5 w-3.5 text-amber-300" />
+                <EyeOff className="h-3.5 w-3.5 text-[#e62e2e]" />
                 <span>HIDE / MINIMIZE</span>
               </button>
               <button
                 type="button"
                 onClick={() => setDockBottom((v) => !v)}
-                className="cursor-pointer rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 font-display text-[9px] font-bold text-slate-300 hover:border-slate-500"
+                className="cursor-pointer border border-[#e62e2e]/30 bg-[#1b0a0a] px-2 py-1 font-mono text-[9px] font-bold text-[#fdeaea]/75 hover:border-[#e62e2e]/60"
               >
                 MOVE BAR {dockBottom ? 'TOP' : 'BOTTOM'}
               </button>
               <button
                 type="button"
                 onClick={onCloseCustomizer}
-                className="flex cursor-pointer items-center gap-1 rounded-lg bg-emerald-500 px-3 py-1 font-display text-[10px] font-black text-slate-950 hover:bg-emerald-400 shadow-md"
+                className="flex cursor-pointer items-center gap-1 border border-[#66bb6a] bg-[#66bb6a] px-3 py-1 font-mono text-[10px] font-bold text-[#140808] hover:bg-[#a5d6a7]"
               >
                 <Check className="h-3.5 w-3.5" />
                 <span>SAVE & DONE</span>
@@ -2430,15 +2478,15 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
 
           {/* Per-Button & Global Sliders */}
           <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <div className="rounded-xl border border-amber-400/40 bg-slate-900/90 px-2.5 py-1.5">
-              <div className="flex items-center justify-between text-[10px] font-bold">
-                <span className="text-amber-300">{MOBILE_CONTROL_META[selectedId].short} SIZE</span>
+            <div className="border border-[#e62e2e]/40 bg-[#1b0a0a] px-2.5 py-1.5">
+              <div className="flex items-center justify-between font-mono text-[10px] font-bold">
+                <span className="text-[#e62e2e]">{MOBILE_CONTROL_META[selectedId].short} SIZE</span>
                 <div className="flex items-center gap-1.5">
-                  <span className="font-mono text-white">{Math.round(selectedSlot.scale * 100)}%</span>
+                  <span className="tabular-nums text-[#fdeaea]">{Math.round(selectedSlot.scale * 100)}%</span>
                   <button
                     type="button"
                     onClick={resetSelectedSlot}
-                    className="cursor-pointer rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[9px] text-slate-300 hover:text-white"
+                    className="cursor-pointer border border-[#e62e2e]/30 bg-[#140808] px-1.5 py-0.5 text-[9px] text-[#fdeaea]/75 hover:border-[#e62e2e] hover:text-[#fdeaea]"
                   >
                     RESET
                   </button>
@@ -2450,14 +2498,14 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                 max={180}
                 value={Math.round(selectedSlot.scale * 100)}
                 onChange={(e) => updateSelectedScale(Number(e.target.value) / 100)}
-                className="mt-1 w-full accent-amber-400"
+                className="mt-1 w-full accent-[#e62e2e]"
               />
             </div>
 
-            <div className="rounded-xl border border-slate-800 bg-slate-900/90 px-2.5 py-1.5">
-              <div className="flex items-center justify-between text-[10px] font-bold">
-                <span className="text-cyan-300">ALL BUTTONS SIZE</span>
-                <span className="font-mono text-white">{Math.round(layout.globalScale * 100)}%</span>
+            <div className="border border-[#e62e2e]/25 bg-[#1b0a0a] px-2.5 py-1.5">
+              <div className="flex items-center justify-between font-mono text-[10px] font-bold">
+                <span className="text-[#fdeaea]/80">ALL BUTTONS SIZE</span>
+                <span className="tabular-nums text-[#fdeaea]">{Math.round(layout.globalScale * 100)}%</span>
               </div>
               <input
                 type="range"
@@ -2469,14 +2517,14 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                   next.globalScale = Number(e.target.value) / 100;
                   onUpdateLayout(next);
                 }}
-                className="mt-1 w-full accent-cyan-400"
+                className="mt-1 w-full accent-[#e62e2e]"
               />
             </div>
 
-            <div className="rounded-xl border border-slate-800 bg-slate-900/90 px-2.5 py-1.5">
-              <div className="flex items-center justify-between text-[10px] font-bold">
-                <span className="text-emerald-300">HUD & RADAR SIZE</span>
-                <span className="font-mono text-white">{Math.round(uiScale.hudScale * 100)}%</span>
+            <div className="border border-[#e62e2e]/25 bg-[#1b0a0a] px-2.5 py-1.5">
+              <div className="flex items-center justify-between font-mono text-[10px] font-bold">
+                <span className="text-[#a5d6a7]">HUD & RADAR SIZE</span>
+                <span className="tabular-nums text-[#fdeaea]">{Math.round(uiScale.hudScale * 100)}%</span>
               </div>
               <input
                 type="range"
@@ -2484,14 +2532,14 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                 max={140}
                 value={Math.round(uiScale.hudScale * 100)}
                 onChange={(e) => onUpdateUiScale({ ...uiScale, hudScale: Number(e.target.value) / 100 })}
-                className="mt-1 w-full accent-emerald-400"
+                className="mt-1 w-full accent-[#66bb6a]"
               />
             </div>
 
-            <div className="rounded-xl border border-slate-800 bg-slate-900/90 px-2.5 py-1.5">
-              <div className="flex items-center justify-between text-[10px] font-bold">
-                <span className="text-sky-300">OPACITY / AIM SENS</span>
-                <span className="font-mono text-white">
+            <div className="border border-[#e62e2e]/25 bg-[#1b0a0a] px-2.5 py-1.5">
+              <div className="flex items-center justify-between font-mono text-[10px] font-bold">
+                <span className="text-[#fdeaea]/80">OPACITY / AIM SENS</span>
+                <span className="tabular-nums text-[#fdeaea]">
                   {Math.round(layout.opacity * 100)}% • {layout.sensitivity.toFixed(2)}x
                 </span>
               </div>
@@ -2507,7 +2555,7 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                     next.opacity = Number(e.target.value) / 100;
                     onUpdateLayout(next);
                   }}
-                  className="w-full accent-emerald-400"
+                  className="w-full accent-[#66bb6a]"
                 />
                 <input
                   type="range"
@@ -2520,17 +2568,17 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                     next.sensitivity = Number(e.target.value) / 100;
                     onUpdateLayout(next);
                   }}
-                  className="w-full accent-sky-400"
+                  className="w-full accent-[#e62e2e]"
                 />
               </div>
             </div>
           </div>
 
           {/* Free Joystick Touch Area Controls */}
-          <div className="mt-2 rounded-xl border border-emerald-500/45 bg-slate-900/90 px-2.5 py-2">
+          <div className="mt-2 border border-[#66bb6a]/40 bg-[#1b0a0a] px-2.5 py-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="font-display text-[10px] font-black tracking-wider text-emerald-300">
+                <span className="font-mono text-[10px] font-bold tracking-wider text-[#a5d6a7]">
                   LEFT JOYSTICK TOUCH AREA
                 </span>
                 <button
@@ -2540,25 +2588,25 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                     next.floatingJoystick = !next.floatingJoystick;
                     onUpdateLayout(next);
                   }}
-                  className={`cursor-pointer rounded border px-2 py-0.5 font-display text-[9px] font-black transition ${
+                  className={`cursor-pointer border px-2 py-0.5 font-mono text-[9px] font-bold transition ${
                     layout.floatingJoystick
-                      ? 'border-emerald-400 bg-emerald-500/25 text-emerald-200'
-                      : 'border-slate-600 bg-slate-800 text-slate-300'
+                      ? 'border-[#66bb6a] bg-[#66bb6a]/20 text-[#a5d6a7]'
+                      : 'border-[#e62e2e]/30 bg-[#140808] text-[#fdeaea]/70'
                   }`}
                 >
                   {layout.floatingJoystick ? 'FREE FLOAT: ON' : 'LOCKED STICK'}
                 </button>
               </div>
-              <span className="text-[9px] text-slate-400">
+              <span className="font-mono text-[9px] text-[#fdeaea]/50">
                 {layout.floatingJoystick ? 'Drag amber corner handle or sliders' : 'Switch to Free Float to touch anywhere'}
               </span>
             </div>
             {layout.floatingJoystick && (
               <div className="mt-1.5 grid grid-cols-2 gap-2.5">
                 <div>
-                  <div className="flex justify-between text-[9px] font-bold text-slate-300">
+                  <div className="flex justify-between font-mono text-[9px] font-bold text-[#fdeaea]/75">
                     <span>ZONE WIDTH</span>
-                    <span className="font-mono text-emerald-300">{Math.round(layout.joystickZoneWidth)}%</span>
+                    <span className="tabular-nums text-[#a5d6a7]">{Math.round(layout.joystickZoneWidth)}%</span>
                   </div>
                   <input
                     type="range"
@@ -2570,13 +2618,13 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                       next.joystickZoneWidth = Number(e.target.value);
                       onUpdateLayout(next);
                     }}
-                    className="mt-0.5 w-full accent-emerald-400"
+                    className="mt-0.5 w-full accent-[#66bb6a]"
                   />
                 </div>
                 <div>
-                  <div className="flex justify-between text-[9px] font-bold text-slate-300">
+                  <div className="flex justify-between font-mono text-[9px] font-bold text-[#fdeaea]/75">
                     <span>ZONE HEIGHT</span>
-                    <span className="font-mono text-emerald-300">{Math.round(layout.joystickZoneHeight)}%</span>
+                    <span className="tabular-nums text-[#a5d6a7]">{Math.round(layout.joystickZoneHeight)}%</span>
                   </div>
                   <input
                     type="range"
@@ -2588,7 +2636,7 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                       next.joystickZoneHeight = Number(e.target.value);
                       onUpdateLayout(next);
                     }}
-                    className="mt-0.5 w-full accent-emerald-400"
+                    className="mt-0.5 w-full accent-[#66bb6a]"
                   />
                 </div>
               </div>
@@ -2598,7 +2646,7 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
           {/* Presets, Aim Assist & Reset All */}
           <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5">
             <div className="flex flex-wrap items-center gap-1">
-              <span className="mr-1 font-display text-[9px] font-bold text-slate-400">PRESETS:</span>
+              <span className="mr-1 font-mono text-[9px] font-bold text-[#fdeaea]/55">PRESETS:</span>
               {(
                 [
                   ['default', 'DEFAULT'],
@@ -2610,7 +2658,7 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                   key={preset}
                   type="button"
                   onClick={() => onUpdateLayout(getPresetMobileLayout(preset))}
-                  className="cursor-pointer rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 font-display text-[9px] font-bold text-slate-200 hover:border-amber-400"
+                  className="cursor-pointer border border-[#e62e2e]/30 bg-[#1b0a0a] px-2 py-1 font-mono text-[9px] font-bold text-[#fdeaea]/85 hover:border-[#e62e2e]"
                 >
                   {label}
                 </button>
@@ -2618,10 +2666,10 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
               <button
                 type="button"
                 onClick={() => engine?.setAimAssist(!hud.aimAssist)}
-                className={`cursor-pointer rounded-lg border px-2 py-1 font-display text-[9px] font-black transition ${
+                className={`cursor-pointer border px-2 py-1 font-mono text-[9px] font-bold transition ${
                   hud.aimAssist
-                    ? 'border-sky-400 bg-sky-500/20 text-sky-200'
-                    : 'border-slate-700 bg-slate-900 text-slate-400'
+                    ? 'border-[#66bb6a] bg-[#66bb6a]/20 text-[#a5d6a7]'
+                    : 'border-[#e62e2e]/30 bg-[#1b0a0a] text-[#fdeaea]/55'
                 }`}
               >
                 AIM ASSIST: {hud.aimAssist ? 'ON' : 'OFF'}
@@ -2630,7 +2678,7 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
             <button
               type="button"
               onClick={() => onUpdateLayout(cloneMobileLayout(DEFAULT_MOBILE_LAYOUT))}
-              className="flex cursor-pointer items-center gap-1 rounded-lg border border-rose-500/60 bg-rose-950/50 px-2.5 py-1 font-display text-[9px] font-black text-rose-200 hover:bg-rose-900/60"
+              className="flex cursor-pointer items-center gap-1 border border-[#e62e2e]/70 bg-[#e62e2e]/15 px-2.5 py-1 font-mono text-[9px] font-bold text-[#fdeaea] hover:bg-[#e62e2e] hover:text-[#140808]"
             >
               <RotateCcw className="h-3 w-3" />
               <span>RESET ALL</span>
@@ -2700,12 +2748,12 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
   const bannerToneCls =
     hud.banner?.tone === 'rose'
-      ? 'border-rose-500/80 text-rose-300'
+      ? 'border-[#e62e2e] text-[#e62e2e]'
       : hud.banner?.tone === 'amber'
-        ? 'border-amber-400/80 text-amber-300'
+        ? 'border-amber-400/85 text-amber-300'
         : hud.banner?.tone === 'cyan'
-          ? 'border-cyan-400/80 text-cyan-300'
-          : 'border-emerald-400/80 text-emerald-300';
+          ? 'border-[#fdeaea]/65 text-[#fdeaea]'
+          : 'border-[#66bb6a] text-[#a5d6a7]';
 
   const showMobileHud = hud.isMobile || customizingMobileHud;
 
@@ -2837,11 +2885,11 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           } fixed left-1/2 top-1/3 z-30 -translate-x-1/2 -translate-y-1/2`}
         >
           {hud.allDownedAwaitingAdmin && hud.isAdminDev ? (
-            <div className="w-80 max-w-[92vw] rounded-xl border-2 border-amber-400/90 bg-slate-950/95 px-4 py-3.5 text-center shadow-2xl">
-              <div className="font-display text-xs font-black uppercase tracking-widest text-amber-400">
+            <div className="w-80 max-w-[92vw] border-2 border-amber-400/90 bg-[#140808]/95 px-4 py-3.5 text-center shadow-2xl">
+              <div className="font-mono text-xs font-bold uppercase tracking-widest text-amber-300">
                 ADMIN LAST STAND
               </div>
-              <div className="mt-1 text-xs font-semibold text-slate-200">
+              <div className="mt-1 text-xs font-semibold text-[#fdeaea]/85">
                 {hud.coop.inGame && hud.coop.players.length > 1
                   ? 'All SWAT officers are down. Revive before mission failure?'
                   : 'You are down. Use Admin Revive before mission failure?'}
@@ -2852,14 +2900,14 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                     <button
                       type="button"
                       onClick={() => engine?.devLastStandRevive(true)}
-                      className="w-full rounded-lg bg-emerald-500 px-3 py-2 font-display text-xs font-black tracking-wider text-slate-950 shadow transition hover:bg-emerald-400 active:scale-[0.98]"
+                      className="w-full cursor-pointer border border-[#66bb6a] bg-[#66bb6a] px-3 py-2 font-mono text-xs font-bold tracking-wider text-[#140808] transition hover:bg-[#a5d6a7]"
                     >
                       REVIVE FULL SQUAD (FULL HP)
                     </button>
                     <button
                       type="button"
                       onClick={() => engine?.devLastStandRevive(false)}
-                      className="w-full rounded-lg bg-amber-400 px-3 py-1.5 font-display text-[11px] font-black tracking-wider text-slate-950 shadow transition hover:bg-amber-300 active:scale-[0.98]"
+                      className="w-full cursor-pointer border border-amber-400 bg-amber-400 px-3 py-1.5 font-mono text-[11px] font-bold tracking-wider text-[#140808] transition hover:bg-amber-300"
                     >
                       REVIVE SELF ONLY
                     </button>
@@ -2868,7 +2916,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   <button
                     type="button"
                     onClick={() => engine?.devLastStandRevive(false)}
-                    className="w-full rounded-lg bg-emerald-500 px-3 py-2 font-display text-xs font-black tracking-wider text-slate-950 shadow transition hover:bg-emerald-400 active:scale-[0.98]"
+                    className="w-full cursor-pointer border border-[#66bb6a] bg-[#66bb6a] px-3 py-2 font-mono text-xs font-bold tracking-wider text-[#140808] transition hover:bg-[#a5d6a7]"
                   >
                     ADMIN REVIVE (FULL HP)
                   </button>
@@ -2876,18 +2924,18 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 <button
                   type="button"
                   onClick={() => engine?.devLastStandFailMission()}
-                  className="w-full rounded-lg border border-rose-500/70 bg-rose-950/80 px-3 py-1.5 font-display text-[11px] font-bold tracking-wider text-rose-200 transition hover:bg-rose-900/90 active:scale-[0.98]"
+                  className="w-full cursor-pointer border border-[#e62e2e]/70 bg-[#e62e2e]/15 px-3 py-1.5 font-mono text-[11px] font-bold tracking-wider text-[#fdeaea] transition hover:bg-[#e62e2e] hover:text-[#140808]"
                 >
                   FAIL MISSION
                 </button>
               </div>
             </div>
           ) : (
-            <div className="w-72 rounded-xl border-2 border-rose-500/90 bg-slate-950/92 px-4 py-2.5 text-center shadow-2xl">
-              <div className="font-display text-sm font-black tracking-wider text-rose-400">
+            <div className="w-72 border-2 border-[#e62e2e] bg-[#140808]/95 px-4 py-2.5 text-center shadow-2xl">
+              <div className="font-display text-base tracking-wider text-[#e62e2e]">
                 {hud.allDownedAwaitingAdmin ? 'ALL OFFICERS DOWN' : 'OFFICER DOWN'}
               </div>
-              <div className="mt-0.5 text-[11px] font-semibold text-slate-200">
+              <div className="mt-0.5 text-[11px] font-semibold text-[#fdeaea]/85">
                 {hud.revivedByProgress
                   ? `SWAT ${hud.revivedByProgress.byName} IS REVIVING YOU...`
                   : hud.allDownedAwaitingAdmin
@@ -2895,9 +2943,9 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                     : 'Awaiting SWAT teammate revive — hold still!'}
               </div>
               {hud.revivedByProgress && (
-                <div className="mt-2 h-2 w-full overflow-hidden rounded bg-slate-800">
+                <div className="mt-2 h-2 w-full overflow-hidden border border-[#e62e2e]/30 bg-[#1b0a0a]">
                   <div
-                    className="h-full bg-emerald-400 transition-all duration-75"
+                    className="h-full bg-[#66bb6a] transition-all duration-75"
                     style={{ width: `${Math.round(hud.revivedByProgress.progress * 100)}%` }}
                   />
                 </div>
@@ -2934,10 +2982,10 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             className="fixed left-3 top-3 flex flex-col gap-2"
             style={{ transform: `scale(${uiScale.hudScale})`, transformOrigin: 'top left' }}
           >
-            <div className="pointer-events-auto relative w-44 overflow-hidden rounded-xl border-2 border-emerald-500/60 bg-slate-950/92 shadow-[0_0_24px_rgba(16,185,129,0.24)]">
-              <div className="flex items-center justify-between border-b border-emerald-500/25 bg-slate-900/90 px-2 py-1">
-                <span className="flex items-center gap-1 font-display text-[8px] font-black tracking-wider text-emerald-300">
-                  <MapIcon className="h-2.5 w-2.5" />
+            <div className="pointer-events-auto relative w-44 overflow-hidden border border-[rgba(230,46,46,0.55)] bg-[#140808]/92 shadow-[0_0_24px_rgba(230,46,46,0.16)]">
+              <div className="flex items-center justify-between border-b border-[rgba(230,46,46,0.3)] bg-[#1b0a0a] px-2 py-1">
+                <span className="flex items-center gap-1 font-mono text-[9px] font-bold tracking-wider text-[#fdeaea]">
+                  <MapIcon className="h-2.5 w-2.5 text-[#e62e2e]" />
                   <span>MINIMAP</span>
                 </span>
                 <div className="flex items-center gap-1">
@@ -2946,7 +2994,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                     onMouseDown={(e) => e.stopPropagation()}
                     onClick={() => engine?.toggleMinimapMode()}
                     title="Switch between Follow Radar and Full-Arena Overview"
-                    className="cursor-pointer rounded border border-emerald-500/45 bg-slate-950 px-1.5 py-0.5 font-display text-[7px] font-black tracking-wider text-emerald-200 transition hover:bg-emerald-950/70"
+                    className="cursor-pointer border border-[rgba(230,46,46,0.45)] bg-[#140808] px-1.5 py-0.5 font-mono text-[8px] font-bold tracking-wider text-[#fdeaea] transition hover:border-[#e62e2e] hover:bg-[#e62e2e] hover:text-[#140808]"
                   >
                     {hud.minimapMode === 'full' ? 'FULL' : 'FOLLOW'}
                   </button>
@@ -2955,7 +3003,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                     onMouseDown={(e) => e.stopPropagation()}
                     onClick={() => engine?.toggleMinimapExpanded()}
                     title="Expand Full Tactical Map [TAB]"
-                    className="cursor-pointer rounded border border-cyan-500/45 bg-slate-950 px-1 py-0.5 font-mono text-[7px] font-bold text-cyan-200 transition hover:bg-cyan-950/70"
+                    className="cursor-pointer border border-[rgba(230,46,46,0.45)] bg-[#140808] px-1 py-0.5 font-mono text-[8px] font-bold text-[#e62e2e] transition hover:border-[#e62e2e] hover:bg-[#e62e2e] hover:text-[#140808]"
                   >
                     TAB
                   </button>
@@ -2967,16 +3015,16 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 title="Click or press [TAB] to toggle Full Tactical Map Overlay"
                 className="relative h-40 w-full cursor-pointer p-1"
               >
-                <canvas ref={onBindRadar} width={220} height={220} className="h-full w-full rounded-lg" />
+                <canvas ref={onBindRadar} width={220} height={220} className="h-full w-full" />
                 {hud.zombieClusterStats.clusterCount > 0 && (
-                  <span className="pointer-events-none absolute right-2 top-2 rounded border border-rose-400/70 bg-rose-950/90 px-1.5 py-0.5 font-mono text-[8px] font-black text-rose-200 shadow">
+                  <span className="pointer-events-none absolute right-2 top-2 border border-[#e62e2e] bg-[#140808]/94 px-1.5 py-0.5 font-mono text-[8px] font-bold text-[#fdeaea] shadow">
                     {hud.zombieClusterStats.clusterCount} SWARM{hud.zombieClusterStats.clusterCount > 1 ? 'S' : ''} • MAX ×
                     {hud.zombieClusterStats.largestCluster}
                   </span>
                 )}
               </div>
-              <div className="flex items-center justify-between border-t border-slate-800/90 bg-slate-950/95 px-2 py-1 font-mono text-[8px] text-slate-300">
-                <span className="flex items-center gap-1 text-emerald-300">
+              <div className="flex items-center justify-between border-t border-[rgba(230,46,46,0.28)] bg-[#1b0a0a] px-2 py-1 font-mono text-[8px] tabular-nums text-[#fdeaea]/75">
+                <span className="flex items-center gap-1 text-[#a5d6a7]">
                   <Compass className="h-2.5 w-2.5" />
                   {hud.playerCoords.heading}
                 </span>
@@ -2989,28 +3037,28 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
             {hud.bounty && (
               <div
-                className={`w-56 rounded-lg border px-2.5 py-2 text-xs shadow-lg ${
+                className={`w-56 border px-2.5 py-2 text-xs shadow-lg ${
                   hud.bounty.completed
-                    ? 'border-emerald-500/75 bg-emerald-950/75'
+                    ? 'border-[#66bb6a] bg-[#140808]/94'
                     : hud.bounty.failed
-                      ? 'border-rose-500/55 bg-slate-950/88 opacity-80'
-                      : 'border-amber-400/55 bg-slate-950/90'
+                      ? 'border-[#e62e2e]/60 bg-[#140808]/88 opacity-80'
+                      : 'border-[rgba(230,46,46,0.5)] bg-[#140808]/92'
                 }`}
               >
-                <div className="flex items-center justify-between font-display text-[10px] font-black text-amber-300">
+                <div className="flex items-center justify-between font-mono text-[10px] font-bold text-[#e62e2e]">
                   <span>{hud.coop.roomCode ? `SQUAD OBJECTIVE (W${hud.wave})` : `WAVE ${hud.wave} OBJECTIVE`}</span>
-                  <span className="rounded bg-amber-400/15 px-1.5 py-0.5 text-amber-200">
+                  <span className="border border-amber-400/45 bg-[#1b0a0a] px-1.5 py-0.5 tabular-nums text-amber-300">
                     +${hud.bounty.reward.toLocaleString()}
                   </span>
                 </div>
-                <div className="mt-1 text-[11px] font-semibold text-slate-100">{hud.bounty.title}</div>
-                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                <div className="mt-1 text-[11px] font-semibold text-[#fdeaea]">{hud.bounty.title}</div>
+                <div className="mt-1.5 h-1.5 w-full overflow-hidden bg-[#240e0e]">
                   <div
                     className={`h-full transition-all duration-150 ${
                       hud.bounty.completed
-                        ? 'bg-emerald-400'
+                        ? 'bg-[#66bb6a]'
                         : hud.bounty.failed
-                          ? 'bg-rose-500'
+                          ? 'bg-[#e62e2e]'
                           : 'bg-amber-400'
                     }`}
                     style={{
@@ -3026,14 +3074,14 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                     }}
                   />
                 </div>
-                <div className="mt-1 flex items-center justify-between text-[10px]">
+                <div className="mt-1 flex items-center justify-between font-mono text-[10px]">
                   <span
-                    className={`font-display font-bold ${
+                    className={`font-bold tabular-nums ${
                       hud.bounty.completed
-                        ? 'text-emerald-300'
+                        ? 'text-[#a5d6a7]'
                         : hud.bounty.failed
-                          ? 'text-rose-400'
-                          : 'text-slate-300'
+                          ? 'text-[#e62e2e]'
+                          : 'text-[#fdeaea]/75'
                     }`}
                   >
                     {hud.bounty.completed
@@ -3047,7 +3095,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                           : `${hud.bounty.progress} / ${hud.bounty.target}`}
                   </span>
                   {hud.comboCount >= 3 && (
-                    <span className="font-display font-bold text-amber-400">
+                    <span className="font-bold text-amber-300">
                       COMBO {hud.comboCount} ({hud.comboMult}x)
                     </span>
                   )}
@@ -3055,7 +3103,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               </div>
             )}
 
-            <div className="w-fit rounded border border-slate-800 bg-slate-950/85 px-2 py-0.5 font-mono text-[10px] text-slate-400">
+            <div className="w-fit border border-[rgba(230,46,46,0.34)] bg-[#140808]/90 px-2 py-0.5 font-mono text-[10px] tabular-nums text-[#fdeaea]/65">
               {hud.fps} FPS • {MAP_NAMES[hud.mapStage]}
             </div>
           </div>
@@ -3065,25 +3113,25 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             className="fixed left-1/2 top-3 flex -translate-x-1/2 flex-col items-center gap-2"
             style={{ transform: `scale(${uiScale.hudScale})`, transformOrigin: 'top center' }}
           >
-            <div className="flex items-center gap-4 rounded-xl border border-slate-700/80 bg-slate-950/90 px-5 py-2 shadow-lg">
+            <div className="flex items-center gap-4 border border-[rgba(230,46,46,0.5)] bg-[#140808]/92 px-5 py-2 shadow-lg">
               <div className="text-center">
-                <div className="text-[10px] font-bold tracking-widest text-slate-400">WAVE</div>
-                <div className="font-display text-lg font-black text-emerald-400">{hud.wave}</div>
+                <div className="font-mono text-[9px] font-bold tracking-[0.16em] text-[#fdeaea]/55">WAVE</div>
+                <div className="font-display text-xl leading-tight text-[#a5d6a7]">{hud.wave}</div>
               </div>
-              <div className="h-7 w-px bg-slate-800" />
+              <div className="h-7 w-px bg-[rgba(230,46,46,0.28)]" />
               <div className="text-center">
-                <div className="text-[10px] font-bold tracking-widest text-slate-400">HOSTILES</div>
-                <div className="font-display text-lg font-black text-rose-400">{hud.zombiesRemaining}</div>
+                <div className="font-mono text-[9px] font-bold tracking-[0.16em] text-[#fdeaea]/55">HOSTILES</div>
+                <div className="font-display text-xl leading-tight text-[#e62e2e]">{hud.zombiesRemaining}</div>
               </div>
-              <div className="h-7 w-px bg-slate-800" />
+              <div className="h-7 w-px bg-[rgba(230,46,46,0.28)]" />
               <div className="text-center">
-                <div className="text-[10px] font-bold tracking-widest text-slate-400">CREDITS</div>
-                <div className="font-display text-lg font-black text-amber-300">${hud.credits.toLocaleString()}</div>
+                <div className="font-mono text-[9px] font-bold tracking-[0.16em] text-[#fdeaea]/55">CREDITS</div>
+                <div className="font-display text-xl leading-tight text-amber-300">${hud.credits.toLocaleString()}</div>
               </div>
-              <div className="h-7 w-px bg-slate-800" />
+              <div className="h-7 w-px bg-[rgba(230,46,46,0.28)]" />
               <div className="text-center">
-                <div className="text-[10px] font-bold tracking-widest text-slate-400">SCORE</div>
-                <div className="font-display text-base font-bold text-slate-100">{hud.score.toLocaleString()}</div>
+                <div className="font-mono text-[9px] font-bold tracking-[0.16em] text-[#fdeaea]/55">SCORE</div>
+                <div className="font-display text-lg leading-tight text-[#fdeaea]">{hud.score.toLocaleString()}</div>
               </div>
             </div>
 
@@ -3091,17 +3139,17 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             {(hud.rapidFireTimer > 0 || hud.instaKillTimer > 0 || hud.doubleCreditsTimer > 0) && (
               <div className="flex gap-2">
                 {hud.rapidFireTimer > 0 && (
-                  <span className="rounded-md border border-cyan-400/70 bg-slate-950/90 px-2.5 py-0.5 font-display text-[11px] font-bold text-cyan-300">
+                  <span className="border border-cyan-400/75 bg-[#140808]/94 px-2.5 py-0.5 font-mono text-[11px] font-bold tabular-nums text-cyan-300">
                     RAPID FIRE {hud.rapidFireTimer.toFixed(1)}s
                   </span>
                 )}
                 {hud.instaKillTimer > 0 && (
-                  <span className="rounded-md border border-rose-500/70 bg-slate-950/90 px-2.5 py-0.5 font-display text-[11px] font-bold text-rose-300">
+                  <span className="border border-[#e62e2e] bg-[#140808]/94 px-2.5 py-0.5 font-mono text-[11px] font-bold tabular-nums text-[#e62e2e]">
                     INSTA-KILL {hud.instaKillTimer.toFixed(1)}s
                   </span>
                 )}
                 {hud.doubleCreditsTimer > 0 && (
-                  <span className="rounded-md border border-amber-400/70 bg-slate-950/90 px-2.5 py-0.5 font-display text-[11px] font-bold text-amber-300">
+                  <span className="border border-amber-400/75 bg-[#140808]/94 px-2.5 py-0.5 font-mono text-[11px] font-bold tabular-nums text-amber-300">
                     2X CREDITS {hud.doubleCreditsTimer.toFixed(1)}s
                   </span>
                 )}
@@ -3114,31 +3162,31 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               const pct = Math.max(0, Math.min(100, (hud.randomEvent.timer / Math.max(1, hud.randomEvent.duration)) * 100));
               const themeClass =
                 evtDef.accentColor === 'cyan'
-                  ? 'border-cyan-400/80 bg-cyan-950/92 text-cyan-200 shadow-[0_0_18px_rgba(34,211,238,0.28)]'
+                  ? 'border-cyan-400/80 bg-[#140808]/95 text-cyan-200'
                   : evtDef.accentColor === 'amber'
-                    ? 'border-amber-400/80 bg-amber-950/92 text-amber-200 shadow-[0_0_18px_rgba(251,191,36,0.28)]'
+                    ? 'border-amber-400/80 bg-[#140808]/95 text-amber-200'
                     : evtDef.accentColor === 'emerald'
-                      ? 'border-emerald-400/80 bg-emerald-950/92 text-emerald-200 shadow-[0_0_18px_rgba(52,211,153,0.28)]'
-                      : 'border-fuchsia-400/80 bg-fuchsia-950/92 text-fuchsia-200 shadow-[0_0_18px_rgba(232,121,249,0.28)]';
+                      ? 'border-[#66bb6a] bg-[#140808]/95 text-[#a5d6a7]'
+                      : 'border-fuchsia-400/80 bg-[#140808]/95 text-fuchsia-200';
               const barClass =
                 evtDef.accentColor === 'cyan'
                   ? 'bg-cyan-400'
                   : evtDef.accentColor === 'amber'
                     ? 'bg-amber-400'
                     : evtDef.accentColor === 'emerald'
-                      ? 'bg-emerald-400'
+                      ? 'bg-[#66bb6a]'
                       : 'bg-fuchsia-400';
               return (
-                <div className={`w-80 rounded-lg border px-3 py-1.5 ${themeClass}`}>
-                  <div className="flex items-center justify-between gap-2 font-display text-[11px] font-black">
+                <div className={`w-80 border px-3 py-1.5 shadow-lg ${themeClass}`}>
+                  <div className="flex items-center justify-between gap-2 font-mono text-[11px] font-bold">
                     <span className="flex items-center gap-1.5">
                       <Sparkles className="h-3.5 w-3.5 shrink-0" />
                       <span>RANDOM EVENT: {evtDef.name}</span>
                     </span>
-                    <span className="font-mono text-xs">{hud.randomEvent.timer.toFixed(1)}s</span>
+                    <span className="tabular-nums text-xs">{hud.randomEvent.timer.toFixed(1)}s</span>
                   </div>
-                  <div className="mt-0.5 text-[10px] font-medium text-slate-200/90">{evtDef.summary}</div>
-                  <div className="mt-1 h-1.5 w-full overflow-hidden rounded bg-slate-900/90">
+                  <div className="mt-0.5 text-[10px] font-medium text-[#fdeaea]/80">{evtDef.summary}</div>
+                  <div className="mt-1 h-1.5 w-full overflow-hidden bg-[#240e0e]">
                     <div className={`h-full transition-all duration-100 ${barClass}`} style={{ width: `${pct}%` }} />
                   </div>
                 </div>
@@ -3159,19 +3207,19 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   {activeBosses.map((b) => (
                     <div
                       key={b.id}
-                      className={`${activeBosses.length > 1 ? 'w-64' : 'w-80'} rounded-lg border border-rose-500/70 bg-slate-950/92 px-3 py-1.5 shadow-lg`}
+                      className={`${activeBosses.length > 1 ? 'w-64' : 'w-80'} border border-[#e62e2e] bg-[#140808]/95 px-3 py-1.5 shadow-lg`}
                     >
-                      <div className="flex items-center justify-between font-display text-[11px] font-black text-rose-300">
-                        <span className="truncate">
+                      <div className="flex items-center justify-between font-mono text-[11px] font-bold text-[#fdeaea]">
+                        <span className="truncate text-[#e62e2e]">
                           {b.name} {b.enraged ? '• ENRAGED' : ''}
                         </span>
-                        <span className="ml-2 shrink-0">
+                        <span className="ml-2 shrink-0 tabular-nums">
                           {b.hp.toLocaleString()} / {b.maxHp.toLocaleString()}
                         </span>
                       </div>
-                      <div className="mt-1 h-2 w-full overflow-hidden rounded bg-slate-800">
+                      <div className="mt-1 h-2 w-full overflow-hidden bg-[#240e0e]">
                         <div
-                          className="h-full bg-rose-500 transition-all duration-100"
+                          className="h-full bg-[#e62e2e] transition-all duration-100"
                           style={{ width: `${(b.hp / Math.max(1, b.maxHp)) * 100}%` }}
                         />
                       </div>
@@ -3182,46 +3230,46 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             })()}
 
             {isLowHealth && (
-              <div className="warn-flash rounded-lg border-2 border-rose-500 bg-rose-950/92 px-4 py-1.5 text-center shadow-[0_0_20px_rgba(244,63,94,0.55)]">
-                <div className="font-display text-xs font-black tracking-wider text-rose-200">
+              <div className="warn-flash border-2 border-[#e62e2e] bg-[#140808]/95 px-4 py-1.5 text-center shadow-[0_0_20px_rgba(230,46,46,0.55)]">
+                <div className="font-mono text-xs font-bold tracking-wider text-[#fdeaea]">
                   LOW HEALTH ({hud.hp} / {hud.maxHp} HP) — USE MEDKIT IN ARMORY [B]
                 </div>
               </div>
             )}
 
             {isOutOfStamina && (
-              <div className="warn-flash rounded-lg border-2 border-orange-500 bg-orange-950/92 px-4 py-1.5 text-center shadow-[0_0_20px_rgba(249,115,22,0.55)]">
-                <div className="font-display text-xs font-black tracking-wider text-orange-200">
+              <div className="warn-flash border-2 border-orange-500 bg-[#140808]/95 px-4 py-1.5 text-center shadow-[0_0_20px_rgba(249,115,22,0.5)]">
+                <div className="font-mono text-xs font-bold tracking-wider text-orange-200">
                   OUT OF STAMINA ({Math.round(hud.stamina)}%) — RECOVERING BREATH
                 </div>
               </div>
             )}
 
             {isLowStamina && (
-              <div className="warn-flash rounded-lg border border-amber-400 bg-amber-950/90 px-4 py-1.5 text-center shadow-[0_0_16px_rgba(245,158,11,0.4)]">
-                <div className="font-display text-xs font-black tracking-wider text-amber-200">
+              <div className="warn-flash border border-amber-400 bg-[#140808]/94 px-4 py-1.5 text-center">
+                <div className="font-mono text-xs font-bold tracking-wider text-amber-200">
                   LOW STAMINA ({Math.round(hud.stamina)}%) — RELEASE SHIFT TO RECOVER
                 </div>
               </div>
             )}
 
             {outOfAmmo && (
-              <div className="warn-flash rounded-lg border border-amber-400 bg-amber-950/92 px-4 py-1 text-center shadow-lg">
-                <div className="font-display text-xs font-black tracking-wider text-amber-200">
+              <div className="warn-flash border border-amber-400 bg-[#140808]/95 px-4 py-1 text-center shadow-lg">
+                <div className="font-mono text-xs font-bold tracking-wider text-amber-200">
                   OUT OF AMMO ({curWep.shortName}) — SWITCH WEAPON OR BUY AMMO [B]
                 </div>
               </div>
             )}
 
             {hud.banner && (
-              <div className={`rounded-lg border bg-slate-950/92 px-4 py-1.5 text-center shadow-lg ${bannerToneCls}`}>
-                <div className="font-display text-xs font-black tracking-wider">{hud.banner.title}</div>
-                <div className="text-[11px] text-slate-300">{hud.banner.subtitle}</div>
+              <div className={`border bg-[#140808]/94 px-4 py-1.5 text-center shadow-lg ${bannerToneCls}`}>
+                <div className="font-display text-sm tracking-wider">{hud.banner.title}</div>
+                <div className="font-mono text-[11px] text-[#fdeaea]/75">{hud.banner.subtitle}</div>
               </div>
             )}
 
             {hud.toast && (
-              <div className="rounded-md border border-slate-700 bg-slate-950/90 px-3 py-1 text-xs font-bold text-slate-100">
+              <div className="border border-[rgba(230,46,46,0.5)] bg-[#140808]/94 px-3 py-1 font-mono text-xs font-bold text-[#fdeaea]">
                 {hud.toast}
               </div>
             )}
@@ -3235,7 +3283,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             <div className="flex gap-1.5">
               <button
                 onClick={onOpenShop}
-                className="flex-1 cursor-pointer rounded-lg border border-amber-400/60 bg-slate-950/90 py-1 font-display text-[10px] font-bold text-amber-300 hover:bg-slate-900"
+                className="flex-1 cursor-pointer border border-[#e62e2e] bg-[#e62e2e] py-1 font-mono text-[10px] font-bold tracking-wider text-[#140808] transition hover:bg-[#ff4242]"
               >
                 ARMORY [B]
               </button>
@@ -3243,7 +3291,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 type="button"
                 onClick={() => engine?.togglePause()}
                 title="Pause Match [P / Esc]"
-                className="cursor-pointer rounded-lg border border-slate-600 bg-slate-950/90 px-2.5 py-1 font-display text-[10px] font-bold text-slate-200 hover:border-amber-400 hover:text-amber-300"
+                className="cursor-pointer border border-[rgba(230,46,46,0.45)] bg-[#140808]/92 px-2.5 py-1 font-mono text-[10px] font-bold text-[#fdeaea] transition hover:border-[#e62e2e] hover:bg-[#1b0a0a]"
               >
                 [P]
               </button>
@@ -3251,10 +3299,10 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
             <button
               onClick={onToggleFlashlight}
-              className={`cursor-pointer rounded-lg border px-2.5 py-1 font-display text-[10px] font-bold transition ${
+              className={`cursor-pointer border px-2.5 py-1 font-mono text-[10px] font-bold tracking-wider transition ${
                 hud.flashlightOn
-                  ? 'border-amber-300/70 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25'
-                  : 'border-slate-700/80 bg-slate-950/90 text-slate-400 hover:text-slate-200'
+                  ? 'border-amber-400/80 bg-[#1b0a0a]/94 text-amber-200 hover:bg-[#240e0e]'
+                  : 'border-[rgba(230,46,46,0.35)] bg-[#140808]/92 text-[#fdeaea]/65 hover:border-[#e62e2e] hover:text-[#fdeaea]'
               }`}
             >
               [L] FLASHLIGHT: {hud.flashlightOn ? 'ON' : 'OFF'}
@@ -3264,10 +3312,10 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               type="button"
               onMouseDown={(e) => e.stopPropagation()}
               onClick={() => engine?.toggleThirdPerson()}
-              className={`cursor-pointer rounded-lg border px-2.5 py-1 font-display text-[10px] font-bold transition ${
+              className={`cursor-pointer border px-2.5 py-1 font-mono text-[10px] font-bold tracking-wider transition ${
                 hud.thirdPerson
-                  ? 'border-sky-400/80 bg-sky-500/20 text-sky-200 hover:bg-sky-500/30'
-                  : 'border-slate-700/80 bg-slate-950/90 text-slate-400 hover:text-slate-200'
+                  ? 'border-[#e62e2e] bg-[#e62e2e]/20 text-[#fdeaea] hover:bg-[#e62e2e]/30'
+                  : 'border-[rgba(230,46,46,0.35)] bg-[#140808]/92 text-[#fdeaea]/65 hover:border-[#e62e2e] hover:text-[#fdeaea]'
               }`}
             >
               [F5] SWAT CAM: {hud.thirdPerson ? '3RD' : '1ST'}
@@ -3277,19 +3325,19 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               type="button"
               onMouseDown={(e) => e.stopPropagation()}
               onClick={() => engine?.inspectWeapon()}
-              className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1 font-display text-[10px] font-bold transition ${
+              className={`flex cursor-pointer items-center justify-center gap-1.5 border px-2.5 py-1 font-mono text-[10px] font-bold tracking-wider transition ${
                 hud.inspectingWeapon
-                  ? 'border-emerald-400/85 bg-emerald-500/25 text-emerald-200 hover:bg-emerald-500/35'
-                  : 'border-slate-700/80 bg-slate-950/90 text-slate-200 hover:border-emerald-400/70 hover:text-emerald-200'
+                  ? 'border-[#66bb6a] bg-[#66bb6a]/20 text-[#a5d6a7]'
+                  : 'border-[rgba(230,46,46,0.35)] bg-[#140808]/92 text-[#fdeaea]/85 hover:border-[#e62e2e] hover:text-[#fdeaea]'
               }`}
             >
-              <Search className="h-3 w-3" />
+              <Search className="h-3 w-3 text-[#e62e2e]" />
               <span>{hud.inspectingWeapon ? 'INSPECTING...' : '[I] INSPECT WEAPON'}</span>
             </button>
 
             <button
               onClick={onToggleDocsCover}
-              className="cursor-pointer rounded-lg border border-blue-400/60 bg-slate-950/90 px-2.5 py-1 font-display text-[10px] font-bold text-blue-200 hover:bg-blue-950/50"
+              className="cursor-pointer border border-[rgba(230,46,46,0.35)] bg-[#140808]/92 px-2.5 py-1 font-mono text-[10px] font-bold tracking-wider text-[#fdeaea]/85 transition hover:border-[#e62e2e] hover:bg-[#1b0a0a]"
             >
               [2×O] DOCS COVER
             </button>
@@ -3299,7 +3347,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 type="button"
                 onMouseDown={(e) => e.stopPropagation()}
                 onClick={() => engine?.devTogglePanel(true)}
-                className="flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-amber-300/85 bg-gradient-to-r from-amber-500/25 via-yellow-500/20 to-cyan-500/25 px-2.5 py-1 font-display text-[10px] font-black text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.28)] transition hover:brightness-115"
+                className="flex cursor-pointer items-center justify-center gap-1.5 border border-amber-400/85 bg-[#1b0a0a]/95 px-2.5 py-1 font-mono text-[10px] font-bold tracking-wider text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.22)] transition hover:bg-amber-400/20"
               >
                 <Crown className="h-3 w-3 text-amber-300" />
                 <span>[F9] ADMIN DEV</span>
@@ -3309,7 +3357,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             {hud.queuedToSpawn > 0 && (
               <button
                 onClick={onRushWave}
-                className="cursor-pointer rounded-lg border border-rose-500/60 bg-slate-950/90 px-2.5 py-1 font-display text-[10px] font-bold text-rose-300 hover:bg-rose-950/60"
+                className="cursor-pointer border border-[#e62e2e] bg-[#2b0b0b]/94 px-2.5 py-1 font-mono text-[10px] font-bold tracking-wider text-[#fdeaea] transition hover:bg-[#e62e2e] hover:text-[#140808]"
               >
                 [K] RUSH WAVE (+{Math.min(30, hud.queuedToSpawn)})
               </button>
@@ -3322,37 +3370,37 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             style={{ transform: `scale(${uiScale.hudScale})`, transformOrigin: 'bottom center' }}
           >
             {hud.currentWeapon === 'railgun' && hud.railgunCharge > 0.01 && (
-              <div className="w-56 rounded-lg border border-cyan-400/80 bg-slate-950/92 px-3 py-1.5">
-                <div className="flex justify-between font-display text-[10px] font-bold text-cyan-300">
+              <div className="w-56 border border-cyan-400/80 bg-[#140808]/94 px-3 py-1.5">
+                <div className="flex justify-between font-mono text-[10px] font-bold text-cyan-300">
                   <span>ARC-9 PLASMA CHARGE</span>
-                  <span>{Math.round(hud.railgunCharge * 100)}%</span>
+                  <span className="tabular-nums">{Math.round(hud.railgunCharge * 100)}%</span>
                 </div>
-                <div className="mt-1 h-2 w-full overflow-hidden rounded bg-slate-800">
+                <div className="mt-1 h-2 w-full overflow-hidden bg-[#240e0e]">
                   <div className="h-full bg-cyan-400" style={{ width: `${hud.railgunCharge * 100}%` }} />
                 </div>
               </div>
             )}
 
             {hud.npc.nearDowned && (
-              <div className="rounded-lg border border-rose-500/80 bg-slate-950/92 px-3.5 py-1.5 text-center text-xs font-bold text-rose-200">
+              <div className="border border-[#e62e2e] bg-[#140808]/95 px-3.5 py-1.5 text-center font-mono text-xs font-bold text-[#fdeaea]">
                 Hold [H] to Revive Squad Mate ($5,000) — {Math.round(hud.npc.reviveProgress * 100)}%
               </div>
             )}
 
             {hud.reviveTeammatePrompt && (
-              <div className="rounded-lg border border-sky-400/80 bg-slate-950/92 px-3.5 py-1.5 text-center text-xs font-bold text-sky-200">
+              <div className="border border-[#66bb6a] bg-[#140808]/95 px-3.5 py-1.5 text-center font-mono text-xs font-bold text-[#a5d6a7]">
                 Hold [H] to Revive SWAT {hud.reviveTeammatePrompt.name} — {Math.round(hud.reviveTeammatePrompt.progress * 100)}%
               </div>
             )}
 
             {hud.zipLinePrompt && (
-              <div className="rounded-lg border border-yellow-400/85 bg-slate-950/92 px-3.5 py-1.5 text-center text-xs shadow-lg">
-                <div className="font-display text-[11px] font-bold text-yellow-300">
+              <div className="border border-amber-400/85 bg-[#140808]/95 px-3.5 py-1.5 text-center text-xs shadow-lg">
+                <div className="font-mono text-[11px] font-bold text-amber-300">
                   {hud.zipLinePrompt.riding
                     ? `RIDING ZIP-LINE • ${hud.zipLinePrompt.label.toUpperCase()}`
                     : `AERIAL ZIP-LINE • ${hud.zipLinePrompt.label.toUpperCase()}`}
                 </div>
-                <div className="mt-0.5 text-slate-200">
+                <div className="mt-0.5 font-mono text-[11px] text-[#fdeaea]/85">
                   {hud.zipLinePrompt.riding
                     ? '[SPACE] or [E] Drop Off Early • Free Aim & Fire Enabled'
                     : '[E] Latch & Ride Across Sector'}
@@ -3362,30 +3410,30 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
             {hud.trapPrompt && (
               <div
-                className={`min-w-[260px] rounded-lg border bg-slate-950/94 px-3.5 py-1.5 text-center text-xs shadow-lg ${
+                className={`min-w-[260px] border bg-[#140808]/95 px-3.5 py-1.5 text-center text-xs shadow-lg ${
                   hud.trapPrompt.cooldownTimer > 0 || hud.trapPrompt.globalCooldown > 0
                     ? 'border-amber-400/80'
                     : hud.trapPrompt.kind === 'flame'
-                      ? 'border-orange-400/85'
+                      ? 'border-[#e62e2e]'
                       : hud.trapPrompt.kind === 'cryo'
                         ? 'border-cyan-300/85'
-                        : 'border-sky-400/85'
+                        : 'border-amber-300/85'
                 }`}
               >
                 <div
-                  className={`font-display text-[11px] font-bold ${
+                  className={`font-mono text-[11px] font-bold ${
                     hud.trapPrompt.cooldownTimer > 0 || hud.trapPrompt.globalCooldown > 0
                       ? 'text-amber-300'
                       : hud.trapPrompt.kind === 'flame'
-                        ? 'text-orange-300'
+                        ? 'text-[#e62e2e]'
                         : hud.trapPrompt.kind === 'cryo'
                           ? 'text-cyan-200'
-                          : 'text-sky-300'
+                          : 'text-amber-200'
                   }`}
                 >
                   {hud.trapPrompt.name.toUpperCase()} ({hud.trapPrompt.kind.toUpperCase()} TRAP)
                 </div>
-                <div className="mt-0.5 text-slate-200">
+                <div className="mt-0.5 font-mono text-[11px] text-[#fdeaea]/85">
                   {hud.trapPrompt.activeTimer > 0
                     ? `ACTIVE — ${Math.ceil(hud.trapPrompt.activeTimer)}s / ${hud.trapPrompt.activeMax}s`
                     : hud.trapPrompt.cooldownTimer > 0
@@ -3395,9 +3443,9 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                         : `[E] Activate Hazard Trap (${hud.trapPrompt.cost > 0 ? `$${hud.trapPrompt.cost.toLocaleString()}` : 'FREE'}) • ${hud.trapPrompt.activeMax}s / ${hud.trapPrompt.cooldownMax}s CD`}
                 </div>
                 {(hud.trapPrompt.activeTimer > 0 || hud.trapPrompt.cooldownTimer > 0) && (
-                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded bg-slate-800">
+                  <div className="mt-1.5 h-1.5 w-full overflow-hidden bg-[#240e0e]">
                     <div
-                      className={hud.trapPrompt.activeTimer > 0 ? 'h-full bg-emerald-400' : 'h-full bg-amber-400'}
+                      className={hud.trapPrompt.activeTimer > 0 ? 'h-full bg-[#66bb6a]' : 'h-full bg-amber-400'}
                       style={{
                         width: `${Math.round(
                           hud.trapPrompt.activeTimer > 0
@@ -3423,19 +3471,19 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   return (
                     <div
                       key={ts.id}
-                      className={`min-w-[165px] rounded-lg border bg-slate-950/90 px-2.5 py-1 text-[10px] shadow ${
-                        active ? 'border-emerald-400/75 text-emerald-200' : 'border-amber-400/65 text-amber-200'
+                      className={`min-w-[165px] border bg-[#140808]/92 px-2.5 py-1 text-[10px] shadow ${
+                        active ? 'border-[#66bb6a] text-[#a5d6a7]' : 'border-amber-400/70 text-amber-200'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2 font-display font-bold">
+                      <div className="flex items-center justify-between gap-2 font-mono font-bold">
                         <span className="truncate">{ts.name.toUpperCase()}</span>
-                        <span className="font-mono">
+                        <span className="tabular-nums">
                           {active ? `${Math.ceil(ts.activeTimer)}s` : `CD ${Math.ceil(ts.cooldownTimer)}s`}
                         </span>
                       </div>
-                      <div className="mt-0.5 h-1 w-full overflow-hidden rounded bg-slate-800">
+                      <div className="mt-0.5 h-1 w-full overflow-hidden bg-[#240e0e]">
                         <div
-                          className={active ? 'h-full bg-emerald-400' : 'h-full bg-amber-400'}
+                          className={active ? 'h-full bg-[#66bb6a]' : 'h-full bg-amber-400'}
                           style={{ width: `${pct}%` }}
                         />
                       </div>
@@ -3446,11 +3494,11 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             )}
 
             {hud.healingTurretPrompt && (
-              <div className="rounded-lg border border-emerald-400/80 bg-slate-950/92 px-3.5 py-1.5 text-center text-xs">
-                <div className="font-display text-[11px] font-bold text-emerald-300">
+              <div className="border border-[#66bb6a] bg-[#140808]/95 px-3.5 py-1.5 text-center text-xs">
+                <div className="font-mono text-[11px] font-bold text-[#a5d6a7]">
                   HEALING TURRET • HP {hud.healingTurretPrompt.hp}/{hud.healingTurretPrompt.maxHp}
                 </div>
-                <div className="mt-0.5 text-slate-200">
+                <div className="mt-0.5 font-mono text-[11px] text-[#fdeaea]/85">
                   {hud.healingTurretPrompt.repairCost > 0
                     ? `[E] Repair Healing Turret ($${hud.healingTurretPrompt.repairCost.toLocaleString()})`
                     : 'Healing Turret Active • Max Integrity (1,000 HP)'}
@@ -3459,11 +3507,11 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             )}
 
             {hud.doorPrompt && (
-              <div className="rounded-lg border border-amber-400/70 bg-slate-950/92 px-3.5 py-1.5 text-center text-xs">
-                <div className="font-display text-[11px] font-bold text-amber-300">
+              <div className="border border-[#e62e2e]/85 bg-[#140808]/95 px-3.5 py-1.5 text-center text-xs">
+                <div className="font-mono text-[11px] font-bold text-[#e62e2e]">
                   {hud.doorPrompt.name} DOOR (Lv.{hud.doorPrompt.level}) • HP {hud.doorPrompt.hp}/{hud.doorPrompt.maxHp}
                 </div>
-                <div className="mt-0.5 text-slate-200">
+                <div className="mt-0.5 font-mono text-[11px] text-[#fdeaea]/85">
                   {hud.doorPrompt.isBroken
                     ? `[E] Rebuild Door ($${hud.doorPrompt.repairCost})`
                     : `[E] ${hud.doorPrompt.isOpen ? 'Close' : 'Open'} Door${
@@ -3474,7 +3522,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             )}
 
             {hud.mysteryPrompt && (
-              <div className="rounded-lg border border-yellow-400/80 bg-slate-950/92 px-3.5 py-1.5 text-center text-xs font-bold text-yellow-200">
+              <div className="border border-amber-400/85 bg-[#140808]/95 px-3.5 py-1.5 text-center font-mono text-xs font-bold text-amber-200">
                 {hud.mysteryPrompt.rolling
                   ? 'Mystery Box Rolling...'
                   : hud.mysteryPrompt.cooldownWaves > 0
@@ -3484,30 +3532,41 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             )}
 
             {!hud.pointerLocked && (
-              <div className="rounded bg-slate-950/85 px-3 py-0.5 text-[11px] text-slate-300">
+              <div className="border border-[rgba(230,46,46,0.34)] bg-[#140808]/90 px-3 py-0.5 font-mono text-[10px] text-[#fdeaea]/75">
                 Click viewport to lock mouse aim • [P] Pause • [B] Armory
               </div>
             )}
           </div>
 
-          {/* Bottom Left: Co-op SWAT Squad + NPC Squad Mate + Player Vitality */}
+          {/* Bottom Left: Co-op Squad Chat + SWAT Squad + NPC Squad Mate + Player Vitality */}
           <div
             className="fixed bottom-3 left-3 flex w-64 flex-col gap-2"
             style={{ transform: `scale(${uiScale.hudScale})`, transformOrigin: 'bottom left' }}
           >
             {hud.coop.roomCode && (
-              <div className="rounded-xl border border-sky-500/55 bg-slate-950/90 p-2.5 shadow-lg">
+              <CoopChat
+                messages={hud.coopChat}
+                roomCode={hud.coop.roomCode}
+                selfId={hud.coop.selfId}
+                engine={engine}
+                variant="hud-pc"
+                disabled={hud.screen !== 'playing'}
+              />
+            )}
+
+            {hud.coop.roomCode && (
+              <div className="border border-[rgba(230,46,46,0.48)] bg-[#140808]/92 p-2.5 shadow-lg">
                 <div className="flex items-center justify-between">
-                  <span className="font-display text-[11px] font-bold tracking-wider text-sky-300">
+                  <span className="font-mono text-[10px] font-bold tracking-wider text-[#e62e2e]">
                     SWAT SQUAD • {hud.coop.roomCode}
                   </span>
-                  <span className="font-mono text-[10px] font-bold text-slate-300">
+                  <span className="font-mono text-[10px] font-bold tabular-nums text-[#fdeaea]/75">
                     {hud.coop.players.length}/4
                   </span>
                 </div>
                 {hud.coop.players.filter((p) => p.id !== hud.coop.selfId).length === 0 ? (
-                  <div className="mt-1 text-[10px] text-slate-400">
-                    Waiting for squadmates to join code <span className="font-mono font-bold text-amber-300">{hud.coop.roomCode}</span>
+                  <div className="mt-1 font-mono text-[10px] text-[#fdeaea]/55">
+                    Waiting for squadmates to join code <span className="font-bold text-amber-300">{hud.coop.roomCode}</span>
                   </div>
                 ) : (
                   <div className="mt-1.5 space-y-1.5">
@@ -3520,9 +3579,9 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                         return (
                           <div key={p.id}>
                             <div className="flex items-center justify-between gap-1 text-[10px] font-bold">
-                              <span className="flex min-w-0 items-center gap-1.5 truncate text-slate-100">
+                              <span className="flex min-w-0 items-center gap-1.5 truncate text-[#fdeaea]">
                                 <span
-                                  className="h-2 w-2 shrink-0 rounded-full border border-white/40"
+                                  className="h-2 w-2 shrink-0 border border-white/40"
                                   style={{ backgroundColor: `#${p.badgeColor.toString(16).padStart(6, '0')}` }}
                                 />
                                 <span
@@ -3534,13 +3593,13 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                                 </span>
                                 {pAdmin && (
                                   <>
-                                    <span className="shrink-0 text-slate-400">•</span>
+                                    <span className="shrink-0 text-[#fdeaea]/40">•</span>
                                     <AdminDevBadge size="xs" />
                                   </>
                                 )}
                                 {pTester && (
                                   <>
-                                    <span className="shrink-0 text-slate-400">•</span>
+                                    <span className="shrink-0 text-[#fdeaea]/40">•</span>
                                     <TesterBadge size="xs" />
                                   </>
                                 )}
@@ -3548,20 +3607,20 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                                   titleIds={p.titleIds}
                                   legacyTitleId={p.titleId}
                                   size="xs"
-                                  dotClassName="shrink-0 text-slate-400"
+                                  dotClassName="shrink-0 text-[#fdeaea]/40"
                                 />
                               </span>
                               <span
-                                className={`shrink-0 font-mono text-[9px] ${
-                                  p.downed ? 'text-rose-400' : p.alive ? 'text-emerald-300' : 'text-slate-500'
+                                className={`shrink-0 font-mono text-[9px] tabular-nums ${
+                                  p.downed ? 'text-[#e62e2e]' : p.alive ? 'text-[#a5d6a7]' : 'text-[#fdeaea]/40'
                                 }`}
                               >
                                 {p.downed ? 'DOWNED' : p.alive ? `${p.hp}/${p.maxHp} • ${WEAPONS[p.weapon].shortName}` : 'KIA'}
                               </span>
                             </div>
-                            <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded bg-slate-800">
+                            <div className="mt-0.5 h-1.5 w-full overflow-hidden bg-[#240e0e]">
                               <div
-                                className={`h-full transition-all duration-100 ${p.downed ? 'bg-rose-500' : 'bg-sky-400'}`}
+                                className={`h-full transition-all duration-100 ${p.downed ? 'bg-[#e62e2e]' : 'bg-[#66bb6a]'}`}
                                 style={{ width: `${pPct}%` }}
                               />
                             </div>
@@ -3574,18 +3633,18 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             )}
 
             {hud.npc.unlocked && (
-              <div className="rounded-xl border border-cyan-500/50 bg-slate-950/90 p-2.5 shadow-lg">
+              <div className="border border-[rgba(230,46,46,0.48)] bg-[#140808]/92 p-2.5 shadow-lg">
                 <div className="flex items-center justify-between">
-                  <span className="font-display text-[11px] font-bold tracking-wider text-cyan-300">SQUAD MATE</span>
+                  <span className="font-mono text-[10px] font-bold tracking-wider text-[#fdeaea]">SQUAD MATE</span>
                   <span
-                    className={`font-display text-[10px] font-black ${
+                    className={`font-mono text-[10px] font-bold ${
                       hud.npc.downed
-                        ? 'text-rose-400'
+                        ? 'text-[#e62e2e]'
                         : hud.npc.isReloading
                           ? 'text-amber-300'
                           : hud.npc.holdPosition
-                            ? 'text-sky-300'
-                            : 'text-emerald-300'
+                            ? 'text-amber-200'
+                            : 'text-[#a5d6a7]'
                     }`}
                   >
                     {hud.npc.downed
@@ -3598,42 +3657,42 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   </span>
                 </div>
 
-                <div className="mt-1.5 flex items-baseline justify-between text-[10px] font-bold">
-                  <span className="text-slate-400">HP</span>
-                  <span className="font-mono text-slate-100">
-                    {hud.npc.hp} <span className="text-slate-400">/ {hud.npc.maxHp}</span>
+                <div className="mt-1.5 flex items-baseline justify-between font-mono text-[10px] font-bold">
+                  <span className="text-[#fdeaea]/55">HP</span>
+                  <span className="tabular-nums text-[#fdeaea]">
+                    {hud.npc.hp} <span className="text-[#fdeaea]/50">/ {hud.npc.maxHp}</span>
                   </span>
                 </div>
-                <div className="mt-0.5 h-2 w-full overflow-hidden rounded bg-slate-800">
+                <div className="mt-0.5 h-2 w-full overflow-hidden bg-[#240e0e]">
                   <div
                     className={`h-full transition-all duration-100 ${
-                      hud.npc.downed || hud.npc.hp / Math.max(1, hud.npc.maxHp) < 0.3 ? 'bg-rose-500' : 'bg-cyan-400'
+                      hud.npc.downed || hud.npc.hp / Math.max(1, hud.npc.maxHp) < 0.3 ? 'bg-[#e62e2e]' : 'bg-[#66bb6a]'
                     }`}
                     style={{ width: `${Math.max(0, Math.min(100, (hud.npc.hp / Math.max(1, hud.npc.maxHp)) * 100))}%` }}
                   />
                 </div>
 
-                <div className="mt-1.5 flex items-baseline justify-between text-[10px] font-bold">
-                  <span className="text-slate-400">ARMOR</span>
-                  <span className="font-mono text-sky-300">
-                    {hud.npc.armor} <span className="text-slate-400">/ {hud.npc.maxArmor}</span>
+                <div className="mt-1.5 flex items-baseline justify-between font-mono text-[10px] font-bold">
+                  <span className="text-[#fdeaea]/55">ARMOR</span>
+                  <span className="tabular-nums text-[#fdeaea]/85">
+                    {hud.npc.armor} <span className="text-[#fdeaea]/50">/ {hud.npc.maxArmor}</span>
                   </span>
                 </div>
-                <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded bg-slate-800">
+                <div className="mt-0.5 h-1.5 w-full overflow-hidden bg-[#240e0e]">
                   <div
-                    className="h-full bg-sky-400 transition-all duration-100"
+                    className="h-full bg-[#fdeaea]/75 transition-all duration-100"
                     style={{ width: `${Math.max(0, Math.min(100, (hud.npc.armor / Math.max(1, hud.npc.maxArmor)) * 100))}%` }}
                   />
                 </div>
 
-                <div className="mt-1.5 flex items-center justify-between text-[10px] font-bold">
-                  <span className="text-slate-300">{WEAPONS[hud.npc.equippedId].shortName}</span>
-                  <span className={`font-mono ${hud.npc.isReloading ? 'text-amber-300' : 'text-slate-200'}`}>
+                <div className="mt-1.5 flex items-center justify-between font-mono text-[10px] font-bold">
+                  <span className="text-[#fdeaea]/75">{WEAPONS[hud.npc.equippedId].shortName}</span>
+                  <span className={`tabular-nums ${hud.npc.isReloading ? 'text-amber-300' : 'text-[#fdeaea]'}`}>
                     {hud.npc.isReloading ? 'RELOADING...' : `${hud.npc.magAmmo} / ${hud.npc.magSize}`}
                   </span>
                 </div>
                 {hud.npc.isReloading && (
-                  <div className="mt-1 h-1 w-full overflow-hidden rounded bg-slate-800">
+                  <div className="mt-1 h-1 w-full overflow-hidden bg-[#240e0e]">
                     <div
                       className="h-full bg-amber-400 transition-all duration-75"
                       style={{ width: `${Math.round(hud.npc.reloadProgress * 100)}%` }}
@@ -3648,21 +3707,21 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 type="button"
                 onMouseDown={(e) => e.stopPropagation()}
                 onClick={onOpenNpc}
-                className="pointer-events-auto flex w-full cursor-pointer items-center justify-between rounded-xl border border-cyan-400/70 bg-slate-950/92 px-3 py-1.5 font-display text-[11px] font-black tracking-wider text-cyan-200 shadow-lg transition hover:bg-cyan-950/50 active:scale-[0.98]"
+                className="pointer-events-auto flex w-full cursor-pointer items-center justify-between border border-[rgba(230,46,46,0.48)] bg-[#140808]/92 px-3 py-1.5 font-mono text-[10px] font-bold tracking-wider text-[#fdeaea] shadow-lg transition hover:border-[#e62e2e] hover:bg-[#1b0a0a]"
               >
                 <span className="flex items-center gap-1.5">
-                  <Users className="h-3.5 w-3.5 text-cyan-400" />
+                  <Users className="h-3.5 w-3.5 text-[#e62e2e]" />
                   <span>SQUAD MATE</span>
                 </span>
                 <span className="flex items-center gap-1.5">
                   <span
                     className={`font-mono text-[10px] font-bold ${
                       hud.npc.downed
-                        ? 'text-rose-400'
+                        ? 'text-[#e62e2e]'
                         : hud.npc.unlocked
                           ? hud.npc.holdPosition
-                            ? 'text-sky-300'
-                            : 'text-emerald-300'
+                            ? 'text-amber-300'
+                            : 'text-[#a5d6a7]'
                           : 'text-amber-300'
                     }`}
                   >
@@ -3674,7 +3733,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                           : 'FOLLOW'
                         : 'HIRE'}
                   </span>
-                  <kbd className="rounded border border-cyan-400/50 bg-slate-900 px-1.5 py-0.5 font-mono text-[9px] font-black leading-none text-cyan-200">
+                  <kbd className="border border-[rgba(230,46,46,0.45)] bg-[#1b0a0a] px-1.5 py-0.5 font-mono text-[9px] font-bold leading-none text-[#fdeaea]">
                     N
                   </kbd>
                 </span>
@@ -3682,14 +3741,14 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             )}
 
             <div
-              className={`rounded-xl border bg-slate-950/90 p-3 shadow-lg ${
+              className={`border bg-[#140808]/92 p-3 shadow-lg ${
                 isLowHealth
-                  ? 'warn-flash border-rose-500 shadow-[0_0_16px_rgba(244,63,94,0.45)]'
+                  ? 'warn-flash border-[#e62e2e] shadow-[0_0_16px_rgba(230,46,46,0.5)]'
                   : isAdminDeveloper(hud.coop.selfName)
-                    ? 'border-amber-400/75 shadow-[0_0_18px_rgba(250,204,21,0.24)]'
+                    ? 'border-amber-400/80 shadow-[0_0_14px_rgba(250,204,21,0.2)]'
                     : isTesterPlayer(hud.coop.selfName)
-                      ? 'border-purple-400/75 shadow-[0_0_18px_rgba(168,85,247,0.28)]'
-                      : 'border-slate-700/80'
+                      ? 'border-purple-400/75 shadow-[0_0_14px_rgba(168,85,247,0.22)]'
+                      : 'border-[rgba(230,46,46,0.48)]'
               }`}
             >
               {(isAdminDeveloper(hud.coop.selfName) ||
@@ -3708,8 +3767,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                     isTesterPlayer(hud.coop.selfName) && !isAdminDeveloper(hud.coop.selfName)
                       ? 'border-purple-400/30'
                       : isAdminDeveloper(hud.coop.selfName)
-                        ? 'border-amber-400/25'
-                        : 'border-cyan-400/25'
+                        ? 'border-amber-400/30'
+                        : 'border-[rgba(230,46,46,0.28)]'
                   }`}
                 >
                   {(isAdminDeveloper(hud.coop.selfName) ||
@@ -3717,25 +3776,25 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                     sanitizePlayerTitles(hud.equippedTitles, hud.equippedTitle).length > 0) && (
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span
-                        className={`truncate font-display text-[11px] font-bold tracking-wide ${
+                        className={`truncate font-mono text-[11px] font-bold tracking-wide ${
                           isAdminDeveloper(hud.coop.selfName)
                             ? 'text-amber-200'
                             : isTesterPlayer(hud.coop.selfName)
                               ? 'text-purple-200'
-                              : 'text-slate-100'
+                              : 'text-[#fdeaea]'
                         }`}
                       >
                         {hud.coop.selfName}
                       </span>
                       {isAdminDeveloper(hud.coop.selfName) && (
                         <>
-                          <span className="shrink-0 text-[10px] text-slate-400">•</span>
+                          <span className="shrink-0 text-[10px] text-[#fdeaea]/40">•</span>
                           <AdminDevBadge size="xs" />
                         </>
                       )}
                       {!isAdminDeveloper(hud.coop.selfName) && isTesterPlayer(hud.coop.selfName) && (
                         <>
-                          <span className="shrink-0 text-[10px] text-slate-400">•</span>
+                          <span className="shrink-0 text-[10px] text-[#fdeaea]/40">•</span>
                           <TesterBadge size="xs" />
                         </>
                       )}
@@ -3743,7 +3802,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                         titleIds={hud.equippedTitles}
                         legacyTitleId={hud.equippedTitle}
                         size="xs"
-                        dotClassName="shrink-0 text-[10px] text-slate-400"
+                        dotClassName="shrink-0 text-[10px] text-[#fdeaea]/40"
                       />
                     </div>
                   )}
@@ -3755,33 +3814,33 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                     hud.devNoclip ||
                     hud.devFreezeZombies ||
                     hud.devSpeedMult > 1) && (
-                    <div className="flex flex-wrap gap-1 pt-0.5 font-display text-[8px] font-black">
+                    <div className="flex flex-wrap gap-1 pt-0.5 font-mono text-[8px] font-bold">
                       {(hud.devFlight || hud.abilityFlightActive) && (
-                        <span className="rounded bg-cyan-500/25 px-1 py-0.5 text-cyan-200">
+                        <span className="border border-cyan-400/50 bg-[#1b0a0a] px-1 py-0.5 text-cyan-200">
                           {hud.devFlight
                             ? 'FLIGHT (SPACE/Q)'
                             : `AERO FLIGHT ${hud.abilityActiveTimer.toFixed(1)}s (SPACE/Q)`}
                         </span>
                       )}
                       {hud.devSpeedMult > 1 && (
-                        <span className="rounded bg-sky-500/25 px-1 py-0.5 text-sky-200">
+                        <span className="border border-[#66bb6a]/50 bg-[#1b0a0a] px-1 py-0.5 text-[#a5d6a7]">
                           {hud.devSpeedMult}× SPD
                         </span>
                       )}
                       {hud.devZeroCooldowns && (
-                        <span className="rounded bg-amber-500/25 px-1 py-0.5 text-amber-200">0 CD</span>
+                        <span className="border border-amber-400/50 bg-[#1b0a0a] px-1 py-0.5 text-amber-200">0 CD</span>
                       )}
                       {hud.devInfiniteAmmo && (
-                        <span className="rounded bg-emerald-500/25 px-1 py-0.5 text-emerald-200">INF AMMO</span>
+                        <span className="border border-[#66bb6a]/50 bg-[#1b0a0a] px-1 py-0.5 text-[#a5d6a7]">INF AMMO</span>
                       )}
                       {hud.devOneHitKill && (
-                        <span className="rounded bg-rose-500/25 px-1 py-0.5 text-rose-200">1-HIT</span>
+                        <span className="border border-[#e62e2e]/70 bg-[#1b0a0a] px-1 py-0.5 text-[#e62e2e]">1-HIT</span>
                       )}
                       {hud.devNoclip && (
-                        <span className="rounded bg-purple-500/25 px-1 py-0.5 text-purple-200">NOCLIP</span>
+                        <span className="border border-purple-400/50 bg-[#1b0a0a] px-1 py-0.5 text-purple-200">NOCLIP</span>
                       )}
                       {hud.devFreezeZombies && (
-                        <span className="rounded bg-blue-500/25 px-1 py-0.5 text-blue-200">FROZEN</span>
+                        <span className="border border-cyan-400/50 bg-[#1b0a0a] px-1 py-0.5 text-cyan-200">FROZEN</span>
                       )}
                     </div>
                   )}
@@ -3789,33 +3848,33 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               )}
               <div className="flex items-baseline justify-between">
                 <div className="flex items-center gap-1.5">
-                  <span className={`font-display text-xs font-bold ${isLowHealth ? 'text-rose-400' : 'text-emerald-400'}`}>
+                  <span className={`font-mono text-[11px] font-bold tracking-wider ${isLowHealth ? 'text-[#e62e2e]' : 'text-[#a5d6a7]'}`}>
                     {isLowHealth ? 'LOW HEALTH!' : 'VITALITY'}
                   </span>
                   {hud.godMode && (
-                    <span className="rounded border border-emerald-400/70 bg-emerald-500/20 px-1.5 py-0.2 font-display text-[9px] font-black text-emerald-300">
+                    <span className="border border-[#66bb6a]/70 bg-[#66bb6a]/15 px-1.5 py-0.2 font-mono text-[9px] font-bold text-[#a5d6a7]">
                       INF HP
                     </span>
                   )}
                 </div>
-                <span className={`font-display text-base font-black ${isLowHealth ? 'text-rose-300' : 'text-slate-100'}`}>
-                  {hud.hp} <span className="text-xs text-slate-400">/ {hud.maxHp}</span>
+                <span className={`font-display text-lg tabular-nums ${isLowHealth ? 'text-[#e62e2e]' : 'text-[#fdeaea]'}`}>
+                  {hud.hp} <span className="font-mono text-xs text-[#fdeaea]/50">/ {hud.maxHp}</span>
                 </span>
               </div>
-              <div className="mt-1 h-2.5 w-full overflow-hidden rounded bg-slate-800">
+              <div className="mt-1 h-2.5 w-full overflow-hidden bg-[#240e0e]">
                 <div
-                  className={`h-full transition-all duration-100 ${hpPct < 35 ? 'bg-rose-500' : 'bg-emerald-400'}`}
+                  className={`h-full transition-all duration-100 ${hpPct < 35 ? 'bg-[#e62e2e]' : 'bg-[#66bb6a]'}`}
                   style={{ width: `${hpPct}%` }}
                 />
               </div>
-              <div className="mt-2 flex items-center justify-between text-[10px] font-bold">
+              <div className="mt-2 flex items-center justify-between font-mono text-[10px] font-bold">
                 <span
                   className={
                     isOutOfStamina
-                      ? 'warn-flash font-display text-orange-400'
+                      ? 'warn-flash text-[#e62e2e]'
                       : isLowStamina
-                        ? 'warn-flash font-display text-amber-300'
-                        : 'text-slate-400'
+                        ? 'warn-flash text-amber-300'
+                        : 'text-[#fdeaea]/55'
                   }
                 >
                   {isOutOfStamina
@@ -3827,23 +3886,23 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 <span
                   className={
                     isOutOfStamina
-                      ? 'font-display text-orange-300'
+                      ? 'text-[#e62e2e]'
                       : isLowStamina
-                        ? 'font-display text-amber-200'
-                        : 'text-sky-300'
+                        ? 'text-amber-300'
+                        : 'text-[#fdeaea]/85'
                   }
                 >
                   {isOutOfStamina || isLowStamina ? `${Math.round(hud.stamina)}%` : ARMOR_TIERS[hud.armorId].shortLabel}
                 </span>
               </div>
-              <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded bg-slate-800">
+              <div className="mt-0.5 h-1.5 w-full overflow-hidden bg-[#240e0e]">
                 <div
                   className={`h-full transition-all duration-100 ${
                     isOutOfStamina
-                      ? 'warn-flash bg-orange-500'
+                      ? 'warn-flash bg-[#e62e2e]'
                       : isLowStamina
                         ? 'bg-amber-400'
-                        : 'bg-sky-400'
+                        : 'bg-[#fdeaea]/80'
                   }`}
                   style={{ width: `${hud.stamina}%` }}
                 />
@@ -3851,131 +3910,313 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             </div>
           </div>
 
-          {/* Bottom Center Tactical Action Buttons: Shove, Grenades, Turrets, C4, Flashing EMP & Ability */}
+          {/* Bottom Center Tactical Action Buttons: Active Left-Hand Combat (Q, X, Z, G, V) | Deployables (J, M) */}
           <div
             className="pointer-events-auto fixed bottom-[62px] left-1/2 flex -translate-x-1/2 items-stretch gap-1.5"
             style={{ transform: `scale(${uiScale.hudScale})`, transformOrigin: 'bottom center' }}
           >
-            {/* 0. MELEE SHOVE [Z] */}
+            {/* 1. SPECIAL ABILITY [Q] */}
+            <button
+              type="button"
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={() => (abilityCfg ? engine?.mobileAbility() : onOpenShop())}
+              title={abilityCfg ? `Activate ${abilityCfg.name} [Q]` : 'Unlock Ability in Armory [B]'}
+              className={`group flex min-w-[108px] cursor-pointer flex-col justify-between border px-2.5 py-1.5 text-left shadow-lg transition hover:-translate-y-0.5 active:scale-95 ${
+                hud.abilityActiveTimer > 0
+                  ? 'border-[#66bb6a] bg-[#66bb6a]/25 text-[#fdeaea]'
+                  : desktopAbilityReady
+                    ? 'border-[#e62e2e] bg-[#1b0a0a]/95 text-[#fdeaea] hover:bg-[#240e0e]'
+                    : 'border-[rgba(230,46,46,0.3)] bg-[#140808]/92 text-[#fdeaea]/65 hover:border-[#e62e2e]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5">
+                  <Zap
+                    className={`h-3.5 w-3.5 ${
+                      hud.abilityActiveTimer > 0
+                        ? 'text-[#66bb6a]'
+                        : desktopAbilityReady
+                          ? 'text-[#e62e2e]'
+                          : 'text-[#fdeaea]/45'
+                    }`}
+                  />
+                  <span className="max-w-[74px] truncate font-mono text-[10px] font-bold tracking-wider">
+                    {abilityCfg ? ABILITY_SHORT_LABELS[abilityCfg.id] : 'ABILITY'}
+                  </span>
+                </span>
+                <kbd className="border border-[rgba(230,46,46,0.4)] bg-[#1b0a0a] px-1.5 py-0.5 font-mono text-[9px] font-bold leading-none text-[#fdeaea]">
+                  Q
+                </kbd>
+              </div>
+              <div className="mt-1 flex items-baseline justify-between">
+                <span
+                  className={`font-mono text-[10px] font-bold tracking-wider leading-none ${
+                    hud.abilityActiveTimer > 0
+                      ? 'text-[#a5d6a7]'
+                      : desktopAbilityReady
+                        ? 'text-[#e62e2e]'
+                        : 'text-[#fdeaea]/50'
+                  }`}
+                >
+                  {hud.abilityActiveTimer > 0
+                    ? 'ACTIVE'
+                    : hud.abilityCooldownTimer > 0
+                      ? 'COOLDOWN'
+                      : abilityCfg
+                        ? 'READY'
+                        : 'ARMORY'}
+                </span>
+                <span className="font-mono text-xs font-bold leading-none tabular-nums text-[#fdeaea]">
+                  {hud.abilityActiveTimer > 0
+                    ? `${hud.abilityActiveTimer.toFixed(1)}s`
+                    : hud.abilityCooldownTimer > 0
+                      ? `${Math.ceil(hud.abilityCooldownTimer)}s`
+                      : abilityCfg
+                        ? '100%'
+                        : '[B]'}
+                </span>
+              </div>
+              <div className="mt-1.5 h-1.5 w-full overflow-hidden bg-[#240e0e]">
+                <div
+                  className={`h-full transition-all duration-100 ${
+                    hud.abilityActiveTimer > 0
+                      ? 'bg-[#66bb6a]'
+                      : desktopAbilityReady
+                        ? 'bg-[#e62e2e]'
+                        : 'bg-[#e62e2e]/60'
+                  }`}
+                  style={{ width: `${Math.round(desktopAbilityBarPct * 100)}%` }}
+                />
+              </div>
+            </button>
+
+            {/* 2. ORBITAL EMP [X] — Flashes Bright Electric Sky-Cyan When Ready */}
+            <button
+              type="button"
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={() => engine?.mobileEmp()}
+              title="Trigger Orbital EMP Blast [X]"
+              className={`group flex min-w-[110px] cursor-pointer flex-col justify-between border px-2.5 py-1.5 text-left shadow-lg transition hover:-translate-y-0.5 active:scale-95 ${
+                desktopEmpReady
+                  ? 'emp-ready-flash border-sky-200 bg-sky-500/35 text-white'
+                  : 'border-[rgba(230,46,46,0.42)] bg-[#140808]/94 text-[#fdeaea]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5">
+                  <Radio className={`h-3.5 w-3.5 ${desktopEmpReady ? 'text-white' : 'text-sky-400'}`} />
+                  <span className="font-mono text-[10px] font-bold tracking-wider">ORBITAL EMP</span>
+                </span>
+                <kbd
+                  className={`border px-1.5 py-0.5 font-mono text-[9px] font-bold leading-none ${
+                    desktopEmpReady
+                      ? 'border-sky-200 bg-sky-300 text-[#140808]'
+                      : 'border-[rgba(230,46,46,0.4)] bg-[#1b0a0a] text-[#fdeaea]'
+                  }`}
+                >
+                  X
+                </kbd>
+              </div>
+              <div className="mt-1 flex items-baseline justify-between">
+                <span
+                  className={`font-mono text-[10px] font-bold tracking-wider leading-none ${
+                    desktopEmpReady ? 'text-white' : 'text-sky-300'
+                  }`}
+                >
+                  {desktopEmpReady ? 'READY!' : 'CHARGING'}
+                </span>
+                <span className="font-mono text-xs font-bold leading-none tabular-nums text-[#fdeaea]">
+                  {hud.empCharge}%
+                </span>
+              </div>
+              <div className="mt-1.5 h-1.5 w-full overflow-hidden bg-[#240e0e]">
+                <div
+                  className={`h-full transition-all duration-150 ${desktopEmpReady ? 'bg-sky-200' : 'bg-sky-400'}`}
+                  style={{ width: `${Math.round(desktopEmpPct * 100)}%` }}
+                />
+              </div>
+            </button>
+
+            {/* 3. MELEE SHOVE [Z] */}
             <button
               type="button"
               onMouseDown={(e) => e.stopPropagation()}
               onClick={() => engine?.mobileMelee()}
               title="Melee Shove [Z]"
-              className={`group flex min-w-[96px] cursor-pointer flex-col justify-between rounded-xl border-2 px-2.5 py-1.5 text-left shadow-lg transition hover:-translate-y-0.5 active:scale-95 ${
+              className={`group flex min-w-[96px] cursor-pointer flex-col justify-between border px-2.5 py-1.5 text-left shadow-lg transition hover:-translate-y-0.5 active:scale-95 ${
                 desktopMeleeReady
-                  ? 'border-emerald-400/85 bg-slate-950/92 text-emerald-100 hover:bg-emerald-950/40'
-                  : 'border-slate-700/85 bg-slate-950/88 text-slate-400'
+                  ? 'border-[#66bb6a] bg-[#140808]/94 text-[#fdeaea] hover:bg-[#1b0a0a]'
+                  : 'border-[rgba(230,46,46,0.3)] bg-[#140808]/90 text-[#fdeaea]/50'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5">
-                  <Hand className={`h-3.5 w-3.5 ${desktopMeleeReady ? 'text-emerald-400' : 'text-slate-500'}`} />
-                  <span className="font-display text-[10px] font-black tracking-wider">SHOVE</span>
+                  <Hand className={`h-3.5 w-3.5 ${desktopMeleeReady ? 'text-[#66bb6a]' : 'text-[#fdeaea]/40'}`} />
+                  <span className="font-mono text-[10px] font-bold tracking-wider">SHOVE</span>
                 </span>
-                <kbd className="rounded border border-slate-600/90 bg-slate-900 px-1.5 py-0.5 font-mono text-[9px] font-black leading-none text-slate-200">
+                <kbd className="border border-[rgba(230,46,46,0.4)] bg-[#1b0a0a] px-1.5 py-0.5 font-mono text-[9px] font-bold leading-none text-[#fdeaea]">
                   Z
                 </kbd>
               </div>
               <div className="mt-1 flex items-baseline justify-between">
                 <span
-                  className={`font-display text-xs font-black tracking-wider leading-none ${
-                    desktopMeleeReady ? 'text-emerald-300' : 'text-slate-400'
+                  className={`font-mono text-[10px] font-bold tracking-wider leading-none ${
+                    desktopMeleeReady ? 'text-[#a5d6a7]' : 'text-[#fdeaea]/45'
                   }`}
                 >
                   {desktopMeleeReady ? 'READY' : 'WAIT'}
                 </span>
-                <span className="font-mono text-xs font-black leading-none tabular-nums text-white">
+                <span className="font-mono text-xs font-bold leading-none tabular-nums text-[#fdeaea]">
                   {desktopMeleeReady ? '100%' : `${hud.meleeCd.toFixed(1)}s`}
                 </span>
               </div>
-              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+              <div className="mt-1.5 h-1.5 w-full overflow-hidden bg-[#240e0e]">
                 <div
-                  className={`h-full transition-all duration-100 ${desktopMeleeReady ? 'bg-emerald-400' : 'bg-slate-500'}`}
+                  className={`h-full transition-all duration-100 ${desktopMeleeReady ? 'bg-[#66bb6a]' : 'bg-[#e62e2e]/60'}`}
                   style={{ width: `${Math.round(desktopMeleePct * 100)}%` }}
                 />
               </div>
             </button>
 
-            {/* 1. GRENADE [G] */}
+            {/* 4. GRENADE [G] */}
             <button
               type="button"
               onMouseDown={(e) => e.stopPropagation()}
               onClick={() => engine?.mobileGrenade()}
               title="Throw Frag Grenade [G]"
-              className={`group flex min-w-[98px] cursor-pointer flex-col justify-between rounded-xl border-2 px-2.5 py-1.5 text-left shadow-lg transition hover:-translate-y-0.5 active:scale-95 ${
+              className={`group flex min-w-[98px] cursor-pointer flex-col justify-between border px-2.5 py-1.5 text-left shadow-lg transition hover:-translate-y-0.5 active:scale-95 ${
                 hud.grenades > 0
-                  ? 'border-orange-400/85 bg-slate-950/92 text-orange-100 hover:bg-orange-950/40'
-                  : 'border-slate-700/85 bg-slate-950/88 text-slate-400'
+                  ? 'border-amber-400/80 bg-[#140808]/94 text-[#fdeaea] hover:bg-[#1b0a0a]'
+                  : 'border-[rgba(230,46,46,0.3)] bg-[#140808]/90 text-[#fdeaea]/50'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5">
-                  <Bomb className={`h-3.5 w-3.5 ${hud.grenades > 0 ? 'text-orange-400' : 'text-slate-500'}`} />
-                  <span className="font-display text-[10px] font-black tracking-wider">GRENADE</span>
+                  <Bomb className={`h-3.5 w-3.5 ${hud.grenades > 0 ? 'text-amber-400' : 'text-[#fdeaea]/40'}`} />
+                  <span className="font-mono text-[10px] font-bold tracking-wider">GRENADE</span>
                 </span>
-                <kbd className="rounded border border-slate-600/90 bg-slate-900 px-1.5 py-0.5 font-mono text-[9px] font-black leading-none text-slate-200">
+                <kbd className="border border-[rgba(230,46,46,0.4)] bg-[#1b0a0a] px-1.5 py-0.5 font-mono text-[9px] font-bold leading-none text-[#fdeaea]">
                   G
                 </kbd>
               </div>
               <div className="mt-1 flex items-baseline justify-between">
-                <span className="font-mono text-sm font-black leading-none tabular-nums text-white">
+                <span className="font-mono text-sm font-bold leading-none tabular-nums text-[#fdeaea]">
                   {hud.grenades}
-                  <span className="text-[11px] font-semibold text-slate-400">/{hud.maxGrenades}</span>
+                  <span className="text-[11px] font-normal text-[#fdeaea]/50">/{hud.maxGrenades}</span>
                 </span>
-                <span className="font-display text-[9px] font-bold tracking-wide text-orange-300">
+                <span className={`font-mono text-[9px] font-bold tracking-wide ${hud.grenades > 0 ? 'text-amber-300' : 'text-[#fdeaea]/45'}`}>
                   {hud.grenades > 0 ? 'READY' : 'EMPTY'}
                 </span>
               </div>
-              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+              <div className="mt-1.5 h-1.5 w-full overflow-hidden bg-[#240e0e]">
                 <div
-                  className="h-full bg-orange-400 transition-all duration-150"
+                  className="h-full bg-amber-400 transition-all duration-150"
                   style={{ width: `${Math.round(desktopGrenadePct * 100)}%` }}
                 />
               </div>
             </button>
 
-            {/* 2. AUTO-TURRET [X] */}
+            {/* 5. C4 PROXIMITY MINE [V] */}
             <button
               type="button"
               onMouseDown={(e) => e.stopPropagation()}
-              onClick={() => engine?.mobileDeploy('turret')}
-              title="Deploy Auto-Turret [X]"
-              className={`group flex min-w-[104px] cursor-pointer flex-col justify-between rounded-xl border-2 px-2.5 py-1.5 text-left shadow-lg transition hover:-translate-y-0.5 active:scale-95 ${
-                hud.deployPreview === 'turret'
-                  ? 'border-cyan-300 bg-cyan-500/30 text-white shadow-[0_0_18px_rgba(34,211,238,0.55)]'
-                  : hud.turretsOwned > 0 || hud.turretsPlaced > 0
-                    ? 'border-cyan-400/85 bg-slate-950/92 text-cyan-100 hover:bg-cyan-950/40'
-                    : 'border-slate-700/85 bg-slate-950/88 text-slate-400'
+              onClick={() => engine?.mobileDeploy('mine')}
+              title="Plant C4 Proximity Mine [V]"
+              className={`group flex min-w-[98px] cursor-pointer flex-col justify-between border px-2.5 py-1.5 text-left shadow-lg transition hover:-translate-y-0.5 active:scale-95 ${
+                hud.deployPreview === 'mine'
+                  ? 'border-[#e62e2e] bg-[#e62e2e]/25 text-[#fdeaea]'
+                  : hud.minesOwned > 0 || hud.minesPlaced > 0
+                    ? 'border-[#e62e2e]/80 bg-[#140808]/94 text-[#fdeaea] hover:bg-[#1b0a0a]'
+                    : 'border-[rgba(230,46,46,0.3)] bg-[#140808]/90 text-[#fdeaea]/50'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5">
-                  <Cpu className={`h-3.5 w-3.5 ${hud.turretsOwned > 0 || hud.turretsPlaced > 0 ? 'text-cyan-400' : 'text-slate-500'}`} />
-                  <span className="font-display text-[10px] font-black tracking-wider">TURRET</span>
+                  <Flame className={`h-3.5 w-3.5 ${hud.minesOwned > 0 || hud.minesPlaced > 0 ? 'text-[#e62e2e]' : 'text-[#fdeaea]/40'}`} />
+                  <span className="font-mono text-[10px] font-bold tracking-wider">C4 MINE</span>
                 </span>
-                <kbd className="rounded border border-slate-600/90 bg-slate-900 px-1.5 py-0.5 font-mono text-[9px] font-black leading-none text-slate-200">
-                  X
+                <kbd className="border border-[rgba(230,46,46,0.4)] bg-[#1b0a0a] px-1.5 py-0.5 font-mono text-[9px] font-bold leading-none text-[#fdeaea]">
+                  V
                 </kbd>
               </div>
               <div className="mt-1 flex items-baseline justify-between gap-1">
-                <span className="font-mono text-sm font-black leading-none tabular-nums text-white">
-                  {hud.turretsOwned}
-                  {hud.turretsPlaced > 0 && (
-                    <span className="ml-1 text-[10px] font-bold text-cyan-300">({hud.turretsPlaced} ON)</span>
+                <span className="font-mono text-sm font-bold leading-none tabular-nums text-[#fdeaea]">
+                  {hud.minesOwned}
+                  {hud.minesPlaced > 0 && (
+                    <span className="ml-1 text-[10px] font-bold text-amber-300">({hud.minesPlaced} SET)</span>
                   )}
                 </span>
                 <span
-                  className={`font-display text-[9px] font-black tracking-wide ${
+                  className={`font-mono text-[9px] font-bold tracking-wide ${
+                    hud.deployPreview === 'mine'
+                      ? 'text-[#fdeaea]'
+                      : hud.minesOwned > 0
+                        ? 'text-amber-300'
+                        : hud.minesPlaced > 0
+                          ? 'text-[#a5d6a7]'
+                          : 'text-[#fdeaea]/45'
+                  }`}
+                >
+                  {hud.deployPreview === 'mine'
+                    ? 'PLACING'
+                    : hud.minesOwned > 0
+                      ? 'READY'
+                      : hud.minesPlaced > 0
+                        ? 'ARMED'
+                        : 'SHOP'}
+                </span>
+              </div>
+              <div className="mt-1.5 h-1.5 w-full overflow-hidden bg-[#240e0e]">
+                <div
+                  className="h-full bg-[#e62e2e] transition-all duration-150"
+                  style={{ width: hud.minesOwned > 0 || hud.minesPlaced > 0 ? '100%' : '0%' }}
+                />
+              </div>
+            </button>
+
+            <div className="mx-0.5 my-1 w-px self-stretch bg-[rgba(230,46,46,0.35)]" />
+
+            {/* 6. AUTO-TURRET [J] */}
+            <button
+              type="button"
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={() => engine?.mobileDeploy('turret')}
+              title="Deploy Auto-Turret [J]"
+              className={`group flex min-w-[104px] cursor-pointer flex-col justify-between border px-2.5 py-1.5 text-left shadow-lg transition hover:-translate-y-0.5 active:scale-95 ${
+                hud.deployPreview === 'turret'
+                  ? 'border-[#e62e2e] bg-[#e62e2e]/25 text-[#fdeaea]'
+                  : hud.turretsOwned > 0 || hud.turretsPlaced > 0
+                    ? 'border-[rgba(230,46,46,0.75)] bg-[#140808]/94 text-[#fdeaea] hover:bg-[#1b0a0a]'
+                    : 'border-[rgba(230,46,46,0.3)] bg-[#140808]/90 text-[#fdeaea]/50'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5">
+                  <Cpu className={`h-3.5 w-3.5 ${hud.turretsOwned > 0 || hud.turretsPlaced > 0 ? 'text-[#fdeaea]' : 'text-[#fdeaea]/40'}`} />
+                  <span className="font-mono text-[10px] font-bold tracking-wider">TURRET</span>
+                </span>
+                <kbd className="border border-[rgba(230,46,46,0.4)] bg-[#1b0a0a] px-1.5 py-0.5 font-mono text-[9px] font-bold leading-none text-[#fdeaea]">
+                  J
+                </kbd>
+              </div>
+              <div className="mt-1 flex items-baseline justify-between gap-1">
+                <span className="font-mono text-sm font-bold leading-none tabular-nums text-[#fdeaea]">
+                  {hud.turretsOwned}
+                  {hud.turretsPlaced > 0 && (
+                    <span className="ml-1 text-[10px] font-bold text-[#a5d6a7]">({hud.turretsPlaced} ON)</span>
+                  )}
+                </span>
+                <span
+                  className={`font-mono text-[9px] font-bold tracking-wide ${
                     hud.deployPreview === 'turret'
-                      ? 'text-cyan-200'
+                      ? 'text-[#fdeaea]'
                       : hud.turretCooling
-                        ? 'text-rose-400'
+                        ? 'text-[#e62e2e]'
                         : hud.turretsOwned > 0
-                          ? 'text-cyan-300'
+                          ? 'text-amber-300'
                           : hud.turretsPlaced > 0
-                            ? 'text-emerald-300'
-                            : 'text-slate-500'
+                            ? 'text-[#a5d6a7]'
+                            : 'text-[#fdeaea]/45'
                   }`}
                 >
                   {hud.deployPreview === 'turret'
@@ -3989,16 +4230,16 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                           : 'SHOP'}
                 </span>
               </div>
-              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+              <div className="mt-1.5 h-1.5 w-full overflow-hidden bg-[#240e0e]">
                 <div
                   className={`h-full transition-all duration-100 ${
                     hud.turretsPlaced > 0
                       ? hud.turretCooling
-                        ? 'bg-rose-500'
-                        : 'bg-cyan-400'
+                        ? 'bg-[#e62e2e]'
+                        : 'bg-[#66bb6a]'
                       : hud.turretsOwned > 0
-                        ? 'bg-cyan-400'
-                        : 'bg-slate-700'
+                        ? 'bg-[#fdeaea]'
+                        : 'bg-[#240e0e]'
                   }`}
                   style={{
                     width:
@@ -4012,103 +4253,43 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               </div>
             </button>
 
-            {/* 3. C4 PROXIMITY MINE [V] */}
-            <button
-              type="button"
-              onMouseDown={(e) => e.stopPropagation()}
-              onClick={() => engine?.mobileDeploy('mine')}
-              title="Plant C4 Proximity Mine [V]"
-              className={`group flex min-w-[98px] cursor-pointer flex-col justify-between rounded-xl border-2 px-2.5 py-1.5 text-left shadow-lg transition hover:-translate-y-0.5 active:scale-95 ${
-                hud.deployPreview === 'mine'
-                  ? 'border-amber-300 bg-amber-500/30 text-white shadow-[0_0_18px_rgba(251,191,36,0.55)]'
-                  : hud.minesOwned > 0 || hud.minesPlaced > 0
-                    ? 'border-amber-400/80 bg-slate-950/92 text-amber-100 hover:bg-amber-950/40'
-                    : 'border-slate-700/85 bg-slate-950/88 text-slate-400'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-1.5">
-                  <Flame className={`h-3.5 w-3.5 ${hud.minesOwned > 0 || hud.minesPlaced > 0 ? 'text-amber-400' : 'text-slate-500'}`} />
-                  <span className="font-display text-[10px] font-black tracking-wider">C4 MINE</span>
-                </span>
-                <kbd className="rounded border border-slate-600/90 bg-slate-900 px-1.5 py-0.5 font-mono text-[9px] font-black leading-none text-slate-200">
-                  V
-                </kbd>
-              </div>
-              <div className="mt-1 flex items-baseline justify-between gap-1">
-                <span className="font-mono text-sm font-black leading-none tabular-nums text-white">
-                  {hud.minesOwned}
-                  {hud.minesPlaced > 0 && (
-                    <span className="ml-1 text-[10px] font-bold text-amber-300">({hud.minesPlaced} SET)</span>
-                  )}
-                </span>
-                <span
-                  className={`font-display text-[9px] font-black tracking-wide ${
-                    hud.deployPreview === 'mine'
-                      ? 'text-amber-200'
-                      : hud.minesOwned > 0
-                        ? 'text-amber-300'
-                        : hud.minesPlaced > 0
-                          ? 'text-emerald-300'
-                          : 'text-slate-500'
-                  }`}
-                >
-                  {hud.deployPreview === 'mine'
-                    ? 'PLACING'
-                    : hud.minesOwned > 0
-                      ? 'READY'
-                      : hud.minesPlaced > 0
-                        ? 'ARMED'
-                        : 'SHOP'}
-                </span>
-              </div>
-              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
-                <div
-                  className="h-full bg-amber-400 transition-all duration-150"
-                  style={{ width: hud.minesOwned > 0 || hud.minesPlaced > 0 ? '100%' : '0%' }}
-                />
-              </div>
-            </button>
-
-            {/* 3b. HEALING TURRET [M] */}
+            {/* 7. HEALING TURRET [M] */}
             <button
               type="button"
               onMouseDown={(e) => e.stopPropagation()}
               onClick={() => engine?.mobileDeploy('healingTurret')}
               title="Deploy Healing Turret [M] • 1,000 HP • Green Healing Bubble"
-              className={`group flex min-w-[104px] cursor-pointer flex-col justify-between rounded-xl border-2 px-2.5 py-1.5 text-left shadow-lg transition hover:-translate-y-0.5 active:scale-95 ${
+              className={`group flex min-w-[104px] cursor-pointer flex-col justify-between border px-2.5 py-1.5 text-left shadow-lg transition hover:-translate-y-0.5 active:scale-95 ${
                 hud.deployPreview === 'healingTurret'
-                  ? 'border-emerald-300 bg-emerald-500/30 text-white shadow-[0_0_18px_rgba(16,185,129,0.55)]'
+                  ? 'border-[#66bb6a] bg-[#66bb6a]/25 text-[#fdeaea]'
                   : hud.healingTurretsOwned > 0 || hud.healingTurretsPlaced > 0
-                    ? 'border-emerald-400/85 bg-slate-950/92 text-emerald-100 hover:bg-emerald-950/40'
-                    : 'border-slate-700/85 bg-slate-950/88 text-slate-400'
+                    ? 'border-[#66bb6a]/80 bg-[#140808]/94 text-[#fdeaea] hover:bg-[#1b0a0a]'
+                    : 'border-[rgba(230,46,46,0.3)] bg-[#140808]/90 text-[#fdeaea]/50'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5">
-                  <HeartPulse className={`h-3.5 w-3.5 ${hud.healingTurretsOwned > 0 || hud.healingTurretsPlaced > 0 ? 'text-emerald-400' : 'text-slate-500'}`} />
-                  <span className="font-display text-[10px] font-black tracking-wider">HEAL BOT</span>
+                  <HeartPulse className={`h-3.5 w-3.5 ${hud.healingTurretsOwned > 0 || hud.healingTurretsPlaced > 0 ? 'text-[#66bb6a]' : 'text-[#fdeaea]/40'}`} />
+                  <span className="font-mono text-[10px] font-bold tracking-wider">HEAL BOT</span>
                 </span>
-                <kbd className="rounded border border-slate-600/90 bg-slate-900 px-1.5 py-0.5 font-mono text-[9px] font-black leading-none text-slate-200">
+                <kbd className="border border-[rgba(230,46,46,0.4)] bg-[#1b0a0a] px-1.5 py-0.5 font-mono text-[9px] font-bold leading-none text-[#fdeaea]">
                   M
                 </kbd>
               </div>
               <div className="mt-1 flex items-baseline justify-between gap-1">
-                <span className="font-mono text-sm font-black leading-none tabular-nums text-white">
+                <span className="font-mono text-sm font-bold leading-none tabular-nums text-[#fdeaea]">
                   {hud.healingTurretsOwned}
                   {hud.healingTurretsPlaced > 0 && (
-                    <span className="ml-1 text-[10px] font-bold text-emerald-300">({hud.healingTurretsPlaced} ON)</span>
+                    <span className="ml-1 text-[10px] font-bold text-[#a5d6a7]">({hud.healingTurretsPlaced} ON)</span>
                   )}
                 </span>
                 <span
-                  className={`font-display text-[9px] font-black tracking-wide ${
+                  className={`font-mono text-[9px] font-bold tracking-wide ${
                     hud.deployPreview === 'healingTurret'
-                      ? 'text-emerald-200'
-                      : hud.healingTurretsOwned > 0
-                        ? 'text-emerald-300'
-                        : hud.healingTurretsPlaced > 0
-                          ? 'text-emerald-300'
-                          : 'text-slate-500'
+                      ? 'text-[#a5d6a7]'
+                      : hud.healingTurretsOwned > 0 || hud.healingTurretsPlaced > 0
+                        ? 'text-[#a5d6a7]'
+                        : 'text-[#fdeaea]/45'
                   }`}
                 >
                   {hud.deployPreview === 'healingTurret'
@@ -4120,132 +4301,10 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                         : 'SHOP'}
                 </span>
               </div>
-              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+              <div className="mt-1.5 h-1.5 w-full overflow-hidden bg-[#240e0e]">
                 <div
-                  className="h-full bg-emerald-400 transition-all duration-150"
+                  className="h-full bg-[#66bb6a] transition-all duration-150"
                   style={{ width: hud.healingTurretsOwned > 0 || hud.healingTurretsPlaced > 0 ? '100%' : '0%' }}
-                />
-              </div>
-            </button>
-
-            {/* 4. ORBITAL EMP [J] — Flashes Bright Electric Sky-Cyan When Ready */}
-            <button
-              type="button"
-              onMouseDown={(e) => e.stopPropagation()}
-              onClick={() => engine?.mobileEmp()}
-              title="Trigger Orbital EMP Blast [J]"
-              className={`group flex min-w-[110px] cursor-pointer flex-col justify-between rounded-xl border-2 px-2.5 py-1.5 text-left shadow-lg transition hover:-translate-y-0.5 active:scale-95 ${
-                desktopEmpReady
-                  ? 'emp-ready-flash border-sky-200 bg-sky-500/35 text-white'
-                  : 'border-slate-700/85 bg-slate-950/92 text-sky-100'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-1.5">
-                  <Radio className={`h-3.5 w-3.5 ${desktopEmpReady ? 'text-white' : 'text-sky-400'}`} />
-                  <span className="font-display text-[10px] font-black tracking-wider">ORBITAL EMP</span>
-                </span>
-                <kbd
-                  className={`rounded border px-1.5 py-0.5 font-mono text-[9px] font-black leading-none ${
-                    desktopEmpReady
-                      ? 'border-sky-200 bg-sky-300 text-slate-950'
-                      : 'border-slate-600/90 bg-slate-900 text-slate-200'
-                  }`}
-                >
-                  J
-                </kbd>
-              </div>
-              <div className="mt-1 flex items-baseline justify-between">
-                <span
-                  className={`font-display text-xs font-black tracking-wider leading-none ${
-                    desktopEmpReady ? 'text-white' : 'text-sky-300'
-                  }`}
-                >
-                  {desktopEmpReady ? 'READY!' : 'CHARGING'}
-                </span>
-                <span className="font-mono text-xs font-black leading-none tabular-nums text-white">
-                  {hud.empCharge}%
-                </span>
-              </div>
-              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800/90">
-                <div
-                  className={`h-full transition-all duration-150 ${desktopEmpReady ? 'bg-sky-200' : 'bg-sky-400'}`}
-                  style={{ width: `${Math.round(desktopEmpPct * 100)}%` }}
-                />
-              </div>
-            </button>
-
-            {/* 5. SPECIAL ABILITY [T] */}
-            <button
-              type="button"
-              onMouseDown={(e) => e.stopPropagation()}
-              onClick={() => (abilityCfg ? engine?.mobileAbility() : onOpenShop())}
-              title={abilityCfg ? `Activate ${abilityCfg.name} [T]` : 'Unlock Ability in Armory [B]'}
-              className={`group flex min-w-[108px] cursor-pointer flex-col justify-between rounded-xl border-2 px-2.5 py-1.5 text-left shadow-lg transition hover:-translate-y-0.5 active:scale-95 ${
-                hud.abilityActiveTimer > 0
-                  ? 'border-emerald-300 bg-emerald-500/30 text-emerald-50 shadow-[0_0_20px_rgba(52,211,153,0.5)]'
-                  : desktopAbilityReady
-                    ? 'border-cyan-400/90 bg-cyan-500/20 text-cyan-50 hover:bg-cyan-500/30'
-                    : 'border-slate-700/85 bg-slate-950/92 text-slate-300 hover:border-slate-500'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-1.5">
-                  <Zap
-                    className={`h-3.5 w-3.5 ${
-                      hud.abilityActiveTimer > 0
-                        ? 'text-emerald-300'
-                        : desktopAbilityReady
-                          ? 'text-cyan-300'
-                          : 'text-slate-400'
-                    }`}
-                  />
-                  <span className="max-w-[74px] truncate font-display text-[10px] font-black tracking-wider">
-                    {abilityCfg ? ABILITY_SHORT_LABELS[abilityCfg.id] : 'ABILITY'}
-                  </span>
-                </span>
-                <kbd className="rounded border border-slate-600/90 bg-slate-900 px-1.5 py-0.5 font-mono text-[9px] font-black leading-none text-slate-200">
-                  T
-                </kbd>
-              </div>
-              <div className="mt-1 flex items-baseline justify-between">
-                <span
-                  className={`font-display text-xs font-black tracking-wider leading-none ${
-                    hud.abilityActiveTimer > 0
-                      ? 'text-emerald-200'
-                      : desktopAbilityReady
-                        ? 'text-cyan-200'
-                        : 'text-slate-400'
-                  }`}
-                >
-                  {hud.abilityActiveTimer > 0
-                    ? 'ACTIVE'
-                    : hud.abilityCooldownTimer > 0
-                      ? 'COOLDOWN'
-                      : abilityCfg
-                        ? 'READY'
-                        : 'ARMORY'}
-                </span>
-                <span className="font-mono text-xs font-black leading-none tabular-nums text-white">
-                  {hud.abilityActiveTimer > 0
-                    ? `${hud.abilityActiveTimer.toFixed(1)}s`
-                    : hud.abilityCooldownTimer > 0
-                      ? `${Math.ceil(hud.abilityCooldownTimer)}s`
-                      : abilityCfg
-                        ? '100%'
-                        : '[B]'}
-                </span>
-              </div>
-              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800/90">
-                <div
-                  className={`h-full transition-all duration-100 ${
-                    hud.abilityActiveTimer > 0
-                      ? 'bg-emerald-400'
-                      : desktopAbilityReady
-                        ? 'bg-cyan-400'
-                        : 'bg-sky-500/80'
-                  }`}
-                  style={{ width: `${Math.round(desktopAbilityBarPct * 100)}%` }}
                 />
               </div>
             </button>
@@ -4253,7 +4312,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
           {/* Bottom Center: Owned Weapon Hotbar */}
           <div
-            className="pointer-events-auto fixed bottom-3 left-1/2 flex -translate-x-1/2 gap-1 rounded-xl border border-slate-700/80 bg-slate-950/90 p-1.5"
+            className="pointer-events-auto fixed bottom-3 left-1/2 flex -translate-x-1/2 gap-1 border border-[rgba(230,46,46,0.45)] bg-[#140808]/92 p-1"
             style={{ transform: `scale(${uiScale.hudScale})`, transformOrigin: 'bottom center' }}
           >
             {WEAPON_ORDER.filter((id) => hud.ownedWeapons[id]).map((id) => {
@@ -4265,21 +4324,21 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 <button
                   key={id}
                   onClick={() => onEquipWeapon(id)}
-                  className={`cursor-pointer rounded-lg px-2 py-1 text-left transition ${
+                  className={`cursor-pointer px-2 py-1 text-left transition ${
                     active
-                      ? 'border border-amber-400 bg-amber-400/20 text-amber-200'
-                      : 'border border-transparent bg-slate-900 text-slate-400 hover:text-slate-200'
+                      ? 'border border-[#e62e2e] bg-[#e62e2e]/20 text-[#fdeaea]'
+                      : 'border border-transparent bg-[#1b0a0a] text-[#fdeaea]/55 hover:border-[rgba(230,46,46,0.4)] hover:text-[#fdeaea]'
                   }`}
                 >
                   <div className="flex items-center justify-between font-mono text-[9px] leading-none">
-                    <span>[{w.keyNum}]</span>
+                    <span className={active ? 'text-[#e62e2e]' : ''}>[{w.keyNum}]</span>
                     {wDef.rank > 0 && (
-                      <span className="ml-1 text-[8px] font-black" style={{ color: wDef.color }}>
+                      <span className="ml-1 text-[8px] font-bold" style={{ color: wDef.color }}>
                         ★{wDef.roman}
                       </span>
                     )}
                   </div>
-                  <div className="mt-0.5 font-display text-[10px] font-bold leading-none">{w.shortName}</div>
+                  <div className="mt-0.5 font-mono text-[10px] font-bold leading-none">{w.shortName}</div>
                 </button>
               );
             })}
@@ -4287,16 +4346,16 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
           {/* Bottom Right: Weapon Ammo, Grenades, Elemental Mod & Mastery Rank */}
           <div
-            className={`fixed bottom-3 right-3 w-64 rounded-xl border bg-slate-950/90 p-3 shadow-lg ${
-              outOfAmmo ? 'warn-flash border-rose-500 shadow-[0_0_16px_rgba(244,63,94,0.45)]' : 'border-slate-700/80'
+            className={`fixed bottom-3 right-3 w-64 border bg-[#140808]/92 p-3 shadow-lg ${
+              outOfAmmo ? 'warn-flash border-[#e62e2e] shadow-[0_0_16px_rgba(230,46,46,0.5)]' : 'border-[rgba(230,46,46,0.5)]'
             }`}
             style={{ transform: `scale(${uiScale.hudScale})`, transformOrigin: 'bottom right' }}
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5">
-                <span className="font-display text-xs font-bold text-amber-300">{curWep.shortName}</span>
+                <span className="font-mono text-xs font-bold text-amber-300">{curWep.shortName}</span>
                 <span
-                  className="rounded px-1.5 py-0.2 font-display text-[8px] font-black"
+                  className="px-1.5 py-0.2 font-mono text-[8px] font-bold"
                   style={{
                     color: curMasteryProg.currentDef.color,
                     backgroundColor: `${curMasteryProg.currentDef.color}25`,
@@ -4309,16 +4368,16 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               </div>
               <div className="flex items-center gap-1">
                 {outOfAmmo ? (
-                  <span className="rounded border border-rose-400 bg-rose-600/80 px-1.5 py-0.5 font-display text-[9px] font-black text-white">
+                  <span className="border border-[#e62e2e] bg-[#e62e2e] px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#140808]">
                     OUT OF AMMO
                   </span>
                 ) : needsReload ? (
-                  <span className="rounded border border-amber-400/80 bg-amber-500/20 px-1.5 py-0.5 font-display text-[9px] font-black text-amber-300">
+                  <span className="border border-amber-400/80 bg-amber-400/20 px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-300">
                     RELOAD [R]
                   </span>
                 ) : null}
                 {ammoModCfg.short && (
-                  <span className="rounded border border-cyan-400/60 bg-slate-900 px-1.5 py-0.5 font-display text-[10px] font-bold text-cyan-300">
+                  <span className="border border-cyan-400/60 bg-[#1b0a0a] px-1.5 py-0.5 font-mono text-[9px] font-bold text-cyan-300">
                     {ammoModCfg.short}
                   </span>
                 )}
@@ -4326,16 +4385,16 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             </div>
 
             {/* Weapon Mastery Progress Bar */}
-            <div className="mt-1 flex items-center justify-between text-[8px] font-mono text-slate-400">
+            <div className="mt-1 flex items-center justify-between font-mono text-[8px] text-[#fdeaea]/55">
               <span style={{ color: curMasteryProg.currentDef.color }}>
                 RANK {curMasteryProg.currentDef.roman} {curMasteryProg.currentDef.title.toUpperCase()}
               </span>
-              <span>
+              <span className="tabular-nums">
                 {curMasteryKills}{' '}
                 {curMasteryProg.nextDef ? `/ ${curMasteryProg.nextDef.killsRequired} KILLS` : 'MAX'}
               </span>
             </div>
-            <div className="mt-0.5 h-1 w-full overflow-hidden rounded bg-slate-800">
+            <div className="mt-0.5 h-1 w-full overflow-hidden bg-[#240e0e]">
               <div
                 className="h-full transition-all duration-300"
                 style={{
@@ -4346,15 +4405,15 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             </div>
 
             <div className="mt-1 flex items-baseline justify-between">
-              <div className={`font-display text-2xl font-black tabular-nums ${outOfAmmo || lowAmmo ? 'text-rose-400' : 'text-white'}`}>
-                {curAmmo} <span className="text-sm font-semibold text-slate-400">/ {curReserve}</span>
+              <div className={`font-display text-2xl tabular-nums ${outOfAmmo || lowAmmo ? 'text-[#e62e2e]' : 'text-[#fdeaea]'}`}>
+                {curAmmo} <span className="font-mono text-sm font-normal text-[#fdeaea]/55">/ {curReserve}</span>
               </div>
-              <span className="font-mono text-[10px] font-bold tracking-wider text-slate-400">
+              <span className="font-mono text-[10px] font-bold tracking-wider text-[#fdeaea]/55">
                 [R] RELOAD
               </span>
             </div>
             {hud.isReloading && (
-              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded bg-slate-800">
+              <div className="mt-1.5 h-1.5 w-full overflow-hidden bg-[#240e0e]">
                 <div className="h-full bg-amber-400" style={{ width: `${Math.round(hud.reloadProgress * 100)}%` }} />
               </div>
             )}
@@ -4372,17 +4431,17 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             data-keep-mobile="true"
             onMouseDown={(e) => e.stopPropagation()}
             onTouchStart={(e) => e.stopPropagation()}
-            className="pointer-events-auto flex w-full max-w-[460px] flex-col overflow-hidden rounded-2xl border-2 border-emerald-400/70 bg-slate-950/95 shadow-[0_0_48px_rgba(16,185,129,0.3)]"
+            className="pointer-events-auto flex w-full max-w-[460px] flex-col overflow-hidden border-2 border-[#e62e2e]/80 bg-[#140808]/95 shadow-[0_0_48px_rgba(230,46,46,0.22)]"
           >
-            <div className="flex items-center justify-between border-b border-emerald-500/30 bg-slate-900/95 px-3 py-2">
+            <div className="flex items-center justify-between border-b border-[#e62e2e]/30 bg-[#1b0a0a] px-3 py-2">
               <div>
-                <div className="flex items-center gap-1.5 font-display text-xs font-black tracking-wider text-emerald-300">
-                  <MapIcon className="h-3.5 w-3.5" />
+                <div className="flex items-center gap-1.5 font-display text-sm tracking-wider text-[#fdeaea]">
+                  <MapIcon className="h-3.5 w-3.5 text-[#e62e2e]" />
                   <span>
                     SECTOR {hud.mapStage}: {MAP_NAMES[hud.mapStage].toUpperCase()}
                   </span>
                 </div>
-                <div className="mt-0.5 font-mono text-[10px] text-slate-400">
+                <div className="mt-0.5 font-mono text-[10px] text-[#fdeaea]/55">
                   {hud.mapStage === 7
                     ? '228m × 228m HUGE VALLEY • 12 HOUSES'
                     : '108m × 108m SECTOR • HUGE MAP AT WAVE 61'}{' '}
@@ -4398,7 +4457,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   e.stopPropagation();
                   engine?.toggleMinimapExpanded(false);
                 }}
-                className="flex cursor-pointer items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 font-display text-[10px] font-black text-slate-200 transition hover:border-emerald-400 hover:text-white"
+                className="flex cursor-pointer items-center gap-1 border border-[#e62e2e]/40 bg-[#140808] px-2 py-1 font-mono text-[10px] font-bold text-[#fdeaea] transition hover:border-[#e62e2e] hover:bg-[#e62e2e] hover:text-[#140808]"
               >
                 <Minimize2 className="h-3 w-3" />
                 <span>{hud.isMobile ? 'CLOSE' : 'TAB'}</span>
@@ -4406,27 +4465,27 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               </button>
             </div>
 
-            <div className="relative flex items-center justify-center bg-slate-950/70 p-2">
+            <div className="relative flex items-center justify-center bg-[#140808] p-2">
               <canvas
                 ref={(el) => engine?.setFullMapCanvas(el)}
                 width={420}
                 height={420}
-                className="aspect-square w-full max-w-[420px] rounded-xl border border-emerald-500/30"
+                className="aspect-square w-full max-w-[420px] border border-[#e62e2e]/30"
               />
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 bg-slate-900/95 px-3 py-2 text-[10px]">
-              <div className="flex flex-wrap items-center gap-2.5 font-mono text-slate-300">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#e62e2e]/25 bg-[#1b0a0a] px-3 py-2 text-[10px]">
+              <div className="flex flex-wrap items-center gap-2.5 font-mono text-[#fdeaea]/80">
                 <span className="flex items-center gap-1">
-                  <span className="inline-block h-2 w-2 rounded-full bg-emerald-400" />
+                  <span className="inline-block h-2 w-2 bg-[#66bb6a]" />
                   YOU
                 </span>
                 <span className="flex items-center gap-1">
-                  <span className="inline-block h-2 w-2 rounded-full bg-rose-500" />
+                  <span className="inline-block h-2 w-2 bg-[#e62e2e]" />
                   ZOMBIES ({hud.zombiesRemaining})
                 </span>
                 <span className="flex items-center gap-1 text-amber-300">
-                  <span className="inline-block h-2 w-2 rounded-full border border-amber-400 bg-amber-500/40" />
+                  <span className="inline-block h-2 w-2 border border-amber-400 bg-amber-500/40" />
                   CLUSTERS: {hud.zombieClusterStats.clusterCount}
                   {hud.zombieClusterStats.largestCluster >= 3 ? ` (MAX ×${hud.zombieClusterStats.largestCluster})` : ''}
                 </span>

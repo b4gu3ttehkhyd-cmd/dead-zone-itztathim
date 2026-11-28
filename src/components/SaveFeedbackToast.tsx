@@ -43,20 +43,20 @@ export const SaveFeedbackToast: React.FC<SaveFeedbackToastProps> = ({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.85, y: -4 }}
             transition={{ type: 'spring', stiffness: 500, damping: 28 }}
-            className={`pointer-events-auto flex items-center gap-1.5 rounded-full border px-2.5 py-1 shadow-lg transition-all ${
+            className={`pointer-events-auto flex items-center gap-1.5 border px-2.5 py-1 shadow-lg transition-all ${
               toast.phase === 'saving'
-                ? 'border-sky-400/70 bg-slate-950/92 text-sky-200 shadow-[0_0_16px_rgba(56,189,248,0.3)]'
+                ? 'border-sky-400/70 bg-[#140808]/95 text-sky-200 shadow-[0_0_16px_rgba(56,189,248,0.28)]'
                 : toast.phase === 'saved'
-                  ? 'border-emerald-400/80 bg-slate-950/92 text-emerald-200 shadow-[0_0_18px_rgba(16,185,129,0.3)]'
+                  ? 'border-[#66bb6a]/80 bg-[#140808]/95 text-[#a5d6a7] shadow-[0_0_18px_rgba(102,187,106,0.28)]'
                   : toast.phase === 'local'
-                    ? 'border-amber-400/80 bg-slate-950/92 text-amber-200 shadow-[0_0_16px_rgba(251,191,36,0.3)]'
-                    : 'border-rose-400/80 bg-slate-950/95 text-rose-200 shadow-[0_0_16px_rgba(244,63,94,0.3)]'
+                    ? 'border-amber-400/80 bg-[#140808]/95 text-amber-200 shadow-[0_0_16px_rgba(251,191,36,0.28)]'
+                    : 'border-[#e62e2e]/85 bg-[#140808]/95 text-[#fdeaea] shadow-[0_0_16px_rgba(230,46,46,0.3)]'
             }`}
           >
             {toast.phase === 'saving' && (
               <>
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400 shrink-0" />
-                <span className="font-display text-[10px] font-black tracking-wider uppercase text-sky-200">
+                <span className="font-mono text-[10px] font-bold tracking-wider uppercase text-sky-200">
                   {toast.title || 'Saving...'}
                 </span>
               </>
@@ -64,18 +64,18 @@ export const SaveFeedbackToast: React.FC<SaveFeedbackToastProps> = ({
 
             {toast.phase === 'saved' && (
               <>
-                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                <span className="font-display text-[10px] font-black tracking-wider uppercase text-emerald-200">
+                <CheckCircle2 className="h-3.5 w-3.5 text-[#66bb6a] shrink-0" />
+                <span className="font-mono text-[10px] font-bold tracking-wider uppercase text-[#a5d6a7]">
                   {toast.title || 'Saved'}
                 </span>
-                <Cloud className="h-3 w-3 text-emerald-400/80 shrink-0" />
+                <Cloud className="h-3 w-3 text-[#66bb6a]/80 shrink-0" />
               </>
             )}
 
             {toast.phase === 'local' && (
               <>
                 <HardDrive className="h-3.5 w-3.5 text-amber-400 shrink-0" />
-                <span className="font-display text-[10px] font-black tracking-wider uppercase text-amber-200">
+                <span className="font-mono text-[10px] font-bold tracking-wider uppercase text-amber-200">
                   Saved Local
                 </span>
               </>
@@ -83,15 +83,15 @@ export const SaveFeedbackToast: React.FC<SaveFeedbackToastProps> = ({
 
             {toast.phase === 'error' && (
               <>
-                <AlertTriangle className="h-3.5 w-3.5 text-rose-400 shrink-0" />
-                <span className="font-display text-[10px] font-black tracking-wider uppercase text-rose-200">
+                <AlertTriangle className="h-3.5 w-3.5 text-[#e62e2e] shrink-0" />
+                <span className="font-mono text-[10px] font-bold tracking-wider uppercase text-[#fdeaea]">
                   Save Error
                 </span>
                 {toast.canRetry && onRetry && (
                   <button
                     type="button"
                     onClick={onRetry}
-                    className="ml-1 cursor-pointer rounded bg-rose-500/20 px-1 text-[9px] font-bold text-rose-200 hover:bg-rose-500/40"
+                    className="ml-1 cursor-pointer bg-[#e62e2e]/25 px-1.5 text-[9px] font-bold text-[#fdeaea] hover:bg-[#e62e2e]/45"
                   >
                     Retry
                   </button>
@@ -118,14 +118,14 @@ export const SaveFeedbackToast: React.FC<SaveFeedbackToastProps> = ({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: -12, scale: 0.96 }}
           transition={{ type: 'spring', stiffness: 420, damping: 30, mass: 0.8 }}
-          className={`pointer-events-auto relative w-full max-w-sm overflow-hidden rounded-2xl border shadow-[0_14px_40px_rgba(2,6,23,0.78)] ${
+          className={`pointer-events-auto relative w-full max-w-sm overflow-hidden border shadow-[0_14px_40px_rgba(0,0,0,0.82)] ${
             toast.phase === 'saving'
-              ? 'border-sky-400/75 bg-slate-950/92 shadow-[0_0_28px_rgba(56,189,248,0.28)]'
+              ? 'border-sky-400/75 bg-[#140808]/95 shadow-[0_0_28px_rgba(56,189,248,0.24)]'
               : toast.phase === 'saved'
-                ? 'border-emerald-400/80 bg-slate-950/92 shadow-[0_0_30px_rgba(16,185,129,0.32)]'
+                ? 'border-[#66bb6a]/80 bg-[#140808]/95 shadow-[0_0_30px_rgba(102,187,106,0.28)]'
                 : toast.phase === 'local'
-                  ? 'border-amber-400/75 bg-slate-950/92 shadow-[0_0_26px_rgba(251,191,36,0.24)]'
-                  : 'border-rose-400/80 bg-slate-950/95 shadow-[0_0_28px_rgba(244,63,94,0.3)]'
+                  ? 'border-amber-400/75 bg-[#140808]/95 shadow-[0_0_26px_rgba(251,191,36,0.22)]'
+                  : 'border-[#e62e2e]/85 bg-[#140808]/95 shadow-[0_0_28px_rgba(230,46,46,0.3)]'
           }`}
         >
           {/* Subtle top accent sheen */}

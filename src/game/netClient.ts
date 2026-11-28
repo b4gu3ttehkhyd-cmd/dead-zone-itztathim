@@ -15,11 +15,14 @@ import {
   type AdminPlayerGiftPayload,
   type AdminWorldActionPayload,
   type ClientToServerMsg,
+  type CoopChatMessage,
   type MultiplayerLobbyState,
   type MultiplayerPauseInfo,
   type MultiplayerPlayerSummary,
   type ServerToClientMsg,
 } from './multiplayerTypes';
+import { sanitizeDeployableKind } from './coopSaveUtils';
+import { appendChatMessageIdempotent, sanitizeChatText } from './coopChatUtils';
 
 const CALLSIGN_STORAGE_KEY = 'dz3d_callsign_v1';
 const PEER_ROOM_PREFIX = 'dz3d-swat-v1-';
@@ -158,6 +161,7 @@ interface HostRoomState {
   pausedBy: MultiplayerPauseInfo | null;
   objectiveClaimedWave: number;
   guests: Map<string, HostGuestEntry>;
+  chatHistory: CoopChatMessage[];
 }
 
 export class CoopNetClient {
@@ -738,8 +742,8 @@ export class CoopNetClient {
         | 'tier5'
         | 'tier6'
         | 'tier7';
-      const hp = clampNum(s.hp, 0, 2000, 100);
-      const maxHp = clampNum(s.maxHp, 1, 2000, 100);
+      const hp = clampNum(s.hp, 0, 10000, 100);
+      const maxHp = clampNum(s.maxHp, 1, 10000, 100);
       const downed = Boolean(s.downed);
       const kills = Math.floor(clampNum(s.kills, 0, 1_000_000, 0));
       const headshots = Math.floor(clampNum(s.headshots, 0, 1_000_000, 0));
@@ -1179,7 +1183,7 @@ export class CoopNetClient {
           type: 'deploy:placed',
           fromId: senderId,
           id: cleanId,
-          kind: msg.kind === 'turret' ? 'turret' : 'mine',
+          kind: sanitizeDeployableKind(msg.kind),
           x: clampNum(msg.x, -120, 120, 0),
           z: clampNum(msg.z, -120, 120, 0),
           mapStage: stage,
@@ -1199,7 +1203,7 @@ export class CoopNetClient {
           type: 'deploy:removed',
           fromId: senderId,
           id: cleanId,
-          kind: msg.kind === 'turret' ? 'turret' : 'mine',
+          kind: sanitizeDeployableKind(msg.kind),
         },
         senderId
       );
@@ -1257,6 +1261,29 @@ export class CoopNetClient {
           loadout: msg.loadout,
         });
       }
+      return;
+    }
+
+    if (msg.type === 'coop:chat') {
+      const text = sanitizeChatText(msg.text);
+      if (!text) return;
+      const cleanClientId =
+        typeof msg.clientMsgId === 'string' && msg.clientMsgId.trim()
+          ? msg.clientMsgId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40)
+          : '';
+      const chatMsg: CoopChatMessage = {
+        id:
+          cleanClientId ||
+          `msg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+        senderId,
+        senderName: senderPlayer.name,
+        badgeColor: senderPlayer.badgeColor,
+        isHost: isSenderHost,
+        text,
+        timestamp: Date.now(),
+      };
+      room.chatHistory = appendChatMessageIdempotent(room.chatHistory, chatMsg);
+      this.hostBroadcast(room, { type: 'coop:chat', message: chatMsg });
       return;
     }
 
@@ -1550,6 +1577,7 @@ export class CoopNetClient {
         pausedBy: startInGamePaused ? { id, name: clean } : null,
         objectiveClaimedWave: 0,
         guests: new Map(),
+        chatHistory: [],
       };
       this.hostRoom = room;
       this.startHostWatchdog();
@@ -1692,6 +1720,23 @@ export class CoopNetClient {
             });
           }
           this.hostBroadcastRoomState(room);
+          if (room.chatHistory.length > 0) {
+            this.sendToConn(conn, {
+              type: 'coop:chat_history',
+              messages: room.chatHistory,
+            });
+          }
+          const joinNotice: CoopChatMessage = {
+            id: `sys_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+            senderId: 'system',
+            senderName: 'SYSTEM',
+            badgeColor: 0x66bb6a,
+            isSystem: true,
+            text: `${player.name} joined the squad.`,
+            timestamp: Date.now(),
+          };
+          room.chatHistory = appendChatMessageIdempotent(room.chatHistory, joinNotice);
+          this.hostBroadcast(room, { type: 'coop:chat', message: joinNotice });
           return;
         }
 
@@ -1756,15 +1801,15 @@ export class CoopNetClient {
     const cleanCode = code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
     this.setCallsign(cleanName);
     const isAdmin = isAdminDeveloper(cleanName);
-    if (cleanCode.length < 4) {
-      if (!isAdmin) {
-        this.state = {
-          ...this.state,
-          error: 'Enter a 5-character room code. Only Admin can join without codes.',
-        };
-        this.emitLobby();
-        return;
-      }
+    if (cleanCode.length < 4 || cleanCode === 'ANY') {
+      this.state = {
+        ...this.state,
+        error: isAdmin
+          ? 'No active SWAT room found to join right now. Wait for a player to host a room.'
+          : 'Enter a 5-character room code. Only Admin can join without codes.',
+      };
+      this.emitLobby();
+      return;
     }
 
     this.teardownTransport();

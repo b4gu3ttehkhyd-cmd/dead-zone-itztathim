@@ -51,11 +51,15 @@ export const ProfileAuthGate: React.FC<ProfileAuthGateProps> = ({
 
   if (!authReady) {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/95 p-4">
-        <div className="w-full max-w-sm rounded-2xl border border-slate-700/80 bg-slate-900 p-6 text-center shadow-2xl">
-          <div className="mx-auto h-10 w-10 animate-spin rounded-full border-2 border-slate-700 border-t-rose-500" />
-          <h1 className="mt-4 font-display text-xl font-black tracking-wider text-rose-500">DEAD ZONE 3D</h1>
-          <p className="mt-1 text-xs text-slate-400">Loading Operator Profile System...</p>
+      <div className="dz-dot-grid fixed inset-0 z-50 flex items-center justify-center bg-[#140808]/95 p-4">
+        <div className="w-full max-w-sm border border-[rgba(230,46,46,0.3)] bg-[#140808] p-7 text-center shadow-2xl">
+          <div className="mx-auto h-10 w-10 animate-spin rounded-full border-2 border-[rgba(230,46,46,0.22)] border-t-[#e62e2e]" />
+          <h1 className="dz-hero-shadow-sm mt-5 font-display text-2xl tracking-wider text-[#fdeaea]">
+            DEAD ZONE 3D
+          </h1>
+          <p className="mt-2 font-mono text-[11px] tracking-[0.1em] text-[#fdeaea]/60 uppercase">
+            Loading Operator Profile System...
+          </p>
         </div>
       </div>
     );
@@ -147,27 +151,30 @@ export const ProfileAuthGate: React.FC<ProfileAuthGateProps> = ({
   // First-time Google login -> pick unique Operator Name
   if (authUser && needsProfileSetup) {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/92 p-4 backdrop-blur-xs">
-        <div className="w-full max-w-md rounded-2xl border border-emerald-500/50 bg-slate-900 p-6 shadow-2xl">
-          <div className="text-center">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-emerald-400/50 bg-emerald-500/15 text-emerald-300">
+      <div className="dz-dot-grid fixed inset-0 z-50 flex items-center justify-center bg-[#140808]/94 p-4 backdrop-blur-xs">
+        <div className="w-full max-w-md border border-[rgba(102,187,106,0.45)] bg-[#140808] p-6 shadow-2xl">
+          <div className="border-b border-[rgba(230,46,46,0.22)] pb-4 text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center border border-[#66bb6a]/50 bg-[#66bb6a]/12 text-[#66bb6a]">
               <ShieldCheck className="h-6 w-6" />
             </div>
-            <h1 className="mt-3 font-display text-2xl font-black tracking-wider text-white">
+            <h1 className="mt-3 font-display text-2xl tracking-wider text-[#fdeaea]">
               CHOOSE OPERATOR NAME
             </h1>
-            <p className="mt-1 text-xs text-slate-400">
+            <p className="mt-1.5 text-xs text-[#fdeaea]/65">
               This callsign appears on the Global Leaderboard and in Co-op SWAT Squads.
             </p>
           </div>
 
           <form onSubmit={handleCompleteGoogleSetup} className="mt-5 space-y-3.5">
             <div>
-              <label className="block text-[11px] font-bold tracking-wider text-slate-300" htmlFor="setup-op-name">
+              <label
+                className="block font-mono text-[11px] font-bold tracking-[0.12em] text-[#fdeaea]/85 uppercase"
+                htmlFor="setup-op-name"
+              >
                 OPERATOR NAME (3–18 CHARACTERS)
               </label>
               <div className="relative mt-1.5">
-                <UserRound className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <UserRound className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#e62e2e]/75" />
                 <input
                   id="setup-op-name"
                   type="text"
@@ -176,17 +183,17 @@ export const ProfileAuthGate: React.FC<ProfileAuthGateProps> = ({
                   value={operatorName}
                   onChange={(e) => setOperatorName(e.target.value)}
                   placeholder="e.g. GHOST_01"
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2.5 pr-3 pl-9 font-display text-sm font-bold text-white outline-none focus:border-emerald-400"
+                  className="w-full border border-[rgba(230,46,46,0.3)] bg-[#1b0a0a] py-2.5 pr-3 pl-9 font-mono text-sm font-bold text-[#fdeaea] placeholder:text-[#fdeaea]/35 outline-none focus:border-[#66bb6a]"
                 />
               </div>
-              <p className="mt-1 text-[10px] text-slate-500">
+              <p className="mt-1 font-mono text-[10px] text-[#fdeaea]/45">
                 Letters, numbers, spaces, hyphens, and underscores allowed.
               </p>
             </div>
 
             {error && (
-              <div className="flex items-start gap-2 rounded-xl border border-rose-500/50 bg-rose-500/15 px-3 py-2 text-xs text-rose-200">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+              <div className="flex items-start gap-2 border border-[#e62e2e]/60 bg-[#e62e2e]/15 px-3 py-2 text-xs text-[#fdeaea]">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#e62e2e]" />
                 <span>{error.message}</span>
               </div>
             )}
@@ -194,7 +201,7 @@ export const ProfileAuthGate: React.FC<ProfileAuthGateProps> = ({
             <button
               type="submit"
               disabled={busy}
-              className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3 font-display text-sm font-black tracking-wider text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-60"
+              className="flex w-full cursor-pointer items-center justify-center gap-2 border-2 border-[#66bb6a] bg-[#66bb6a] py-3 font-display text-base tracking-wider text-[#140808] transition hover:bg-transparent hover:text-[#66bb6a] disabled:cursor-not-allowed disabled:opacity-60"
             >
               <ShieldCheck className="h-4 w-4" />
               <span>{busy ? 'CREATING PROFILE...' : 'SAVE & ENTER MAIN MENU'}</span>
@@ -204,7 +211,7 @@ export const ProfileAuthGate: React.FC<ProfileAuthGateProps> = ({
               type="button"
               disabled={busy}
               onClick={handleCancelGoogleSetup}
-              className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 py-2 font-display text-xs font-bold text-slate-300 transition hover:bg-slate-800"
+              className="flex w-full cursor-pointer items-center justify-center gap-1.5 border border-[rgba(230,46,46,0.28)] bg-[#1b0a0a] py-2 font-mono text-xs font-bold tracking-wider text-[#fdeaea]/75 uppercase transition hover:border-[#e62e2e] hover:text-[#fdeaea]"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span>USE A DIFFERENT ACCOUNT</span>
@@ -216,30 +223,32 @@ export const ProfileAuthGate: React.FC<ProfileAuthGateProps> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/92 p-4 backdrop-blur-xs">
-      <div className="custom-scroll max-h-[94vh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-700/90 bg-slate-900 p-5 shadow-2xl sm:p-6">
-        <div className="border-b border-slate-800 pb-4 text-center">
-          <div className="font-display text-[11px] font-black tracking-[0.25em] text-amber-400">
-            OPERATOR PROFILE ACCESS
+    <div className="dz-dot-grid fixed inset-0 z-50 flex items-center justify-center bg-[#140808]/92 p-4 backdrop-blur-xs">
+      <div className="custom-scroll max-h-[94vh] w-full max-w-md overflow-y-auto border border-[rgba(230,46,46,0.34)] bg-[#140808] p-5 shadow-[0_24px_70px_rgba(0,0,0,0.85)] sm:p-7">
+        <div className="border-b border-[rgba(230,46,46,0.22)] pb-5 text-center">
+          <div className="font-mono text-[10px] font-bold tracking-[0.18em] text-[#e62e2e] uppercase">
+            [ OPERATOR PROFILE ACCESS ]
           </div>
-          <h1 className="mt-1 font-display text-3xl font-black tracking-wider text-rose-500">DEAD ZONE 3D</h1>
-          <p className="mt-1 text-xs text-slate-400">
+          <h1 className="dz-hero-shadow mt-2 font-display text-4xl leading-none tracking-normal text-[#fdeaea]">
+            DEAD ZONE 3D
+          </h1>
+          <p className="mt-3 text-xs leading-relaxed text-[#fdeaea]/62">
             Create a profile with your Operator Name &amp; Password to automatically save progress, weapon mastery, camos, and rank on the leaderboard.
           </p>
         </div>
 
         {/* Mode Switch Tabs */}
-        <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl border border-slate-800 bg-slate-950 p-1">
+        <div className="mt-5 grid grid-cols-2 gap-px border border-[rgba(230,46,46,0.28)] bg-[rgba(230,46,46,0.28)]">
           <button
             type="button"
             onClick={() => {
               setMode('signin');
               setError(null);
             }}
-            className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-lg py-2 font-display text-xs font-black tracking-wider transition ${
+            className={`flex cursor-pointer items-center justify-center gap-1.5 py-2.5 font-mono text-xs font-bold tracking-[0.12em] uppercase transition ${
               mode === 'signin'
-                ? 'bg-rose-600 text-white shadow'
-                : 'text-slate-400 hover:bg-slate-900 hover:text-slate-200'
+                ? 'bg-[#e62e2e] text-[#140808]'
+                : 'bg-[#140808] text-[#fdeaea]/65 hover:bg-[#1f0b0b] hover:text-[#fdeaea]'
             }`}
           >
             <LogIn className="h-3.5 w-3.5" />
@@ -251,10 +260,10 @@ export const ProfileAuthGate: React.FC<ProfileAuthGateProps> = ({
               setMode('register');
               setError(null);
             }}
-            className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-lg py-2 font-display text-xs font-black tracking-wider transition ${
+            className={`flex cursor-pointer items-center justify-center gap-1.5 py-2.5 font-mono text-xs font-bold tracking-[0.12em] uppercase transition ${
               mode === 'register'
-                ? 'bg-emerald-500 text-slate-950 shadow'
-                : 'text-slate-400 hover:bg-slate-900 hover:text-slate-200'
+                ? 'bg-[#66bb6a] text-[#140808]'
+                : 'bg-[#140808] text-[#fdeaea]/65 hover:bg-[#1f0b0b] hover:text-[#fdeaea]'
             }`}
           >
             <UserPlus className="h-3.5 w-3.5" />
@@ -262,13 +271,16 @@ export const ProfileAuthGate: React.FC<ProfileAuthGateProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handlePasswordSubmit} className="mt-4 space-y-3">
+        <form onSubmit={handlePasswordSubmit} className="mt-5 space-y-3.5">
           <div>
-            <label className="block text-[11px] font-bold tracking-wider text-slate-300" htmlFor="op-name">
+            <label
+              className="block font-mono text-[10px] font-bold tracking-[0.14em] text-[#fdeaea]/75 uppercase"
+              htmlFor="op-name"
+            >
               OPERATOR NAME
             </label>
-            <div className="relative mt-1">
-              <UserRound className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <div className="relative mt-1.5">
+              <UserRound className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#e62e2e]/75" />
               <input
                 id="op-name"
                 type="text"
@@ -277,17 +289,20 @@ export const ProfileAuthGate: React.FC<ProfileAuthGateProps> = ({
                 value={operatorName}
                 onChange={(e) => setOperatorName(e.target.value)}
                 placeholder="Enter your callsign (3–18 chars)"
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2.5 pr-3 pl-9 font-display text-sm font-bold text-white outline-none focus:border-amber-400"
+                className="w-full border border-[rgba(230,46,46,0.28)] bg-[#1b0a0a] py-2.5 pr-3 pl-9 font-mono text-sm font-bold text-[#fdeaea] placeholder:text-[#fdeaea]/35 outline-none focus:border-[#e62e2e]"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold tracking-wider text-slate-300" htmlFor="op-password">
+            <label
+              className="block font-mono text-[10px] font-bold tracking-[0.14em] text-[#fdeaea]/75 uppercase"
+              htmlFor="op-password"
+            >
               PASSWORD
             </label>
-            <div className="relative mt-1">
-              <KeyRound className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <div className="relative mt-1.5">
+              <KeyRound className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#e62e2e]/75" />
               <input
                 id="op-password"
                 type={showPassword ? 'text' : 'password'}
@@ -295,13 +310,13 @@ export const ProfileAuthGate: React.FC<ProfileAuthGateProps> = ({
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder={mode === 'register' ? 'Choose a password (6+ chars)' : 'Enter your password'}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2.5 pr-10 pl-9 text-sm text-white outline-none focus:border-amber-400"
+                className="w-full border border-[rgba(230,46,46,0.28)] bg-[#1b0a0a] py-2.5 pr-10 pl-9 text-sm text-[#fdeaea] placeholder:text-[#fdeaea]/35 outline-none focus:border-[#e62e2e]"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
-                className="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer rounded p-1 text-slate-400 hover:text-slate-200"
+                className="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer p-1 text-[#fdeaea]/55 hover:text-[#fdeaea]"
               >
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
@@ -311,13 +326,13 @@ export const ProfileAuthGate: React.FC<ProfileAuthGateProps> = ({
           {mode === 'register' && (
             <div>
               <label
-                className="block text-[11px] font-bold tracking-wider text-slate-300"
+                className="block font-mono text-[10px] font-bold tracking-[0.14em] text-[#fdeaea]/75 uppercase"
                 htmlFor="op-confirm-password"
               >
                 CONFIRM PASSWORD
               </label>
-              <div className="relative mt-1">
-                <KeyRound className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <div className="relative mt-1.5">
+                <KeyRound className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#66bb6a]/80" />
                 <input
                   id="op-confirm-password"
                   type={showPassword ? 'text' : 'password'}
@@ -325,15 +340,15 @@ export const ProfileAuthGate: React.FC<ProfileAuthGateProps> = ({
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Re-enter your password"
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2.5 pr-3 pl-9 text-sm text-white outline-none focus:border-emerald-400"
+                  className="w-full border border-[rgba(230,46,46,0.28)] bg-[#1b0a0a] py-2.5 pr-3 pl-9 text-sm text-[#fdeaea] placeholder:text-[#fdeaea]/35 outline-none focus:border-[#66bb6a]"
                 />
               </div>
             </div>
           )}
 
           {error && (
-            <div className="flex items-start gap-2 rounded-xl border border-rose-500/50 bg-rose-500/15 px-3 py-2.5 text-xs text-rose-200">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+            <div className="flex items-start gap-2 border border-[#e62e2e]/65 bg-[#e62e2e]/15 px-3 py-2.5 text-xs text-[#fdeaea]">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#e62e2e]" />
               <span>{error.message}</span>
             </div>
           )}
@@ -341,10 +356,10 @@ export const ProfileAuthGate: React.FC<ProfileAuthGateProps> = ({
           <button
             type="submit"
             disabled={busy}
-            className={`flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl py-3 font-display text-sm font-black tracking-wider shadow-lg transition disabled:cursor-not-allowed disabled:opacity-60 ${
+            className={`flex w-full cursor-pointer items-center justify-center gap-2 border-2 py-3 font-display text-lg tracking-wider transition disabled:cursor-not-allowed disabled:opacity-60 ${
               mode === 'register'
-                ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
-                : 'bg-rose-600 text-white hover:bg-rose-500'
+                ? 'border-[#66bb6a] bg-[#66bb6a] text-[#140808] hover:bg-transparent hover:text-[#66bb6a]'
+                : 'border-[#e62e2e] bg-[#e62e2e] text-[#140808] hover:bg-transparent hover:text-[#fdeaea]'
             }`}
           >
             {mode === 'register' ? <UserPlus className="h-4 w-4" /> : <LogIn className="h-4 w-4" />}
@@ -360,10 +375,10 @@ export const ProfileAuthGate: React.FC<ProfileAuthGateProps> = ({
           </button>
         </form>
 
-        <div className="my-4 flex items-center gap-3">
-          <div className="h-px flex-1 bg-slate-800" />
-          <span className="font-display text-[10px] font-bold tracking-widest text-slate-500">OR</span>
-          <div className="h-px flex-1 bg-slate-800" />
+        <div className="my-5 flex items-center gap-3">
+          <div className="h-px flex-1 bg-[rgba(230,46,46,0.22)]" />
+          <span className="font-mono text-[10px] font-bold tracking-[0.2em] text-[#fdeaea]/45">OR</span>
+          <div className="h-px flex-1 bg-[rgba(230,46,46,0.22)]" />
         </div>
 
         <div className="space-y-2.5">
@@ -372,9 +387,9 @@ export const ProfileAuthGate: React.FC<ProfileAuthGateProps> = ({
               type="button"
               disabled={busy}
               onClick={handleGoogleLogin}
-              className="flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-xl border border-slate-700 bg-slate-950 py-2.5 font-display text-xs font-black tracking-wider text-slate-100 transition hover:border-sky-400/70 hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
+              className="flex w-full cursor-pointer items-center justify-center gap-2.5 border border-[rgba(230,46,46,0.3)] bg-[#1b0a0a] py-2.5 font-mono text-xs font-bold tracking-[0.1em] text-[#fdeaea] uppercase transition hover:border-[#e62e2e] hover:bg-[#260e0e] disabled:cursor-not-allowed disabled:opacity-60"
             >
-              <ShieldCheck className="h-4 w-4 text-sky-400" />
+              <ShieldCheck className="h-4 w-4 text-[#e62e2e]" />
               <span>CONTINUE WITH GOOGLE</span>
             </button>
           )}
@@ -383,14 +398,14 @@ export const ProfileAuthGate: React.FC<ProfileAuthGateProps> = ({
             type="button"
             disabled={busy}
             onClick={onPlayAsGuest}
-            className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-700/80 bg-slate-800/70 py-2.5 font-display text-xs font-black tracking-wider text-slate-200 transition hover:border-amber-400/70 hover:bg-slate-800 hover:text-amber-200 disabled:cursor-not-allowed disabled:opacity-60"
+            className="flex w-full cursor-pointer items-center justify-center gap-2 border border-[rgba(253,234,234,0.18)] bg-transparent py-2.5 font-mono text-xs font-bold tracking-[0.1em] text-[#fdeaea]/75 uppercase transition hover:border-[#e62e2e] hover:text-[#fdeaea] disabled:cursor-not-allowed disabled:opacity-60"
           >
-            <Play className="h-3.5 w-3.5 text-amber-300" />
+            <Play className="h-3.5 w-3.5 text-[#e62e2e]" />
             <span>PLAY AS GUEST</span>
           </button>
         </div>
 
-        <p className="mt-3 text-center text-[10px] text-slate-500">
+        <p className="mt-4 text-center font-mono text-[10px] leading-relaxed text-[#fdeaea]/45">
           Guests can jump straight in, while accounts save your waves, camos, mastery, and leaderboard rank.
         </p>
       </div>

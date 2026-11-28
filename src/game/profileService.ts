@@ -25,6 +25,7 @@ import {
 } from 'firebase/firestore';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../firebase';
 import { isGoogleSitesHost, isStandalonePopout } from '../utils/fullscreenTab';
+import { computeSafeCoopPlayerCount } from './coopSaveUtils';
 import {
   ABILITIES,
   AbilityId,
@@ -427,9 +428,10 @@ function sanitizeSavedCoopPlayers(rawList: unknown): SavedCoopPlayerSnapshot[] {
       maxGrenades: clampInt(raw.maxGrenades, 1, 30, 6),
       minesOwned: clampInt(raw.minesOwned, 0, 30, 0),
       turretsOwned: clampInt(raw.turretsOwned, 0, 20, 0),
+      healingTurretsOwned: clampInt(raw.healingTurretsOwned, 0, 20, 0),
       empCharge: clampInt(raw.empCharge, 0, 100, 0),
     });
-    if (out.length >= 4) break;
+    if (out.length >= 3) break;
   }
   return out;
 }
@@ -538,7 +540,7 @@ export function sanitizeSavedRun(raw: SavedRunSnapshot | null | undefined): Save
   return {
     id,
     mode,
-    coopPlayerCount: mode === 'coop' ? Math.max(coopPlayerCount, coopPlayers.length + 1 > 1 ? coopPlayers.length + 1 : 1) : 1,
+    coopPlayerCount: computeSafeCoopPlayerCount(mode, coopPlayerCount, coopPlayers.length),
     coopRoomCode,
     ...(coopPlayers.length > 0 ? { coopPlayers } : {}),
     wave,
@@ -566,6 +568,7 @@ export function sanitizeSavedRun(raw: SavedRunSnapshot | null | undefined): Save
     maxGrenades: clampInt(raw.maxGrenades, 1, 30, 6),
     minesOwned: clampInt(raw.minesOwned, 0, 30, 0),
     turretsOwned: clampInt(raw.turretsOwned, 0, 20, 0),
+    healingTurretsOwned: clampInt(raw.healingTurretsOwned, 0, 20, 0),
     empCharge: clampInt(raw.empCharge, 0, 100, 0),
     npc: {
       unlocked: Boolean(raw.npc?.unlocked),
@@ -1852,7 +1855,7 @@ export async function syncProfileAndLeaderboard(
   });
 
   // 1-3. Run Firestore subcollections, parent profile doc, and server backup concurrently with strict timeouts
-  const CLOUD_WRITE_TIMEOUT_MS = 5000;
+  const CLOUD_WRITE_TIMEOUT_MS = 4500;
   let subcollectionSavedOk = false;
   let subcollectionErr: unknown = null;
   let parentSavedOk = false;
@@ -1903,7 +1906,7 @@ export async function syncProfileAndLeaderboard(
     }
 
     const [progRes, slotRes] = await Promise.allSettled([progressWrite, saveSlotWrite]);
-    if (progRes.status === 'fulfilled' || slotRes.status === 'fulfilled') {
+    if (cleanUpsert ? slotRes.status === 'fulfilled' : progRes.status === 'fulfilled') {
       subcollectionSavedOk = true;
     }
     if (progRes.status === 'rejected' && slotRes.status === 'rejected') {
@@ -1921,8 +1924,8 @@ export async function syncProfileAndLeaderboard(
   })();
 
   const parentProfileTask = (async () => {
-    const deadlineMs = Date.now() + 6000;
-    const remMs = () => Math.max(1000, deadlineMs - Date.now());
+    const deadlineMs = Date.now() + 5000;
+    const remMs = () => Math.max(800, deadlineMs - Date.now());
     const profilePatch: Record<string, unknown> = stripUndefinedDeep({
       stats: finalStats,
       camos: finalCamos,
@@ -2029,14 +2032,24 @@ export async function syncProfileAndLeaderboard(
         parentSavedOk = true;
       }
     } catch (err) {
-      // Direct update fallback: if read timed out or failed, attempt updateDoc directly
-      try {
-        await withRejectTimeout(updateDoc(profileRef, profilePatch), 2800, 'Cloud profile direct fallback update');
-        parentSavedOk = true;
-        profileErr = null;
-      } catch (directErr) {
+      // Direct update fallback: only run within remaining deadline so parent sync never overshoots save budget
+      const remaining = deadlineMs - Date.now();
+      if (remaining > 600) {
+        try {
+          await withRejectTimeout(
+            updateDoc(profileRef, profilePatch),
+            Math.min(2200, remaining),
+            'Cloud profile direct fallback update'
+          );
+          parentSavedOk = true;
+          profileErr = null;
+        } catch (directErr) {
+          profileErr = err;
+          console.warn('Firestore parent profile sync skipped:', directErr);
+        }
+      } else {
         profileErr = err;
-        console.warn('Firestore parent profile sync skipped:', directErr);
+        console.warn('Firestore parent profile sync timed out:', err);
       }
     }
   })();
@@ -2076,10 +2089,13 @@ export async function syncProfileAndLeaderboard(
     }
   })();
 
+  // Wait for fast subcollection save + server backup first; if subcollection already persisted the save slot,
+  // cap extra wait on the heavy parent profile document so Co-op Host saves never stall on large parent docs.
   await Promise.all([
-    Promise.all([subcollectionTask, parentProfileTask]),
+    withTimeout(subcollectionTask, 5000, undefined),
     withTimeout(serverBackupTask, 1800, undefined),
   ]);
+  await withTimeout(parentProfileTask, subcollectionSavedOk || serverSavedOk ? 1200 : 5200, undefined);
 
   if (!subcollectionSavedOk && parentSavedOk) {
     // Retry secondary subcollection mirror in background so save UI never stalls
@@ -2217,44 +2233,55 @@ export async function deleteSavedRunFromProfile(
   let resolvedRuns = nextRuns.filter((r) => !deletedIds.has(r.id));
   let resolvedLatest = resolvedRuns[0] ?? null;
 
-  // 1. Delete from Firestore saves subcollection
+  // 1-3. Run Firestore subcollection delete, parent profile update, and server backup delete concurrently with strict timeouts
   let subDeleteOk = false;
-  if (cleanSaveId) {
+  let parentDeleteOk = false;
+  let serverDeleteOk = false;
+
+  const subDeleteTask = (async () => {
+    if (!cleanSaveId) return;
     try {
-      await deleteDoc(doc(db, 'profiles', profile.uid, 'saves', cleanSaveId));
+      await withRejectTimeout(
+        deleteDoc(doc(db, 'profiles', profile.uid, 'saves', cleanSaveId)),
+        3500,
+        'Cloud save slot delete'
+      );
       subDeleteOk = true;
     } catch (err) {
       console.warn('Firestore subcollection save delete skipped:', err);
     }
-  }
+  })();
 
-  // 2. Best-effort update on parent profile doc
-  let parentDeleteOk = false;
-  try {
-    const profileRef = doc(db, 'profiles', profile.uid);
-    const profSnap = await getDoc(profileRef);
-    if (profSnap.exists()) {
-      const cloudData = profSnap.data();
-      const cloudRuns = sanitizeSavedRunsList(
-        cloudData.savedRuns,
-        cloudData.savedRun as SavedRunSnapshot | null | undefined
-      );
-      resolvedRuns = sanitizeSavedRunsList([...resolvedRuns, ...cloudRuns]).filter((r) => !deletedIds.has(r.id));
-      resolvedLatest = resolvedRuns[0] ?? null;
-      await updateDoc(profileRef, {
-        savedRuns: resolvedRuns,
-        savedRun: resolvedLatest,
-        updatedAt: serverTimestamp(),
-      });
-      parentDeleteOk = true;
+  const parentDeleteTask = (async () => {
+    try {
+      const profileRef = doc(db, 'profiles', profile.uid);
+      const profSnap = await withRejectTimeout(getDoc(profileRef), 2500, 'Cloud profile read for save delete');
+      if (profSnap.exists()) {
+        const cloudData = profSnap.data();
+        const cloudRuns = sanitizeSavedRunsList(
+          cloudData.savedRuns,
+          cloudData.savedRun as SavedRunSnapshot | null | undefined
+        );
+        resolvedRuns = sanitizeSavedRunsList([...resolvedRuns, ...cloudRuns]).filter((r) => !deletedIds.has(r.id));
+        resolvedLatest = resolvedRuns[0] ?? null;
+        await withRejectTimeout(
+          updateDoc(profileRef, {
+            savedRuns: resolvedRuns,
+            savedRun: resolvedLatest,
+            updatedAt: serverTimestamp(),
+          }),
+          3000,
+          'Cloud profile save delete update'
+        );
+        parentDeleteOk = true;
+      }
+    } catch (err) {
+      console.warn('Firestore parent save delete skipped:', err);
     }
-  } catch (err) {
-    console.warn('Firestore parent save delete skipped:', err);
-  }
+  })();
 
-  // 3. Delete from Firebase-authenticated server cloud backup
-  let serverDeleteOk = false;
-  if (cleanSaveId) {
+  const serverDeleteTask = (async () => {
+    if (!cleanSaveId) return;
     const srvDel = await firebaseServerSyncFetch<FirebaseServerSyncResponse>(
       `/api/firebase-sync/saved-run/${encodeURIComponent(cleanSaveId)}`,
       { method: 'DELETE' }
@@ -2262,14 +2289,23 @@ export async function deleteSavedRunFromProfile(
     if (srvDel && srvDel.ok) {
       serverDeleteOk = true;
     }
-  }
+  })();
 
-  // 4. Update per-UID local mirror so deleted slot stays deleted
+  await withTimeout(Promise.all([subDeleteTask, parentDeleteTask, serverDeleteTask]), 5000, undefined);
+
+  // 4. Update per-UID local mirror so deleted slot stays deleted while preserving titles & reset ack
+  const preservedTitles = sanitizePlayerTitles(
+    profile.equippedTitles ?? existingMirror?.equippedTitles,
+    profile.equippedTitle ?? existingMirror?.equippedTitle
+  );
   const mirrorOk = writeCloudMirror(profile.uid, {
     stats: profile.stats,
     camos: profile.camos,
+    equippedTitle: preservedTitles[0] ?? null,
+    equippedTitles: preservedTitles,
     savedRuns: resolvedRuns,
     deletedSaveIds: Array.from(deletedIds),
+    ackedResetAtMs: existingMirror?.ackedResetAtMs ?? 0,
     updatedAtMs: Date.now(),
   });
 
@@ -3032,7 +3068,7 @@ export async function removeOnlinePresence(uid: string): Promise<void> {
 
   if (auth.currentUser && auth.currentUser.uid === cleanUid && !localVaultSessionKey && !serverSessionToken) {
     try {
-      await deleteDoc(doc(db, 'online', cleanUid));
+      await withTimeout(deleteDoc(doc(db, 'online', cleanUid)), 2000, null);
     } catch {
       // Best-effort cleanup on sign-out / tab close
     }

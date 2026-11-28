@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { CamoId } from './config';
+import type { CamoId, MapStage, ZombieTypeKey } from './config';
+import { SECTOR_SIM_THEMES, SPECTER_VISUAL_SPECS } from './tacticalTheme';
 
 function makeCanvasTex(
   w: number,
@@ -1498,4 +1499,325 @@ export function getCamoTextures(camoId: Exclude<CamoId, 'default'>): CamoTexture
   camoTexCache.set(camoId, set);
   return set;
 }
+
+// =========================================================================
+// TACTICAL GLITCH SPECTER & GRID SIMULATION TEXTURE GENERATORS
+// =========================================================================
+
+const specterMaskCache = new Map<string, THREE.CanvasTexture>();
+
+export function getSpecterPixelMaskTexture(typeKey: ZombieTypeKey, mapStage: MapStage = 1): THREE.CanvasTexture {
+  const key = `${typeKey}:${mapStage}`;
+  const cached = specterMaskCache.get(key);
+  if (cached) return cached;
+
+  const spec = SPECTER_VISUAL_SPECS[typeKey];
+  const sector = SECTOR_SIM_THEMES[mapStage] ?? SECTOR_SIM_THEMES[1];
+  const c = document.createElement('canvas');
+  c.width = 96;
+  c.height = 96;
+  const ctx = c.getContext('2d')!;
+
+  // Deep obsidian visor recess
+  ctx.fillStyle = spec.visorBgHex;
+  ctx.fillRect(0, 0, 96, 96);
+
+  // Subtle horizontal CRT scanlines behind pixel mask
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
+  for (let y = 0; y < 96; y += 4) {
+    ctx.fillRect(0, y, 96, 1);
+  }
+
+  // Render crisp 12x12 pixel matrix (each cell 8x8 with 1px gutter for true LED pixel clarity)
+  const cell = 8;
+  for (let r = 0; r < spec.pixelMask.length; r++) {
+    const row = spec.pixelMask[r];
+    for (let col = 0; col < row.length; col++) {
+      const ch = row[col];
+      if (ch === '.') continue;
+      if (ch === '#') {
+        ctx.fillStyle = spec.visorPrimaryHex;
+        ctx.fillRect(col * cell + 1, r * cell + 1, cell - 2, cell - 2);
+      } else if (ch === '+') {
+        ctx.fillStyle = spec.visorAccentHex;
+        ctx.fillRect(col * cell + 1, r * cell + 1, cell - 2, cell - 2);
+      }
+    }
+  }
+
+  // Corner sector telemetry pip on outer bezel
+  ctx.fillStyle = sector.accentCss;
+  ctx.fillRect(2, 2, 4, 4);
+  ctx.fillRect(90, 2, 4, 4);
+  ctx.fillRect(2, 90, 4, 4);
+  ctx.fillRect(90, 90, 4, 4);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  specterMaskCache.set(key, tex);
+  return tex;
+}
+
+const specterHullCache = new Map<string, THREE.CanvasTexture>();
+
+export function getSpecterHullTexture(hullHex: number, wireHex: number): THREE.CanvasTexture {
+  const key = `${hullHex.toString(16)}:${wireHex.toString(16)}`;
+  const cached = specterHullCache.get(key);
+  if (cached) return cached;
+
+  const hullCss = `#${hullHex.toString(16).padStart(6, '0')}`;
+  const wireCss = `#${wireHex.toString(16).padStart(6, '0')}`;
+  const tex = makeCanvasTex(
+    128,
+    128,
+    (ctx, w, h) => {
+      ctx.fillStyle = hullCss;
+      ctx.fillRect(0, 0, w, h);
+
+      // Matte micro-dot tactical mesh
+      ctx.fillStyle = 'rgba(253, 234, 234, 0.045)';
+      for (let y = 4; y < h; y += 8) {
+        for (let x = 4; x < w; x += 8) {
+          ctx.fillRect(x, y, 1.5, 1.5);
+        }
+      }
+
+      // Angular carbon plating seams
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+      ctx.beginPath();
+      ctx.moveTo(0, h * 0.5);
+      ctx.lineTo(w, h * 0.5);
+      ctx.moveTo(w * 0.5, 0);
+      ctx.lineTo(w * 0.5, h);
+      ctx.stroke();
+
+      // Glowing glitch data traces along panel seam
+      ctx.fillStyle = wireCss;
+      ctx.globalAlpha = 0.72;
+      ctx.fillRect(10, h * 0.5 - 1, 24, 2);
+      ctx.fillRect(w - 34, h * 0.5 - 1, 24, 2);
+      ctx.fillRect(w * 0.5 - 1, 12, 2, 18);
+      ctx.fillRect(w * 0.5 - 1, h - 30, 2, 18);
+      ctx.globalAlpha = 1;
+    },
+    1,
+    1
+  );
+  specterHullCache.set(key, tex);
+  return tex;
+}
+
+export function createSimGridFloorTexture(
+  baseCss: string,
+  majorCss: string,
+  minorCss: string,
+  accentCss: string,
+  repeatCount = 22
+): THREE.CanvasTexture {
+  return makeCanvasTex(
+    512,
+    512,
+    (ctx, w, h) => {
+      // Deep obsidian tactical simulation plane
+      ctx.fillStyle = baseCss;
+      ctx.fillRect(0, 0, w, h);
+
+      // Subtle micro-dot terminal field (echoes menu radial-gradient dot grid)
+      ctx.fillStyle = 'rgba(253, 234, 234, 0.035)';
+      for (let y = 16; y < h; y += 32) {
+        for (let x = 16; x < w; x += 32) {
+          ctx.fillRect(x, y, 2, 2);
+        }
+      }
+
+      // Minor 1/4 subdivisions
+      ctx.strokeStyle = minorCss;
+      ctx.lineWidth = 1.5;
+      for (let i = 128; i < w; i += 128) {
+        ctx.beginPath();
+        ctx.moveTo(i, 0);
+        ctx.lineTo(i, h);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(0, i);
+        ctx.lineTo(w, i);
+        ctx.stroke();
+      }
+
+      // Major crisp crimson/sector border lines on tile edges
+      ctx.strokeStyle = majorCss;
+      ctx.lineWidth = 3.5;
+      ctx.strokeRect(1.75, 1.75, w - 3.5, h - 3.5);
+
+      // Tactical corner crosshair datum ticks + center calibration diamond
+      ctx.fillStyle = accentCss;
+      ctx.fillRect(0, 0, 14, 3);
+      ctx.fillRect(0, 0, 3, 14);
+      ctx.fillRect(w - 14, 0, 14, 3);
+      ctx.fillRect(w - 3, 0, 3, 14);
+      ctx.fillRect(0, h - 3, 14, 3);
+      ctx.fillRect(0, h - 14, 3, 14);
+      ctx.fillRect(w - 14, h - 3, 14, 3);
+      ctx.fillRect(w - 3, h - 14, 3, 14);
+
+      // Subtle center reticle tick
+      ctx.fillStyle = 'rgba(253, 234, 234, 0.14)';
+      ctx.fillRect(w / 2 - 8, h / 2 - 1, 16, 2);
+      ctx.fillRect(w / 2 - 1, h / 2 - 8, 2, 16);
+    },
+    repeatCount,
+    repeatCount
+  );
+}
+
+export function createSimLaneTexture(
+  baseCss: string,
+  edgeCss: string,
+  chevronCss: string,
+  repeatY = 12
+): THREE.CanvasTexture {
+  return makeCanvasTex(
+    256,
+    512,
+    (ctx, w, h) => {
+      ctx.fillStyle = baseCss;
+      ctx.fillRect(0, 0, w, h);
+
+      // Inner dark grid ticks
+      ctx.strokeStyle = 'rgba(253, 234, 234, 0.06)';
+      ctx.lineWidth = 1;
+      for (let y = 0; y < h; y += 64) {
+        ctx.beginPath();
+        ctx.moveTo(16, y);
+        ctx.lineTo(w - 16, y);
+        ctx.stroke();
+      }
+
+      // Crisp crimson laser lane rails
+      ctx.fillStyle = edgeCss;
+      ctx.fillRect(8, 0, 7, h);
+      ctx.fillRect(w - 15, 0, 7, h);
+      ctx.fillStyle = 'rgba(253, 234, 234, 0.55)';
+      ctx.fillRect(10, 0, 2, h);
+      ctx.fillRect(w - 12, 0, 2, h);
+
+      // Dashed vector centerline & directional chevrons
+      ctx.strokeStyle = chevronCss;
+      ctx.lineWidth = 4;
+      for (let y = 40; y < h; y += 128) {
+        ctx.beginPath();
+        ctx.moveTo(w / 2 - 22, y + 18);
+        ctx.lineTo(w / 2, y);
+        ctx.lineTo(w / 2 + 22, y + 18);
+        ctx.stroke();
+      }
+    },
+    1,
+    repeatY
+  );
+}
+
+export function createSimWallTexture(baseCss: string, panelCss: string, edgeCss: string): THREE.CanvasTexture {
+  return makeCanvasTex(
+    256,
+    256,
+    (ctx, w, h) => {
+      ctx.fillStyle = baseCss;
+      ctx.fillRect(0, 0, w, h);
+
+      // Recessed architectural obsidian panels
+      ctx.fillStyle = panelCss;
+      ctx.fillRect(10, 10, w - 20, h / 2 - 16);
+      ctx.fillRect(10, h / 2 + 6, w - 20, h / 2 - 16);
+
+      // Crisp dark structural dividers
+      ctx.strokeStyle = '#070304';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(10, 10, w - 20, h / 2 - 16);
+      ctx.strokeRect(10, h / 2 + 6, w - 20, h / 2 - 16);
+
+      // Micro-dot technical perforation
+      ctx.fillStyle = 'rgba(253, 234, 234, 0.05)';
+      for (let y = 24; y < h - 16; y += 20) {
+        for (let x = 24; x < w - 16; x += 20) {
+          ctx.fillRect(x, y, 2, 2);
+        }
+      }
+
+      // Luminous red/accent horizontal datum line & corner notches
+      ctx.fillStyle = edgeCss;
+      ctx.fillRect(0, h / 2 - 2, w, 4);
+      ctx.fillRect(14, 14, 20, 3);
+      ctx.fillRect(w - 34, h - 17, 20, 3);
+    },
+    2,
+    1
+  );
+}
+
+export function createSimRoofTexture(baseCss: string, lineCss: string): THREE.CanvasTexture {
+  return makeCanvasTex(
+    256,
+    256,
+    (ctx, w, h) => {
+      ctx.fillStyle = baseCss;
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = lineCss;
+      ctx.globalAlpha = 0.45;
+      ctx.lineWidth = 2;
+      for (let i = 0; i <= w; i += 64) {
+        ctx.beginPath();
+        ctx.moveTo(i, 0);
+        ctx.lineTo(i, h);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(0, i);
+        ctx.lineTo(w, i);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    },
+    2,
+    2
+  );
+}
+
+export function createSimCrateTexture(baseCss: string, edgeCss: string): THREE.CanvasTexture {
+  return makeCanvasTex(
+    256,
+    256,
+    (ctx, w, h) => {
+      ctx.fillStyle = baseCss;
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = edgeCss;
+      ctx.lineWidth = 8;
+      ctx.strokeRect(8, 8, w - 16, h - 16);
+
+      // Diagonal vector X-bracing
+      ctx.strokeStyle = 'rgba(230, 46, 46, 0.42)';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(22, 22);
+      ctx.lineTo(w - 22, h - 22);
+      ctx.moveTo(w - 22, 22);
+      ctx.lineTo(22, h - 22);
+      ctx.stroke();
+
+      // Center obsidian plate
+      ctx.fillStyle = '#0c0506';
+      ctx.fillRect(w / 2 - 26, h / 2 - 26, 52, 52);
+      ctx.strokeStyle = '#fdeaea';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(w / 2 - 26, h / 2 - 26, 52, 52);
+    },
+    1,
+    1
+  );
+}
+
 

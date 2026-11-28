@@ -36,6 +36,7 @@ import {
   WEAPONS,
   type WeaponUpgradeState,
 } from '../game/config.ts';
+import { computeSafeCoopPlayerCount } from '../game/coopSaveUtils.ts';
 
 interface StoredAccount {
   uid: string;
@@ -548,12 +549,12 @@ function sanitizeSavedRun(raw: SavedRunSnapshot | null | undefined): SavedRunSna
       ? raw.coopRoomCode.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8)
       : '';
   const coopRoomCode = rawCode.length >= 4 ? rawCode : null;
-  const coopPlayers = sanitizeSavedCoopPlayers(raw.coopPlayers);
+  const coopPlayers = mode === 'coop' ? sanitizeSavedCoopPlayers(raw.coopPlayers) : [];
 
   return {
     id,
     mode,
-    coopPlayerCount,
+    coopPlayerCount: computeSafeCoopPlayerCount(mode, coopPlayerCount, coopPlayers.length),
     coopRoomCode,
     ...(coopPlayers.length > 0 ? { coopPlayers } : {}),
     wave,
@@ -581,6 +582,7 @@ function sanitizeSavedRun(raw: SavedRunSnapshot | null | undefined): SavedRunSna
     maxGrenades: clampInt(raw.maxGrenades, 1, 30, 6),
     minesOwned: clampInt(raw.minesOwned, 0, 30, 0),
     turretsOwned: clampInt(raw.turretsOwned, 0, 20, 0),
+    healingTurretsOwned: clampInt(raw.healingTurretsOwned, 0, 20, 0),
     empCharge: clampInt(raw.empCharge, 0, 100, 0),
     npc: {
       unlocked: Boolean(raw.npc?.unlocked),
@@ -691,9 +693,10 @@ function sanitizeSavedCoopPlayers(rawList: unknown): SavedCoopPlayerSnapshot[] {
       maxGrenades: clampInt(raw.maxGrenades, 1, 30, 6),
       minesOwned: clampInt(raw.minesOwned, 0, 30, 0),
       turretsOwned: clampInt(raw.turretsOwned, 0, 20, 0),
+      healingTurretsOwned: clampInt(raw.healingTurretsOwned, 0, 20, 0),
       empCharge: clampInt(raw.empCharge, 0, 100, 0),
     });
-    if (out.length >= 4) break;
+    if (out.length >= 3) break;
   }
   return out;
 }
@@ -1502,12 +1505,15 @@ export function registerProfileRoutes(app: express.Express): void {
       const savedRuns = existing
         ? sanitizeSavedRunsList(existing.savedRuns, existing.savedRun).filter((r) => r.id !== saveId)
         : [];
+      const preservedTitles = sanitizePlayerTitles(existing?.equippedTitles, existing?.equippedTitle);
       const record: StoredFirebaseCloudSave = {
         uid,
         displayName: existing?.displayName || 'OPERATOR',
         usernameKey: existing?.usernameKey || 'operator',
         stats: existing ? sanitizeStats(existing.stats) : sanitizeStats(),
         camos: existing ? sanitizeCamos(existing.camos) : sanitizeCamos(),
+        equippedTitle: preservedTitles[0] ?? null,
+        equippedTitles: preservedTitles,
         savedRun: savedRuns[0] ?? null,
         savedRuns,
         deletedSaveIds: Array.from(deletedSet).slice(-50),

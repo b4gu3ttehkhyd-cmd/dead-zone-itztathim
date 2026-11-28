@@ -84,32 +84,34 @@ const ToggleCard: React.FC<ToggleCardProps> = React.memo(({ active, label, hint,
   <button
     type="button"
     onClick={onClick}
-    className={`flex cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-colors duration-150 ${
+    className={`flex cursor-pointer items-center justify-between gap-2 border px-3 py-2.5 text-left transition-colors duration-150 ${
       active
-        ? 'border-amber-400/90 bg-gradient-to-r from-amber-500/20 via-emerald-500/15 to-cyan-500/20 shadow-[0_0_16px_rgba(251,191,36,0.2)]'
-        : 'border-slate-700/80 bg-slate-900/90 hover:border-slate-500 hover:bg-slate-800/80'
+        ? 'border-[#66bb6a] bg-[#1b0a0a]'
+        : 'border-[rgba(230,46,46,0.28)] bg-[#1b0a0a] hover:border-[#e62e2e] hover:bg-[#240e0e]'
     }`}
   >
     <div className="flex min-w-0 items-center gap-2.5">
       <div
-        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
+        className={`flex h-8 w-8 shrink-0 items-center justify-center border ${
           active
-            ? 'border-amber-300/80 bg-amber-400/20 text-amber-200'
-            : 'border-slate-700 bg-slate-800 text-slate-400'
+            ? 'border-[#66bb6a]/70 bg-[#66bb6a]/15 text-[#a5d6a7]'
+            : 'border-[rgba(230,46,46,0.26)] bg-[#140808] text-[#fdeaea]/60'
         }`}
       >
         {icon}
       </div>
       <div className="min-w-0">
-        <div className={`truncate font-display text-xs font-black ${active ? 'text-white' : 'text-slate-200'}`}>
+        <div className={`truncate font-mono text-xs font-bold ${active ? 'text-[#fdeaea]' : 'text-[#fdeaea]/85'}`}>
           {label}
         </div>
-        <div className="truncate text-[10px] text-slate-400">{hint}</div>
+        <div className="truncate font-mono text-[10px] text-[#fdeaea]/55">{hint}</div>
       </div>
     </div>
     <span
-      className={`shrink-0 rounded-md px-2 py-0.5 font-display text-[10px] font-black ${
-        active ? 'bg-emerald-400 text-slate-950' : 'bg-slate-800 text-slate-400'
+      className={`shrink-0 border px-2 py-0.5 font-mono text-[10px] font-black ${
+        active
+          ? 'border-[#66bb6a] bg-[#66bb6a] text-[#140808]'
+          : 'border-[rgba(230,46,46,0.24)] bg-[#140808] text-[#fdeaea]/45'
       }`}
     >
       {active ? 'ON' : 'OFF'}
@@ -262,34 +264,34 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[75] flex items-center justify-center bg-slate-950/90 p-3"
+      className="dz-dot-grid fixed inset-0 z-[75] flex items-center justify-center bg-[#140808]/92 p-3"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) engine.devTogglePanel(false);
       }}
     >
       <div
         style={menuScale === 1 ? undefined : { transform: `scale(${menuScale})`, transformOrigin: 'center' }}
-        className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border-2 border-amber-400/80 bg-slate-950/98 shadow-[0_0_50px_rgba(251,191,36,0.28)]"
+        className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden border-2 border-amber-400/80 bg-[#140808] shadow-[0_0_40px_rgba(251,191,36,0.2)]"
       >
         {/* Top Admin Header */}
         <div className="admin-dev-row flex flex-wrap items-center justify-between gap-2 border-b border-amber-400/40 px-4 py-3">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-300/80 bg-amber-500/20 text-amber-200">
+            <div className="flex h-9 w-9 items-center justify-center border border-amber-300/80 bg-amber-500/20 text-amber-200">
               <Crown className="h-5 w-5" />
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-1.5">
-                <h2 className="font-display text-sm font-black tracking-wider text-amber-200 sm:text-base">
+                <h2 className="font-display text-base tracking-wider text-amber-200 sm:text-lg">
                   Itztathim
                 </h2>
-                <span className="text-xs text-slate-400">•</span>
+                <span className="text-xs text-[#fdeaea]/40">·</span>
                 <AdminDevBadge size="xs" />
-                <span className="font-display text-xs font-black tracking-wider text-amber-200/80 sm:text-sm">
+                <span className="font-mono text-xs font-bold tracking-[0.12em] text-amber-200/85 uppercase">
                   CONSOLE
                 </span>
               </div>
-              <p className="text-[10px] text-amber-100/75">
-                Exclusive Developer Sandbox • Wave {hud.wave} • ${hud.credits.toLocaleString()} Credits •{' '}
+              <p className="font-mono text-[10px] text-amber-100/75">
+                Exclusive Developer Sandbox · Wave {hud.wave} · ${hud.credits.toLocaleString()} Credits ·{' '}
                 {hud.score.toLocaleString()} Pts
               </p>
             </div>
@@ -299,7 +301,7 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
             <button
               type="button"
               onClick={() => engine.devActivateAllCheatPowers()}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-300 bg-gradient-to-r from-amber-400 via-yellow-300 to-cyan-300 px-3 py-1.5 font-display text-[11px] font-black text-slate-950 shadow-lg transition hover:brightness-110"
+              className="inline-flex cursor-pointer items-center gap-1.5 border border-amber-300 bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 px-3 py-1.5 font-mono text-[10px] font-black text-[#140808] uppercase transition hover:brightness-110"
             >
               <Sparkles className="h-3.5 w-3.5" />
               <span>GODLIKE ALL</span>
@@ -307,7 +309,7 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
             <button
               type="button"
               onClick={() => engine.devResetAllCheats()}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-600 bg-slate-900 px-2.5 py-1.5 font-display text-[10px] font-bold text-slate-200 hover:border-rose-400 hover:text-rose-200"
+              className="inline-flex cursor-pointer items-center gap-1 border border-[rgba(230,46,46,0.4)] bg-[#1b0a0a] px-2.5 py-1.5 font-mono text-[10px] font-bold text-[#fdeaea]/85 uppercase transition hover:border-[#e62e2e] hover:text-[#fdeaea]"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span>RESET</span>
@@ -315,7 +317,7 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
             <button
               type="button"
               onClick={() => engine.devTogglePanel(false)}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-600 bg-slate-800 px-2.5 py-1.5 font-display text-[10px] font-black text-white hover:bg-slate-700"
+              className="inline-flex cursor-pointer items-center gap-1 border border-[#66bb6a] bg-[#66bb6a] px-2.5 py-1.5 font-mono text-[10px] font-black text-[#140808] uppercase transition hover:bg-[#7cc980]"
             >
               <X className="h-3.5 w-3.5" />
               <span>{hud.screen === 'playing' ? 'RESUME' : 'CLOSE'}</span>
@@ -324,7 +326,7 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
         </div>
 
         {/* Navigation Tabs */}
-        <div className="grid grid-cols-5 gap-1 border-b border-slate-800 bg-slate-900/70 p-1.5">
+        <div className="grid grid-cols-5 gap-1 border-b border-[rgba(230,46,46,0.25)] bg-[#1b0a0a] p-1.5">
           {(
             [
               { id: 'powers', label: 'POWERS', icon: <Zap className="h-3.5 w-3.5" /> },
@@ -342,10 +344,10 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`flex cursor-pointer items-center justify-center gap-1 rounded-lg px-1 py-2 font-display text-[9px] font-black transition sm:text-[11px] ${
+              className={`flex cursor-pointer items-center justify-center gap-1 border px-1 py-2 font-mono text-[9px] font-bold tracking-[0.08em] uppercase transition sm:text-[11px] ${
                 tab === item.id
-                  ? 'border border-amber-400/80 bg-amber-500/20 text-amber-200 shadow'
-                  : 'border border-transparent text-slate-400 hover:bg-slate-800/70 hover:text-slate-200'
+                  ? 'border-[#e62e2e] bg-[#e62e2e] text-[#140808]'
+                  : 'border-[rgba(230,46,46,0.2)] bg-[#140808] text-[#fdeaea]/70 hover:border-[#e62e2e] hover:text-[#fdeaea]'
               }`}
             >
               {item.icon}
@@ -355,7 +357,7 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
         </div>
 
         {/* Scrollable Tab Content */}
-        <div className="flex-1 space-y-4 overflow-y-auto p-4">
+        <div className="custom-scroll flex-1 space-y-4 overflow-y-auto p-4">
           {tab === 'powers' && (
             <>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -369,7 +371,7 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                 <ToggleCard
                   active={hud.devFlight}
                   label="Infinite Flight"
-                  hint="[SPACE] Fly Up • [CTRL / Q] Fly Down"
+                  hint="[SPACE] Fly Up · [CTRL] Fly Down"
                   icon={<Plane className="h-4 w-4" />}
                   onClick={() => engine.devToggleFlight()}
                 />
@@ -411,13 +413,13 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
               </div>
 
               {/* Super Speed Multiplier */}
-              <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-3">
+              <div className="border border-[rgba(230,46,46,0.28)] bg-[#1b0a0a] p-3">
                 <div className="mb-2 flex items-center justify-between">
-                  <div className="flex items-center gap-2 font-display text-xs font-black text-cyan-200">
-                    <Gauge className="h-4 w-4 text-cyan-300" />
+                  <div className="flex items-center gap-2 font-mono text-xs font-bold tracking-[0.1em] text-[#e62e2e] uppercase">
+                    <Gauge className="h-4 w-4" />
                     <span>SUPER SPEED MULTIPLIER (UNLIMITED STAMINA)</span>
                   </div>
-                  <span className="rounded bg-cyan-500/20 px-2 py-0.5 font-mono text-xs font-bold text-cyan-200">
+                  <span className="border border-[rgba(230,46,46,0.4)] bg-[#140808] px-2 py-0.5 font-mono text-xs font-bold tabular-nums text-[#fdeaea]">
                     {hud.devSpeedMult}×
                   </span>
                 </div>
@@ -427,10 +429,10 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                       key={mult}
                       type="button"
                       onClick={() => engine.devSetSpeedMult(mult)}
-                      className={`cursor-pointer rounded-lg border py-2 font-display text-xs font-black transition ${
+                      className={`cursor-pointer border py-2 font-mono text-xs font-bold transition ${
                         hud.devSpeedMult === mult
-                          ? 'border-cyan-300 bg-cyan-400/25 text-white'
-                          : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-cyan-500/60'
+                          ? 'border-[#e62e2e] bg-[#e62e2e] text-[#140808]'
+                          : 'border-[rgba(230,46,46,0.28)] bg-[#140808] text-[#fdeaea]/80 hover:border-[#e62e2e]'
                       }`}
                     >
                       {mult === 1 ? '1× NORMAL' : `${mult}× SPEED`}
@@ -444,7 +446,7 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                 <button
                   type="button"
                   onClick={() => engine.devFullHealAndShield()}
-                  className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-emerald-400/70 bg-emerald-500/15 py-2.5 font-display text-xs font-black text-emerald-200 hover:bg-emerald-500/25"
+                  className="flex cursor-pointer items-center justify-center gap-2 border border-[#66bb6a]/70 bg-[#66bb6a]/15 py-2.5 font-mono text-xs font-bold text-[#a5d6a7] uppercase transition hover:bg-[#66bb6a]/25"
                 >
                   <Shield className="h-4 w-4" />
                   <span>FULL HEAL + REVIVE SELF &amp; SQUAD</span>
@@ -452,9 +454,9 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                 <button
                   type="button"
                   onClick={() => engine.devRepairAllDoors()}
-                  className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-purple-400/70 bg-purple-500/15 py-2.5 font-display text-xs font-black text-purple-200 hover:bg-purple-500/25"
+                  className="flex cursor-pointer items-center justify-center gap-2 border border-[rgba(230,46,46,0.45)] bg-[#1b0a0a] py-2.5 font-mono text-xs font-bold text-[#fdeaea] uppercase transition hover:border-[#e62e2e] hover:bg-[#e62e2e]/15"
                 >
-                  <Wrench className="h-4 w-4" />
+                  <Wrench className="h-4 w-4 text-[#e62e2e]" />
                   <span>REBUILD &amp; LV.5 ALL SECTOR DOORS</span>
                 </button>
               </div>
@@ -464,9 +466,9 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
           {tab === 'gifts' && (
             <div className="space-y-4">
               {/* Step 1: Click Player / Group in Co-op */}
-              <div className="rounded-xl border border-amber-400/40 bg-slate-900/85 p-3">
+              <div className="border border-amber-400/45 bg-[#1b0a0a] p-3">
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 font-display text-xs font-black text-amber-200">
+                  <div className="flex items-center gap-2 font-mono text-xs font-bold tracking-[0.08em] text-amber-200 uppercase">
                     <Users className="h-4 w-4 text-amber-300" />
                     <span>
                       {isCoop
@@ -474,7 +476,7 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                         : 'STEP 1: TARGET PLAYER (JOIN OR HOST CO-OP TO GIFT TEAMMATES)'}
                     </span>
                   </div>
-                  <span className="rounded bg-amber-500/20 px-2 py-0.5 font-display text-[10px] font-black text-amber-200">
+                  <span className="border border-amber-400/50 bg-[#140808] px-2 py-0.5 font-mono text-[10px] font-bold text-amber-200">
                     TARGET: {resolvedTargetName}
                   </span>
                 </div>
@@ -485,25 +487,25 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                       <button
                         type="button"
                         onClick={() => setSelectedTargetId('teammates')}
-                        className={`flex cursor-pointer items-center justify-between rounded-lg border px-3 py-2 text-left transition ${
+                        className={`flex cursor-pointer items-center justify-between border px-3 py-2 text-left transition ${
                           selectedTargetId === 'teammates'
-                            ? 'border-cyan-300 bg-cyan-500/25 text-white shadow'
-                            : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-cyan-500/60'
+                            ? 'border-[#e62e2e] bg-[#e62e2e]/20 text-[#fdeaea]'
+                            : 'border-[rgba(230,46,46,0.28)] bg-[#140808] text-[#fdeaea]/75 hover:border-[#e62e2e]'
                         }`}
                       >
-                        <span className="font-display text-xs font-black">ALL TEAMMATES</span>
-                        <span className="font-mono text-[10px] text-cyan-200">{teammates.length} player(s)</span>
+                        <span className="font-mono text-xs font-bold">ALL TEAMMATES</span>
+                        <span className="font-mono text-[10px] text-[#fdeaea]/65">{teammates.length} player(s)</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => setSelectedTargetId('all')}
-                        className={`flex cursor-pointer items-center justify-between rounded-lg border px-3 py-2 text-left transition ${
+                        className={`flex cursor-pointer items-center justify-between border px-3 py-2 text-left transition ${
                           selectedTargetId === 'all'
-                            ? 'border-amber-300 bg-amber-500/25 text-white shadow'
-                            : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-amber-500/60'
+                            ? 'border-amber-300 bg-amber-500/20 text-[#fdeaea]'
+                            : 'border-[rgba(230,46,46,0.28)] bg-[#140808] text-[#fdeaea]/75 hover:border-amber-400'
                         }`}
                       >
-                        <span className="font-display text-xs font-black">EVERYONE (SELF + SQUAD)</span>
+                        <span className="font-mono text-xs font-bold">EVERYONE (SELF + SQUAD)</span>
                         <span className="font-mono text-[10px] text-amber-200">{players.length} total</span>
                       </button>
                     </div>
@@ -527,15 +529,15 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                                 setSelectedTargetId(p.id);
                               }
                             }}
-                            className={`flex cursor-pointer items-center justify-between gap-2 rounded-xl border p-2.5 text-left transition ${
+                            className={`flex cursor-pointer items-center justify-between gap-2 border p-2.5 text-left transition ${
                               selected
-                                ? 'border-emerald-300 bg-emerald-500/20 shadow-[0_0_14px_rgba(52,211,153,0.28)]'
-                                : 'border-slate-700/80 bg-slate-950/90 hover:border-slate-500'
+                                ? 'border-[#66bb6a] bg-[#66bb6a]/15'
+                                : 'border-[rgba(230,46,46,0.26)] bg-[#140808] hover:border-[#e62e2e]'
                             }`}
                           >
                             <div className="flex min-w-0 items-center gap-2.5">
                               <span
-                                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg font-display text-xs font-black text-slate-950"
+                                className="flex h-7 w-7 shrink-0 items-center justify-center font-mono text-xs font-black text-[#140808]"
                                 style={{ backgroundColor: colorHex }}
                               >
                                 {p.slotIndex + 1}
@@ -543,30 +545,30 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                               <div className="min-w-0">
                                 <div className="flex flex-wrap items-center gap-1">
                                   <span
-                                    className={`truncate font-display text-xs font-black ${
-                                      isAdminDeveloper(p.name) ? 'text-amber-200' : 'text-white'
+                                    className={`truncate font-mono text-xs font-bold ${
+                                      isAdminDeveloper(p.name) ? 'text-amber-200' : 'text-[#fdeaea]'
                                     }`}
                                   >
                                     {p.name}
                                   </span>
                                   {isSelf && (
-                                    <span className="rounded bg-sky-500/25 px-1 py-0.2 font-display text-[8px] font-black text-sky-200">
+                                    <span className="border border-[rgba(230,46,46,0.35)] bg-[#1b0a0a] px-1 font-mono text-[8px] font-bold text-[#fdeaea]/75">
                                       YOU
                                     </span>
                                   )}
                                   {p.isHost && (
-                                    <span className="rounded bg-amber-500/25 px-1 py-0.2 font-display text-[8px] font-black text-amber-200">
+                                    <span className="border border-amber-400/50 bg-amber-500/20 px-1 font-mono text-[8px] font-bold text-amber-200">
                                       HOST
                                     </span>
                                   )}
                                   {p.downed && (
-                                    <span className="rounded bg-rose-500/30 px-1 py-0.2 font-display text-[8px] font-black text-rose-200">
+                                    <span className="border border-[#e62e2e] bg-[#e62e2e]/20 px-1 font-mono text-[8px] font-bold text-[#fdeaea]">
                                       DOWN
                                     </span>
                                   )}
                                 </div>
-                                <div className="font-mono text-[10px] text-slate-400">
-                                  HP {Math.round(p.hp)}/{Math.round(p.maxHp)} • {p.kills} Kills •{' '}
+                                <div className="font-mono text-[10px] text-[#fdeaea]/55">
+                                  HP {Math.round(p.hp)}/{Math.round(p.maxHp)} · {p.kills} Kills ·{' '}
                                   {p.score.toLocaleString()} pts
                                 </div>
                               </div>
@@ -579,14 +581,16 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                                     e.stopPropagation();
                                     sendGiftToTarget(p.id, { kind: 'heal_revive' }, 'Full Heal & Revive');
                                   }}
-                                  className="cursor-pointer rounded-md border border-emerald-300 bg-emerald-400 px-2 py-0.5 font-display text-[9px] font-black text-slate-950 hover:bg-emerald-300"
+                                  className="cursor-pointer border border-[#66bb6a] bg-[#66bb6a] px-2 py-0.5 font-mono text-[9px] font-black text-[#140808] hover:bg-[#7cc980]"
                                 >
                                   REVIVE
                                 </button>
                               )}
                               <span
-                                className={`rounded-md px-2 py-0.5 font-display text-[9px] font-black ${
-                                  selected ? 'bg-emerald-400 text-slate-950' : 'bg-slate-800 text-slate-400'
+                                className={`border px-2 py-0.5 font-mono text-[9px] font-bold ${
+                                  selected
+                                    ? 'border-[#66bb6a] bg-[#66bb6a] text-[#140808]'
+                                    : 'border-[rgba(230,46,46,0.24)] bg-[#1b0a0a] text-[#fdeaea]/55'
                                 }`}
                               >
                                 {selected ? 'SELECTED' : 'SELECT'}
@@ -598,15 +602,15 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                     </div>
                   </div>
                 ) : (
-                  <div className="rounded-lg border border-slate-800 bg-slate-950/80 px-3 py-2 text-xs text-slate-300">
+                  <div className="border border-[rgba(230,46,46,0.24)] bg-[#140808] px-3 py-2 text-xs text-[#fdeaea]/75">
                     You are currently in Solo mode. Open <span className="font-bold text-amber-300">Co-op Multiplayer</span> to
-                    invite friends—their clickable player cards will appear right here automatically! (Testing below applies to{' '}
-                    <span className="font-bold text-cyan-300">Itztathim</span>.)
+                    invite friends—their clickable player cards will appear right here automatically. (Testing below applies to{' '}
+                    <span className="font-bold text-[#fdeaea]">Itztathim</span>.)
                   </div>
                 )}
 
                 {giftFeedback && (
-                  <div className="mt-2 rounded-lg border border-emerald-400/70 bg-emerald-500/20 px-3 py-1.5 font-display text-[11px] font-black text-emerald-200">
+                  <div className="mt-2 border border-[#66bb6a]/70 bg-[#66bb6a]/15 px-3 py-1.5 font-mono text-[11px] font-bold text-[#a5d6a7]">
                     {giftFeedback}
                   </div>
                 )}
@@ -617,7 +621,7 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                 <button
                   type="button"
                   onClick={() => sendGift({ kind: 'godlike_bundle' }, 'Godlike Package')}
-                  className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-amber-300 bg-gradient-to-r from-amber-400 via-yellow-300 to-cyan-300 py-2.5 font-display text-xs font-black text-slate-950 shadow-lg hover:brightness-110"
+                  className="flex cursor-pointer items-center justify-center gap-2 border border-amber-300 bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 py-2.5 font-mono text-xs font-black text-[#140808] uppercase transition hover:brightness-110"
                 >
                   <Sparkles className="h-4 w-4" />
                   <span>GIVE GODLIKE PACKAGE (ALL + $1M)</span>
@@ -625,7 +629,7 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                 <button
                   type="button"
                   onClick={() => sendGift({ kind: 'revoke_powers' }, 'Clear Gifted Powers')}
-                  className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-rose-500/70 bg-rose-500/15 py-2.5 font-display text-xs font-black text-rose-200 hover:bg-rose-500/30"
+                  className="flex cursor-pointer items-center justify-center gap-2 border border-[#e62e2e]/70 bg-[#e62e2e]/15 py-2.5 font-mono text-xs font-bold text-[#fdeaea] uppercase transition hover:bg-[#e62e2e] hover:text-[#140808]"
                 >
                   <RotateCcw className="h-4 w-4" />
                   <span>REVOKE GIFTED POWERS</span>
@@ -634,8 +638,8 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
 
               {/* Credits & Score Gifts */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="rounded-xl border border-amber-400/40 bg-slate-900/80 p-3">
-                  <div className="mb-2 font-display text-xs font-black text-amber-300">GIVE CREDITS ($)</div>
+                <div className="border border-amber-400/40 bg-[#1b0a0a] p-3">
+                  <div className="mb-2 font-mono text-xs font-bold tracking-[0.1em] text-amber-300 uppercase">GIVE CREDITS ($)</div>
                   <div className="grid grid-cols-2 gap-1.5">
                     {[10000, 50000, 100000, 1000000].map((amt) => (
                       <button
@@ -644,7 +648,7 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                         onClick={() =>
                           sendGift({ kind: 'credits', amount: amt }, `+$${amt.toLocaleString()} Credits`)
                         }
-                        className="cursor-pointer rounded-lg border border-amber-400/60 bg-amber-500/15 py-1.5 font-display text-[11px] font-black text-amber-200 hover:bg-amber-500/30"
+                        className="cursor-pointer border border-amber-400/50 bg-amber-500/15 py-1.5 font-mono text-[11px] font-bold text-amber-200 transition hover:bg-amber-500/30"
                       >
                         +${amt >= 1000000 ? `${amt / 1000000}M` : `${amt / 1000}K`}
                       </button>
@@ -656,7 +660,7 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                       min={1}
                       value={giftCredits}
                       onChange={(e) => setGiftCredits(e.target.value)}
-                      className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 font-mono text-xs text-white outline-none focus:border-amber-400"
+                      className="min-w-0 flex-1 border border-[rgba(230,46,46,0.34)] bg-[#140808] px-2.5 py-1 font-mono text-xs text-[#fdeaea] outline-none focus:border-amber-400"
                       placeholder="Custom $"
                     />
                     <button
@@ -665,15 +669,15 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                         const amt = Math.max(1, Math.round(Number(giftCredits) || 0));
                         sendGift({ kind: 'credits', amount: amt }, `+$${amt.toLocaleString()} Credits`);
                       }}
-                      className="cursor-pointer rounded-lg bg-amber-400 px-3 py-1 font-display text-[11px] font-black text-slate-950 hover:bg-amber-300"
+                      className="cursor-pointer border border-amber-400 bg-amber-400 px-3 py-1 font-mono text-[11px] font-black text-[#140808] hover:bg-amber-300"
                     >
                       SEND $
                     </button>
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-cyan-400/40 bg-slate-900/80 p-3">
-                  <div className="mb-2 font-display text-xs font-black text-cyan-300">GIVE SCORE POINTS</div>
+                <div className="border border-[rgba(230,46,46,0.35)] bg-[#1b0a0a] p-3">
+                  <div className="mb-2 font-mono text-xs font-bold tracking-[0.1em] text-[#e62e2e] uppercase">GIVE SCORE POINTS</div>
                   <div className="grid grid-cols-2 gap-1.5">
                     {[10000, 50000, 100000, 1000000].map((amt) => (
                       <button
@@ -682,7 +686,7 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                         onClick={() =>
                           sendGift({ kind: 'score', amount: amt }, `+${amt.toLocaleString()} Points`)
                         }
-                        className="cursor-pointer rounded-lg border border-cyan-400/60 bg-cyan-500/15 py-1.5 font-display text-[11px] font-black text-cyan-200 hover:bg-cyan-500/30"
+                        className="cursor-pointer border border-[rgba(230,46,46,0.45)] bg-[#140808] py-1.5 font-mono text-[11px] font-bold text-[#fdeaea] transition hover:border-[#e62e2e] hover:bg-[#e62e2e]/15"
                       >
                         +{amt >= 1000000 ? `${amt / 1000000}M` : `${amt / 1000}K`} PTS
                       </button>
@@ -694,7 +698,7 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                       min={1}
                       value={giftScore}
                       onChange={(e) => setGiftScore(e.target.value)}
-                      className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 font-mono text-xs text-white outline-none focus:border-cyan-400"
+                      className="min-w-0 flex-1 border border-[rgba(230,46,46,0.34)] bg-[#140808] px-2.5 py-1 font-mono text-xs text-[#fdeaea] outline-none focus:border-[#e62e2e]"
                       placeholder="Custom pts"
                     />
                     <button
@@ -703,7 +707,7 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                         const amt = Math.max(1, Math.round(Number(giftScore) || 0));
                         sendGift({ kind: 'score', amount: amt }, `+${amt.toLocaleString()} Points`);
                       }}
-                      className="cursor-pointer rounded-lg bg-cyan-400 px-3 py-1 font-display text-[11px] font-black text-slate-950 hover:bg-cyan-300"
+                      className="cursor-pointer border border-[#e62e2e] bg-[#e62e2e] px-3 py-1 font-mono text-[11px] font-black text-[#140808] hover:bg-[#ff4242]"
                     >
                       SEND PTS
                     </button>
@@ -712,8 +716,8 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
               </div>
 
               {/* Grant / Remove Powers */}
-              <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-3">
-                <div className="mb-2 font-display text-xs font-black text-emerald-200">
+              <div className="border border-[rgba(230,46,46,0.28)] bg-[#1b0a0a] p-3">
+                <div className="mb-2 font-mono text-xs font-bold tracking-[0.1em] text-[#a5d6a7] uppercase">
                   GRANT OR REMOVE CHEAT POWERS
                 </div>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -748,21 +752,21 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                   ).map((pwr) => (
                     <div
                       key={pwr.label}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-2"
+                      className="flex items-center justify-between gap-2 border border-[rgba(230,46,46,0.22)] bg-[#140808] px-2.5 py-2"
                     >
-                      <span className="font-display text-[11px] font-black text-slate-200">{pwr.label}</span>
+                      <span className="font-mono text-[11px] font-bold text-[#fdeaea]">{pwr.label}</span>
                       <div className="flex gap-1">
                         <button
                           type="button"
                           onClick={() => sendGift(pwr.onGift, `${pwr.label} ON`)}
-                          className="cursor-pointer rounded bg-emerald-400 px-2 py-0.5 font-display text-[10px] font-black text-slate-950 hover:bg-emerald-300"
+                          className="cursor-pointer border border-[#66bb6a] bg-[#66bb6a] px-2 py-0.5 font-mono text-[10px] font-black text-[#140808] hover:bg-[#7cc980]"
                         >
                           GIVE ON
                         </button>
                         <button
                           type="button"
                           onClick={() => sendGift(pwr.offGift, `${pwr.label} OFF`)}
-                          className="cursor-pointer rounded border border-slate-700 bg-slate-900 px-2 py-0.5 font-display text-[10px] font-black text-slate-300 hover:border-rose-400 hover:text-rose-200"
+                          className="cursor-pointer border border-[rgba(230,46,46,0.34)] bg-[#1b0a0a] px-2 py-0.5 font-mono text-[10px] font-bold text-[#fdeaea]/75 hover:border-[#e62e2e] hover:text-[#fdeaea]"
                         >
                           OFF
                         </button>
@@ -773,14 +777,14 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
 
                 {/* Super Speed Grant */}
                 <div className="mt-2.5">
-                  <div className="mb-1 font-display text-[10px] font-black text-cyan-300">SUPER SPEED MULTIPLIER</div>
+                  <div className="mb-1 font-mono text-[10px] font-bold tracking-[0.1em] text-[#e62e2e] uppercase">SUPER SPEED MULTIPLIER</div>
                   <div className="grid grid-cols-5 gap-1.5">
                     {DEV_SPEED_PRESETS.map((mult) => (
                       <button
                         key={mult}
                         type="button"
                         onClick={() => sendGift({ kind: 'speed', mult }, `${mult}× Speed`)}
-                        className="cursor-pointer rounded-lg border border-cyan-500/40 bg-slate-950 py-1.5 font-display text-[11px] font-black text-cyan-200 hover:border-cyan-300 hover:bg-cyan-500/20"
+                        className="cursor-pointer border border-[rgba(230,46,46,0.34)] bg-[#140808] py-1.5 font-mono text-[11px] font-bold text-[#fdeaea] transition hover:border-[#e62e2e] hover:bg-[#e62e2e]/15"
                       >
                         {mult === 1 ? '1× RESET' : `${mult}× SPD`}
                       </button>
@@ -790,22 +794,22 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
               </div>
 
               {/* Instant Gear & Powerups for Target */}
-              <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-3">
-                <div className="mb-2 font-display text-xs font-black text-purple-200">
+              <div className="border border-[rgba(230,46,46,0.28)] bg-[#1b0a0a] p-3">
+                <div className="mb-2 font-mono text-xs font-bold tracking-[0.1em] text-[#e62e2e] uppercase">
                   INSTANT GEAR, REVIVE &amp; POWERUP GIFTS
                 </div>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <button
                     type="button"
                     onClick={() => sendGift({ kind: 'heal_revive' }, 'Full Heal & Revive')}
-                    className="cursor-pointer rounded-lg border border-emerald-400/70 bg-emerald-500/15 py-2 font-display text-xs font-black text-emerald-200 hover:bg-emerald-500/30"
+                    className="cursor-pointer border border-[#66bb6a]/70 bg-[#66bb6a]/15 py-2 font-mono text-xs font-bold text-[#a5d6a7] uppercase transition hover:bg-[#66bb6a]/25"
                   >
                     FULL HEAL + INSTANT REVIVE
                   </button>
                   <button
                     type="button"
                     onClick={() => sendGift({ kind: 'max_gear' }, 'All Guns Lv.5 + Tier VII + Perks')}
-                    className="cursor-pointer rounded-lg border border-amber-400/70 bg-amber-500/15 py-2 font-display text-xs font-black text-amber-200 hover:bg-amber-500/30"
+                    className="cursor-pointer border border-amber-400/70 bg-amber-500/15 py-2 font-mono text-xs font-bold text-amber-200 uppercase transition hover:bg-amber-500/30"
                   >
                     MAX GUNS LV.5 + TIER VII + PERKS
                   </button>
@@ -825,7 +829,7 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                       key={pk.id}
                       type="button"
                       onClick={() => sendGift({ kind: 'powerup', powerup: pk.id }, `${pk.label} Powerup`)}
-                      className="cursor-pointer rounded-lg border border-slate-700 bg-slate-950 py-1.5 font-display text-[10px] font-black text-slate-200 hover:border-amber-400 hover:text-amber-200"
+                      className="cursor-pointer border border-[rgba(230,46,46,0.3)] bg-[#140808] py-1.5 font-mono text-[10px] font-bold text-[#fdeaea] transition hover:border-[#e62e2e] hover:bg-[#e62e2e]/15"
                     >
                       {pk.label}
                     </button>
@@ -838,10 +842,10 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
           {tab === 'currency' && (
             <div className="space-y-4">
               {/* Credits Injector */}
-              <div className="rounded-xl border border-amber-400/40 bg-slate-900/80 p-3">
+              <div className="border border-amber-400/40 bg-[#1b0a0a] p-3">
                 <div className="mb-2 flex items-center justify-between">
-                  <span className="font-display text-xs font-black text-amber-300">ADD CREDITS ($)</span>
-                  <span className="font-mono text-xs font-bold text-amber-200">
+                  <span className="font-mono text-xs font-bold tracking-[0.1em] text-amber-300 uppercase">ADD CREDITS ($)</span>
+                  <span className="font-mono text-xs font-bold tabular-nums text-amber-200">
                     Current: ${hud.credits.toLocaleString()}
                   </span>
                 </div>
@@ -851,7 +855,7 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                       key={amt}
                       type="button"
                       onClick={() => engine.devGiveCredits(amt)}
-                      className="cursor-pointer rounded-lg border border-amber-400/60 bg-amber-500/15 py-2 font-display text-xs font-black text-amber-200 hover:bg-amber-500/30"
+                      className="cursor-pointer border border-amber-400/55 bg-amber-500/15 py-2 font-mono text-xs font-bold text-amber-200 transition hover:bg-amber-500/30"
                     >
                       +${amt >= 1000000 ? `${amt / 1000000}M` : `${amt / 1000}K`}
                     </button>
@@ -863,13 +867,13 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                     min={1}
                     value={customCredits}
                     onChange={(e) => setCustomCredits(e.target.value)}
-                    className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-xs text-white outline-none focus:border-amber-400"
+                    className="flex-1 border border-[rgba(230,46,46,0.34)] bg-[#140808] px-3 py-1.5 font-mono text-xs text-[#fdeaea] outline-none focus:border-amber-400"
                     placeholder="Custom credits amount"
                   />
                   <button
                     type="button"
                     onClick={() => engine.devGiveCredits(Number(customCredits) || 0)}
-                    className="cursor-pointer rounded-lg bg-amber-400 px-4 py-1.5 font-display text-xs font-black text-slate-950 hover:bg-amber-300"
+                    className="cursor-pointer border border-amber-400 bg-amber-400 px-4 py-1.5 font-mono text-xs font-black text-[#140808] uppercase hover:bg-amber-300"
                   >
                     GIVE CREDITS
                   </button>
@@ -877,10 +881,10 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
               </div>
 
               {/* Score / Points Injector */}
-              <div className="rounded-xl border border-cyan-400/40 bg-slate-900/80 p-3">
+              <div className="border border-[rgba(230,46,46,0.35)] bg-[#1b0a0a] p-3">
                 <div className="mb-2 flex items-center justify-between">
-                  <span className="font-display text-xs font-black text-cyan-300">ADD POINTS (SCORE)</span>
-                  <span className="font-mono text-xs font-bold text-cyan-200">
+                  <span className="font-mono text-xs font-bold tracking-[0.1em] text-[#e62e2e] uppercase">ADD POINTS (SCORE)</span>
+                  <span className="font-mono text-xs font-bold tabular-nums text-[#fdeaea]">
                     Current: {hud.score.toLocaleString()} pts
                   </span>
                 </div>
@@ -890,7 +894,7 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                       key={amt}
                       type="button"
                       onClick={() => engine.devGiveScore(amt)}
-                      className="cursor-pointer rounded-lg border border-cyan-400/60 bg-cyan-500/15 py-2 font-display text-xs font-black text-cyan-200 hover:bg-cyan-500/30"
+                      className="cursor-pointer border border-[rgba(230,46,46,0.45)] bg-[#140808] py-2 font-mono text-xs font-bold text-[#fdeaea] transition hover:border-[#e62e2e] hover:bg-[#e62e2e]/15"
                     >
                       +{amt >= 1000000 ? `${amt / 1000000}M` : `${amt / 1000}K`} PTS
                     </button>
@@ -902,13 +906,13 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                     min={1}
                     value={customScore}
                     onChange={(e) => setCustomScore(e.target.value)}
-                    className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-xs text-white outline-none focus:border-cyan-400"
+                    className="flex-1 border border-[rgba(230,46,46,0.34)] bg-[#140808] px-3 py-1.5 font-mono text-xs text-[#fdeaea] outline-none focus:border-[#e62e2e]"
                     placeholder="Custom points amount"
                   />
                   <button
                     type="button"
                     onClick={() => engine.devGiveScore(Number(customScore) || 0)}
-                    className="cursor-pointer rounded-lg bg-cyan-400 px-4 py-1.5 font-display text-xs font-black text-slate-950 hover:bg-cyan-300"
+                    className="cursor-pointer border border-[#e62e2e] bg-[#e62e2e] px-4 py-1.5 font-mono text-xs font-black text-[#140808] uppercase hover:bg-[#ff4242]"
                   >
                     GIVE POINTS
                   </button>
@@ -916,10 +920,10 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
               </div>
 
               {/* Kill Counter Booster */}
-              <div className="rounded-xl border border-rose-400/40 bg-slate-900/80 p-3">
+              <div className="border border-[rgba(230,46,46,0.35)] bg-[#1b0a0a] p-3">
                 <div className="mb-2 flex items-center justify-between">
-                  <span className="font-display text-xs font-black text-rose-300">ADD KILLS (CAMO MILESTONES)</span>
-                  <span className="font-mono text-xs font-bold text-rose-200">Match Kills: {hud.kills}</span>
+                  <span className="font-mono text-xs font-bold tracking-[0.1em] text-[#e62e2e] uppercase">ADD KILLS (CAMO MILESTONES)</span>
+                  <span className="font-mono text-xs font-bold tabular-nums text-[#fdeaea]">Match Kills: {hud.kills}</span>
                 </div>
                 <div className="grid grid-cols-3 gap-2">
                   {[25, 100, 500].map((k) => (
@@ -927,7 +931,7 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                       key={k}
                       type="button"
                       onClick={() => engine.devAddKills(k)}
-                      className="cursor-pointer rounded-lg border border-rose-400/60 bg-rose-500/15 py-2 font-display text-xs font-black text-rose-200 hover:bg-rose-500/30"
+                      className="cursor-pointer border border-[#e62e2e]/60 bg-[#e62e2e]/15 py-2 font-mono text-xs font-bold text-[#fdeaea] transition hover:bg-[#e62e2e] hover:text-[#140808]"
                     >
                       +{k} KILLS
                     </button>
@@ -937,11 +941,11 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
 
               {/* Global Leaderboard Score Remover (Non-Banning) */}
               {onRemoveLeaderboardScore && (
-                <div className="rounded-xl border border-amber-400/50 bg-slate-900/90 p-3">
+                <div className="border border-amber-400/50 bg-[#1b0a0a] p-3">
                   <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <Trophy className="h-4 w-4 text-amber-300" />
-                      <span className="font-display text-xs font-black text-amber-300">
+                      <span className="font-mono text-xs font-bold tracking-[0.08em] text-amber-300 uppercase">
                         GLOBAL LEADERBOARD RESET (ADMIN)
                       </span>
                     </div>
@@ -954,10 +958,10 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                             ? void handleLeaderboardClear(profileUid, profileName || 'Itztathim')
                             : setLbConfirmUid(profileUid)
                         }
-                        className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 font-display text-[10px] font-black transition disabled:opacity-60 ${
+                        className={`inline-flex cursor-pointer items-center gap-1.5 border px-2.5 py-1 font-mono text-[10px] font-bold uppercase transition disabled:opacity-60 ${
                           lbConfirmUid === profileUid
-                            ? 'border-rose-300 bg-rose-600 text-white hover:bg-rose-500'
-                            : 'border-rose-500/60 bg-rose-950/60 text-rose-200 hover:border-rose-400 hover:text-white'
+                            ? 'border-[#e62e2e] bg-[#e62e2e] text-[#140808]'
+                            : 'border-[#e62e2e]/60 bg-[#140808] text-[#fdeaea] hover:bg-[#e62e2e]/20'
                         }`}
                       >
                         <Trash2 className="h-3 w-3" />
@@ -971,19 +975,19 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                       </button>
                     )}
                   </div>
-                  <p className="mb-2.5 text-[10px] text-slate-400">
+                  <p className="mb-2.5 text-[10px] text-[#fdeaea]/60">
                     Removes a player&apos;s current score from the leaderboard (including yours) so test points don&apos;t
                     stay ranked. Players are not banned and automatically rejoin as soon as they score again.
                   </p>
 
                   {lbFeedback && (
-                    <div className="mb-2 rounded-lg border border-amber-400/50 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-amber-200">
+                    <div className="mb-2 border border-amber-400/50 bg-amber-500/10 px-2.5 py-1.5 font-mono text-[11px] font-semibold text-amber-200">
                       {lbFeedback}
                     </div>
                   )}
 
                   {leaderboard.length === 0 ? (
-                    <div className="rounded-lg border border-dashed border-slate-700 bg-slate-950/60 px-3 py-2 text-center text-[11px] text-slate-400">
+                    <div className="border border-dashed border-[rgba(230,46,46,0.3)] bg-[#140808] px-3 py-2 text-center font-mono text-[11px] text-[#fdeaea]/55">
                       No players currently ranked on the leaderboard.
                     </div>
                   ) : (
@@ -995,20 +999,20 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                         return (
                           <div
                             key={entry.uid}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/90 px-2.5 py-1.5 text-xs"
+                            className="flex flex-wrap items-center justify-between gap-2 border border-[rgba(230,46,46,0.22)] bg-[#140808] px-2.5 py-1.5 text-xs"
                           >
                             <div className="flex min-w-0 items-center gap-2">
                               <span className="font-mono text-[10px] font-black text-amber-300">#{idx + 1}</span>
-                              <span className="truncate font-display text-[11px] font-bold text-white">
+                              <span className="truncate font-mono text-[11px] font-bold text-[#fdeaea]">
                                 {entry.displayName}
                               </span>
                               {isSelf && (
-                                <span className="rounded bg-emerald-500/20 px-1 py-0.5 font-mono text-[9px] font-black text-emerald-300">
+                                <span className="border border-[#66bb6a]/50 bg-[#66bb6a]/15 px-1 py-0.5 font-mono text-[9px] font-black text-[#a5d6a7]">
                                   YOU
                                 </span>
                               )}
-                              <span className="font-mono text-[10px] text-sky-300">W{entry.bestWave}</span>
-                              <span className="font-mono text-[10px] font-bold text-amber-300">
+                              <span className="font-mono text-[10px] text-[#e62e2e]">W{entry.bestWave}</span>
+                              <span className="font-mono text-[10px] font-bold tabular-nums text-amber-300">
                                 {entry.bestScore.toLocaleString()} pts
                               </span>
                             </div>
@@ -1019,7 +1023,7 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                                     type="button"
                                     disabled={isResetting}
                                     onClick={() => void handleLeaderboardClear(entry.uid, entry.displayName)}
-                                    className="cursor-pointer rounded bg-rose-600 px-2 py-0.5 font-display text-[9px] font-black text-white hover:bg-rose-500 disabled:opacity-60"
+                                    className="cursor-pointer border border-[#e62e2e] bg-[#e62e2e] px-2 py-0.5 font-mono text-[9px] font-black text-[#140808] hover:bg-[#ff4242] disabled:opacity-60"
                                   >
                                     {isResetting ? '...' : 'CONFIRM'}
                                   </button>
@@ -1027,7 +1031,7 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                                     type="button"
                                     disabled={isResetting}
                                     onClick={() => setLbConfirmUid(null)}
-                                    className="cursor-pointer rounded border border-slate-600 bg-slate-800 px-2 py-0.5 font-display text-[9px] font-bold text-slate-300 hover:bg-slate-700"
+                                    className="cursor-pointer border border-[rgba(230,46,46,0.3)] bg-[#1b0a0a] px-2 py-0.5 font-mono text-[9px] font-bold text-[#fdeaea]/75 hover:border-[#e62e2e]"
                                   >
                                     CANCEL
                                   </button>
@@ -1036,7 +1040,7 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => setLbConfirmUid(entry.uid)}
-                                  className="inline-flex cursor-pointer items-center gap-1 rounded border border-rose-500/50 bg-rose-950/60 px-2 py-0.5 font-display text-[9px] font-black text-rose-200 hover:border-rose-400 hover:bg-rose-900/70 hover:text-white"
+                                  className="inline-flex cursor-pointer items-center gap-1 border border-[#e62e2e]/50 bg-[#e62e2e]/12 px-2 py-0.5 font-mono text-[9px] font-bold text-[#fdeaea] transition hover:bg-[#e62e2e] hover:text-[#140808]"
                                 >
                                   <Trash2 className="h-2.5 w-2.5" />
                                   <span>{isSelf ? 'REMOVE MY SCORE' : 'REMOVE SCORE'}</span>
@@ -1058,56 +1062,56 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
               <button
                 type="button"
                 onClick={() => engine.devBuyEverything()}
-                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-amber-300 bg-gradient-to-r from-amber-500/30 via-purple-500/25 to-cyan-500/30 py-3 font-display text-sm font-black text-white shadow-lg hover:brightness-110"
+                className="flex w-full cursor-pointer items-center justify-center gap-2 border-2 border-amber-300 bg-gradient-to-r from-amber-500/25 via-[#e62e2e]/20 to-amber-500/25 py-3 font-mono text-xs font-black tracking-[0.08em] text-[#fdeaea] uppercase transition hover:brightness-115"
               >
                 <PackageOpen className="h-5 w-5 text-amber-300" />
                 <span>UNLOCK &amp; MAX EVERYTHING (11 GUNS LV.5 + TIER VII + ALL CAMOS + PERKS + SQUAD)</span>
               </button>
 
-              <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-3">
-                <div className="mb-2 font-display text-xs font-black text-slate-200">
+              <div className="border border-[rgba(230,46,46,0.28)] bg-[#1b0a0a] p-3">
+                <div className="mb-2 font-mono text-xs font-bold tracking-[0.1em] text-[#e62e2e] uppercase">
                   INSTANT POWERUPS &amp; ORBITAL STRIKES
                 </div>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                   <button
                     type="button"
                     onClick={() => engine.devGrantPowerup('medkit')}
-                    className="cursor-pointer rounded-lg border border-emerald-400/60 bg-emerald-500/15 py-2 font-display text-xs font-black text-emerald-200 hover:bg-emerald-500/30"
+                    className="cursor-pointer border border-[#66bb6a]/60 bg-[#66bb6a]/15 py-2 font-mono text-xs font-bold text-[#a5d6a7] transition hover:bg-[#66bb6a]/25"
                   >
                     + MEDKIT HEAL
                   </button>
                   <button
                     type="button"
                     onClick={() => engine.devGrantPowerup('rapid')}
-                    className="cursor-pointer rounded-lg border border-cyan-400/60 bg-cyan-500/15 py-2 font-display text-xs font-black text-cyan-200 hover:bg-cyan-500/30"
+                    className="cursor-pointer border border-[rgba(230,46,46,0.4)] bg-[#140808] py-2 font-mono text-xs font-bold text-[#fdeaea] transition hover:border-[#e62e2e] hover:bg-[#e62e2e]/15"
                   >
                     2× RAPID FIRE (14s)
                   </button>
                   <button
                     type="button"
                     onClick={() => engine.devGrantPowerup('instakill')}
-                    className="cursor-pointer rounded-lg border border-rose-400/60 bg-rose-500/15 py-2 font-display text-xs font-black text-rose-200 hover:bg-rose-500/30"
+                    className="cursor-pointer border border-[#e62e2e]/65 bg-[#e62e2e]/15 py-2 font-mono text-xs font-bold text-[#fdeaea] transition hover:bg-[#e62e2e] hover:text-[#140808]"
                   >
                     INSTA-KILL (12s)
                   </button>
                   <button
                     type="button"
                     onClick={() => engine.devGrantPowerup('double')}
-                    className="cursor-pointer rounded-lg border border-amber-400/60 bg-amber-500/15 py-2 font-display text-xs font-black text-amber-200 hover:bg-amber-500/30"
+                    className="cursor-pointer border border-amber-400/60 bg-amber-500/15 py-2 font-mono text-xs font-bold text-amber-200 transition hover:bg-amber-500/30"
                   >
                     2× CREDITS (18s)
                   </button>
                   <button
                     type="button"
                     onClick={() => engine.devGrantPowerup('ammo')}
-                    className="cursor-pointer rounded-lg border border-sky-400/60 bg-sky-500/15 py-2 font-display text-xs font-black text-sky-200 hover:bg-sky-500/30"
+                    className="cursor-pointer border border-[rgba(230,46,46,0.4)] bg-[#140808] py-2 font-mono text-xs font-bold text-[#fdeaea] transition hover:border-[#e62e2e] hover:bg-[#e62e2e]/15"
                   >
                     REFILL ALL AMMO
                   </button>
                   <button
                     type="button"
                     onClick={() => engine.devTriggerEmp()}
-                    className="cursor-pointer rounded-lg border border-indigo-400/60 bg-indigo-500/20 py-2 font-display text-xs font-black text-indigo-200 hover:bg-indigo-500/35"
+                    className="cursor-pointer border border-[rgba(230,46,46,0.4)] bg-[#140808] py-2 font-mono text-xs font-bold text-[#fdeaea] transition hover:border-[#e62e2e] hover:bg-[#e62e2e]/15"
                   >
                     FIRE ORBITAL EMP
                   </button>
@@ -1115,7 +1119,7 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                 <button
                   type="button"
                   onClick={() => engine.devGrantPowerup('nuke')}
-                  className="mt-2 flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-orange-400/80 bg-orange-500/20 py-2.5 font-display text-xs font-black text-orange-200 hover:bg-orange-500/35"
+                  className="mt-2 flex w-full cursor-pointer items-center justify-center gap-2 border border-[#e62e2e] bg-[#e62e2e] py-2.5 font-mono text-xs font-black tracking-[0.1em] text-[#140808] uppercase transition hover:bg-[#ff4242]"
                 >
                   <Bomb className="h-4 w-4" />
                   <span>DROP TACTICAL NUKE</span>
@@ -1127,14 +1131,14 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
           {tab === 'world' && (
             <div className="space-y-4">
               {/* Google Sites Standalone HTML Bundle Export */}
-              <div className="rounded-xl border border-amber-400/50 bg-amber-500/10 p-3">
+              <div className="border border-amber-400/50 bg-[#1b0a0a] p-3">
                 <div className="mb-1 flex items-center justify-between gap-2">
-                  <span className="font-display text-xs font-black text-amber-200">
+                  <span className="font-mono text-xs font-bold tracking-[0.08em] text-amber-200 uppercase">
                     GOOGLE SITES SINGLE-FILE HTML BUNDLE
                   </span>
-                  <span className="font-mono text-[10px] text-amber-100/75">dead-zone-3d-singlefile.html</span>
+                  <span className="font-mono text-[10px] text-amber-100/70">dead-zone-3d-singlefile.html</span>
                 </div>
-                <p className="mb-2.5 text-[11px] text-slate-300">
+                <p className="mb-2.5 text-[11px] text-[#fdeaea]/70">
                   Copy or download the full self-contained HTML bundle (includes Admin Developer title, cheat menu &amp;
                   Co-op Squad Gifting) and paste it into a Google Sites Embed Code block.
                 </p>
@@ -1142,14 +1146,14 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                   <button
                     type="button"
                     onClick={() => void handleCopyGoogleSitesBundle()}
-                    className="flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-amber-300 bg-amber-400 px-3 py-2 font-display text-xs font-black text-slate-950 hover:bg-amber-300"
+                    className="flex cursor-pointer items-center justify-center gap-1.5 border border-amber-300 bg-amber-400 px-3 py-2 font-mono text-xs font-black text-[#140808] uppercase transition hover:bg-amber-300"
                   >
                     {bundleCopyState === 'copied' ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                     <span>
                       {bundleCopyState === 'copying'
                         ? 'LOADING BUNDLE...'
                         : bundleCopyState === 'copied'
-                          ? 'COPIED HTML TO CLIPBOARD!'
+                          ? 'COPIED HTML TO CLIPBOARD'
                           : bundleCopyState === 'error'
                             ? 'CLIPBOARD BLOCKED — USE DOWNLOAD'
                             : 'COPY GOOGLE SITES HTML'}
@@ -1158,18 +1162,18 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                   <button
                     type="button"
                     onClick={() => void handleDownloadGoogleSitesBundle()}
-                    className="flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-cyan-400/70 bg-cyan-500/20 px-3 py-2 font-display text-xs font-black text-cyan-100 hover:bg-cyan-500/30"
+                    className="flex cursor-pointer items-center justify-center gap-1.5 border border-[rgba(230,46,46,0.45)] bg-[#140808] px-3 py-2 font-mono text-xs font-bold text-[#fdeaea] uppercase transition hover:border-[#e62e2e] hover:bg-[#e62e2e]/15"
                   >
-                    <Download className="h-4 w-4" />
+                    <Download className="h-4 w-4 text-[#e62e2e]" />
                     <span>DOWNLOAD .HTML BUNDLE</span>
                   </button>
                 </div>
               </div>
 
               {/* Switch Map Sector */}
-              <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-3">
-                <div className="mb-2 flex items-center gap-2 font-display text-xs font-black text-slate-200">
-                  <MapPin className="h-4 w-4 text-amber-300" />
+              <div className="border border-[rgba(230,46,46,0.28)] bg-[#1b0a0a] p-3">
+                <div className="mb-2 flex items-center gap-2 font-mono text-xs font-bold tracking-[0.08em] text-[#e62e2e] uppercase">
+                  <MapPin className="h-4 w-4" />
                   <span>SWITCH SECTOR MAP (ACTIVE: SECTOR {hud.mapStage})</span>
                 </div>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -1188,10 +1192,10 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                       key={m.s}
                       type="button"
                       onClick={() => engine.devSwitchMap(m.s)}
-                      className={`cursor-pointer rounded-lg border py-2 font-display text-[11px] font-black transition ${
+                      className={`cursor-pointer border py-2 font-mono text-[10px] font-bold transition ${
                         hud.mapStage === m.s
-                          ? 'border-amber-400 bg-amber-500/25 text-amber-200'
-                          : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-500'
+                          ? 'border-[#e62e2e] bg-[#e62e2e] text-[#140808]'
+                          : 'border-[rgba(230,46,46,0.28)] bg-[#140808] text-[#fdeaea]/80 hover:border-[#e62e2e]'
                       }`}
                     >
                       {m.name}
@@ -1201,9 +1205,9 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
               </div>
 
               {/* Jump Wave */}
-              <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-3">
-                <div className="mb-2 flex items-center gap-2 font-display text-xs font-black text-slate-200">
-                  <Layers className="h-4 w-4 text-emerald-300" />
+              <div className="border border-[rgba(230,46,46,0.28)] bg-[#1b0a0a] p-3">
+                <div className="mb-2 flex items-center gap-2 font-mono text-xs font-bold tracking-[0.08em] text-[#a5d6a7] uppercase">
+                  <Layers className="h-4 w-4" />
                   <span>JUMP TO ANY WAVE (CURRENT: WAVE {hud.wave})</span>
                 </div>
                 <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-8">
@@ -1212,7 +1216,7 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                       key={w}
                       type="button"
                       onClick={() => engine.devJumpWave(w)}
-                      className="cursor-pointer rounded-lg border border-slate-700 bg-slate-950 py-1.5 font-display text-xs font-black text-slate-200 hover:border-emerald-400 hover:text-emerald-200"
+                      className="cursor-pointer border border-[rgba(230,46,46,0.3)] bg-[#140808] py-1.5 font-mono text-xs font-bold text-[#fdeaea] transition hover:border-[#66bb6a] hover:text-[#a5d6a7]"
                     >
                       W{w}
                     </button>
@@ -1225,13 +1229,13 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                     max={9999}
                     value={customWave}
                     onChange={(e) => setCustomWave(e.target.value)}
-                    className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-xs text-white outline-none focus:border-emerald-400"
+                    className="flex-1 border border-[rgba(230,46,46,0.34)] bg-[#140808] px-3 py-1.5 font-mono text-xs text-[#fdeaea] outline-none focus:border-[#66bb6a]"
                     placeholder="Custom wave number"
                   />
                   <button
                     type="button"
                     onClick={() => engine.devJumpWave(Number(customWave) || 1)}
-                    className="cursor-pointer rounded-lg bg-emerald-400 px-4 py-1.5 font-display text-xs font-black text-slate-950 hover:bg-emerald-300"
+                    className="cursor-pointer border border-[#66bb6a] bg-[#66bb6a] px-4 py-1.5 font-mono text-xs font-black text-[#140808] uppercase hover:bg-[#7cc980]"
                   >
                     JUMP WAVE
                   </button>
@@ -1239,14 +1243,14 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
               </div>
 
               {/* Random Event Trigger (Wave 5, 10, 15... / Sandbox) */}
-              <div className="rounded-xl border border-cyan-500/40 bg-slate-900/85 p-3">
+              <div className="border border-[rgba(230,46,46,0.34)] bg-[#1b0a0a] p-3">
                 <div className="mb-2 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 font-display text-xs font-black text-cyan-200">
-                    <Sparkles className="h-4 w-4 text-cyan-300" />
+                  <div className="flex items-center gap-2 font-mono text-xs font-bold tracking-[0.08em] text-[#e62e2e] uppercase">
+                    <Sparkles className="h-4 w-4" />
                     <span>TRIGGER RANDOM EVENT (30s)</span>
                   </div>
                   {hud.randomEvent && (
-                    <span className="rounded bg-cyan-500/20 px-2 py-0.5 font-mono text-[10px] font-bold text-cyan-200">
+                    <span className="border border-[#e62e2e]/50 bg-[#140808] px-2 py-0.5 font-mono text-[10px] font-bold text-[#fdeaea]">
                       {RANDOM_EVENTS[hud.randomEvent.id].shortName} {hud.randomEvent.timer.toFixed(1)}s
                     </span>
                   )}
@@ -1255,7 +1259,7 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                   <button
                     type="button"
                     onClick={() => engine.devTriggerRandomEvent()}
-                    className="cursor-pointer rounded-lg border border-amber-400/70 bg-amber-500/20 px-2 py-2 font-display text-[11px] font-black text-amber-200 transition-colors hover:bg-amber-500/35"
+                    className="cursor-pointer border border-amber-400/70 bg-amber-500/20 px-2 py-2 font-mono text-[10px] font-bold text-amber-200 uppercase transition hover:bg-amber-500/35"
                   >
                     RANDOM PICK
                   </button>
@@ -1267,10 +1271,10 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                         key={evtId}
                         type="button"
                         onClick={() => engine.devTriggerRandomEvent(evtId)}
-                        className={`cursor-pointer rounded-lg border px-2 py-2 font-display text-[11px] font-black transition-colors ${
+                        className={`cursor-pointer border px-2 py-2 font-mono text-[10px] font-bold uppercase transition ${
                           active
-                            ? 'border-cyan-300 bg-cyan-500/30 text-white'
-                            : 'border-slate-700 bg-slate-950 text-slate-200 hover:border-cyan-400/70 hover:text-cyan-200'
+                            ? 'border-[#e62e2e] bg-[#e62e2e] text-[#140808]'
+                            : 'border-[rgba(230,46,46,0.28)] bg-[#140808] text-[#fdeaea]/85 hover:border-[#e62e2e]'
                         }`}
                       >
                         {def.shortName}
@@ -1285,30 +1289,30 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                 <button
                   type="button"
                   onClick={() => engine.devKillAllZombies(false)}
-                  className="cursor-pointer rounded-xl border border-rose-500/70 bg-rose-500/15 py-2.5 font-display text-xs font-black text-rose-200 hover:bg-rose-500/30"
+                  className="cursor-pointer border border-[#e62e2e]/70 bg-[#e62e2e]/15 py-2.5 font-mono text-xs font-bold text-[#fdeaea] uppercase transition hover:bg-[#e62e2e] hover:text-[#140808]"
                 >
                   KILL ALL ACTIVE ZOMBIES ({hud.zombiesRemaining})
                 </button>
                 <button
                   type="button"
                   onClick={() => engine.devKillAllZombies(true)}
-                  className="cursor-pointer rounded-xl border border-purple-500/70 bg-purple-500/20 py-2.5 font-display text-xs font-black text-purple-200 hover:bg-purple-500/35"
+                  className="cursor-pointer border border-[rgba(230,46,46,0.45)] bg-[#1b0a0a] py-2.5 font-mono text-xs font-bold text-[#fdeaea] uppercase transition hover:border-[#e62e2e] hover:bg-[#e62e2e]/15"
                 >
                   CLEAR &amp; SKIP CURRENT WAVE
                 </button>
               </div>
 
-              <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-3">
+              <div className="border border-[rgba(230,46,46,0.28)] bg-[#1b0a0a] p-3">
                 <div className="mb-2 flex items-center justify-between gap-2">
-                  <span className="font-display text-xs font-black text-rose-300">SPAWN ZOMBIE / BOSS</span>
-                  <div className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 p-0.5">
+                  <span className="font-mono text-xs font-bold tracking-[0.1em] text-[#e62e2e] uppercase">SPAWN ZOMBIE / BOSS</span>
+                  <div className="flex items-center gap-1 border border-[rgba(230,46,46,0.34)] bg-[#140808] p-0.5">
                     {([1, 5] as const).map((cnt) => (
                       <button
                         key={cnt}
                         type="button"
                         onClick={() => setSpawnCount(cnt)}
-                        className={`cursor-pointer rounded px-2 py-0.5 font-display text-[10px] font-black ${
-                          spawnCount === cnt ? 'bg-rose-500 text-white' : 'text-slate-400 hover:text-white'
+                        className={`cursor-pointer px-2 py-0.5 font-mono text-[10px] font-black ${
+                          spawnCount === cnt ? 'bg-[#e62e2e] text-[#140808]' : 'text-[#fdeaea]/60 hover:text-[#fdeaea]'
                         }`}
                       >
                         ×{cnt}
@@ -1324,10 +1328,10 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                         key={zk}
                         type="button"
                         onClick={() => engine.devSpawnZombie(zk, spawnCount)}
-                        className={`cursor-pointer rounded-lg border px-2 py-2 font-display text-[11px] font-black transition ${
+                        className={`cursor-pointer border px-2 py-2 font-mono text-[10px] font-bold uppercase transition ${
                           def.isBoss
                             ? 'border-amber-400/70 bg-amber-500/15 text-amber-200 hover:bg-amber-500/30'
-                            : 'border-slate-700 bg-slate-950 text-slate-200 hover:border-rose-400/70 hover:text-rose-200'
+                            : 'border-[rgba(230,46,46,0.28)] bg-[#140808] text-[#fdeaea]/85 hover:border-[#e62e2e] hover:text-[#fdeaea]'
                         }`}
                       >
                         +{spawnCount} {def.name.toUpperCase()}

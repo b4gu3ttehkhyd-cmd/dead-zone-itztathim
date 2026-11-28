@@ -5,6 +5,8 @@ import path from 'path';
 import {build, defineConfig} from 'vite';
 import {viteSingleFile} from 'vite-plugin-singlefile';
 
+const rootDir = import.meta.dirname ?? process.cwd();
+
 function getLatestMtimeMs(targetPath: string): number {
   if (!fs.existsSync(targetPath)) return 0;
   const stat = fs.statSync(targetPath);
@@ -42,20 +44,20 @@ export default defineConfig(({command}) => {
         configureServer(server) {
           server.middlewares.use('/__dz_standalone.html', async (_req, res) => {
             try {
-              const singleFilePath = path.resolve(__dirname, 'dead-zone-3d-singlefile.html');
-              const distIndexPath = path.resolve(__dirname, 'dist', 'index.html');
+              const singleFilePath = path.resolve(rootDir, 'dead-zone-3d-singlefile.html');
+              const distIndexPath = path.resolve(rootDir, 'dist', 'index.html');
               const srcLatest = Math.max(
-                getLatestMtimeMs(path.resolve(__dirname, 'src')),
-                getLatestMtimeMs(path.resolve(__dirname, 'index.html')),
-                getLatestMtimeMs(path.resolve(__dirname, 'vite.config.ts'))
+                getLatestMtimeMs(path.resolve(rootDir, 'src')),
+                getLatestMtimeMs(path.resolve(rootDir, 'index.html')),
+                getLatestMtimeMs(path.resolve(rootDir, 'vite.config.ts'))
               );
 
               const distMtime = fs.existsSync(distIndexPath) ? fs.statSync(distIndexPath).mtimeMs : 0;
               if (!distMtime || srcLatest > distMtime + 250) {
                 if (!devStandaloneBuildPromise) {
                   devStandaloneBuildPromise = build({
-                    root: __dirname,
-                    configFile: path.resolve(__dirname, 'vite.config.ts'),
+                    root: rootDir,
+                    configFile: path.resolve(rootDir, 'vite.config.ts'),
                     logLevel: 'silent',
                   })
                     .then(() => undefined)
@@ -106,14 +108,14 @@ export default defineConfig(({command}) => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distDir = path.resolve(rootDir, 'dist');
+          const srcAssets = path.resolve(rootDir, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
           const builtHtml = path.resolve(distDir, 'index.html');
-          const exportHtml = path.resolve(__dirname, 'dead-zone-3d-singlefile.html');
+          const exportHtml = path.resolve(rootDir, 'dead-zone-3d-singlefile.html');
           if (fs.existsSync(builtHtml)) {
             const rawHtml = fs.readFileSync(builtHtml, 'utf8');
             const scriptMatch = rawHtml.match(/<script\b[^>]*type="module"[^>]*>([\s\S]*?)<\/script>/);
@@ -163,7 +165,7 @@ export default defineConfig(({command}) => {
     },
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(rootDir, '.'),
       },
     },
     server: {

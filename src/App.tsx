@@ -35,6 +35,11 @@ import {
   saveUiScaleSettings,
   UiScaleSettings,
 } from './game/config';
+import {
+  BoundedQueueEnqueueOptions,
+  createBoundedAsyncQueue,
+  raceWithTimeout,
+} from './game/coopSaveUtils';
 import { DeadZoneEngine } from './game/engine';
 import {
   deleteSavedRunFromProfile,
@@ -99,7 +104,7 @@ function DeadZoneAppInner() {
   const saveSeqRef = useRef<number>(0);
   const lastManualSaveRef = useRef<{ includeSavedRun: boolean; contextLabel?: string } | null>(null);
   const deletedOnLossIdsRef = useRef<Set<string>>(new Set());
-  const cloudOpChainRef = useRef<Promise<void>>(Promise.resolve());
+  const cloudQueueRef = useRef(createBoundedAsyncQueue(9500));
   const cloudSyncInFlightRef = useRef<boolean>(false);
   const fullSaveGenRef = useRef<number>(0);
   const guestSessionUid = useMemo(() => `guest_${Math.random().toString(36).slice(2, 10)}`, []);
@@ -168,14 +173,11 @@ function DeadZoneAppInner() {
     }
   }, []);
 
-  const enqueueCloudOp = useCallback(<T,>(op: () => Promise<T>): Promise<T> => {
-    const next = cloudOpChainRef.current.then(op, op);
-    cloudOpChainRef.current = next.then(
-      () => undefined,
-      () => undefined
-    );
-    return next;
-  }, []);
+  const enqueueCloudOp = useCallback(
+    <T,>(op: () => Promise<T>, options?: BoundedQueueEnqueueOptions): Promise<T> =>
+      cloudQueueRef.current.enqueue(op, options),
+    []
+  );
 
   const performCloudSync = useCallback(
     async (
@@ -219,6 +221,11 @@ function DeadZoneAppInner() {
           compact: toastMeta.compact,
           isAutoSave,
         });
+        // Watchdog: never allow a "saving" toast spinner to remain stuck on screen indefinitely
+        saveToastTimerRef.current = window.setTimeout(() => {
+          saveToastTimerRef.current = null;
+          setSaveToast((curr) => (curr && curr.id === seq && curr.phase === 'saving' ? null : curr));
+        }, 11_000);
       }
 
       cloudSyncInFlightRef.current = true;
@@ -232,7 +239,7 @@ function DeadZoneAppInner() {
           new Promise<never>((_, reject) => {
             outerTimeoutId = window.setTimeout(() => {
               reject(new Error('Save request timed out. Please try again.'));
-            }, 9000);
+            }, 8000);
           }),
         ]);
         if (outerTimeoutId !== null) {
@@ -282,6 +289,8 @@ function DeadZoneAppInner() {
             });
             scheduleSaveToastDismiss(seq, durationMs);
           }
+        } else if (toastMeta?.showToast) {
+          setSaveToast((curr) => (curr && curr.id === seq && curr.phase === 'saving' ? null : curr));
         }
         return true;
       } catch (err) {
@@ -320,6 +329,8 @@ function DeadZoneAppInner() {
             });
             scheduleSaveToastDismiss(seq, durationMs);
           }
+        } else if (toastMeta?.showToast) {
+          setSaveToast((curr) => (curr && curr.id === seq && curr.phase === 'saving' ? null : curr));
         }
         return false;
       } finally {
@@ -347,9 +358,13 @@ function DeadZoneAppInner() {
         equippedTitle?: PlayerTitleId | null;
         equippedTitles?: PlayerTitleId[];
         skipLeaderboardSync?: boolean;
-      }
+      },
+      queueOptions?: BoundedQueueEnqueueOptions
     ): Promise<boolean> =>
-      enqueueCloudOp(() => performCloudSync(stats, camos, savedRunUpdate, toastMeta, syncOptions)),
+      enqueueCloudOp(
+        () => performCloudSync(stats, camos, savedRunUpdate, toastMeta, syncOptions),
+        queueOptions
+      ),
     [enqueueCloudOp, performCloudSync]
   );
 
@@ -403,7 +418,7 @@ function DeadZoneAppInner() {
       onAutoSaveRun: (snapshot) => {
         if (!profileRef.current) return;
         if (deletedOnLossIdsRef.current.has(snapshot.id)) return;
-        ++fullSaveGenRef.current;
+        const targetGen = ++fullSaveGenRef.current;
         if (syncTimerRef.current !== null) {
           window.clearTimeout(syncTimerRef.current);
           syncTimerRef.current = null;
@@ -412,20 +427,24 @@ function DeadZoneAppInner() {
         const exported = engine.exportProfileProgress();
         const sectorLabel = MAP_NAMES[snapshot.mapStage] ?? `Sector ${snapshot.mapStage}`;
         const isCoopSave = snapshot.mode === 'coop' || engine.isCoopModeActive();
-        void flushCloudSync(
-          exported.stats,
-          exported.camos,
-          snapshot,
-          {
-            showToast: true,
-            compact: true,
-            isAutoSave: true,
-            savingTitle: 'Saving...',
-            savedTitle: snapshot.mode === 'coop' ? `Co-op W${snapshot.wave}` : `Wave ${snapshot.wave}`,
-            subtitle: `${sectorLabel}`,
-          },
-          { skipLeaderboardSync: isCoopSave }
-        );
+        void enqueueCloudOp(async () => {
+          // Skip stale auto-save if a newer auto-save, manual save, or run-end already superseded it
+          if (targetGen !== fullSaveGenRef.current) return true;
+          return performCloudSync(
+            exported.stats,
+            exported.camos,
+            snapshot,
+            {
+              showToast: true,
+              compact: true,
+              isAutoSave: true,
+              savingTitle: 'Saving...',
+              savedTitle: snapshot.mode === 'coop' ? `Co-op W${snapshot.wave}` : `Wave ${snapshot.wave}`,
+              subtitle: `${sectorLabel}`,
+            },
+            { skipLeaderboardSync: isCoopSave }
+          );
+        });
       },
       onRunEnded: (stats, camos, wasSolo, failedSaveId, hadSavedRun) => {
         const current = profileRef.current;
@@ -993,7 +1012,7 @@ function DeadZoneAppInner() {
         : includeSavedRun
           ? 'MISSION SAVED'
           : 'PROFILE SAVED';
-      return flushCloudSync(
+      const savePromise = flushCloudSync(
         exported.stats,
         exported.camos,
         savedRun ?? undefined,
@@ -1004,8 +1023,29 @@ function DeadZoneAppInner() {
           subtitle,
           canRetry: true,
         },
-        { skipLeaderboardSync: isCoopRun || eng.isCoopModeActive() }
+        { skipLeaderboardSync: isCoopRun || eng.isCoopModeActive() },
+        // Manual Save / Save & Leave gets priority: never sit behind a stalled background op
+        { maxQueueWaitMs: 1800, opTimeoutMs: 8500 }
       );
+      const sentinel = Symbol('save-timeout');
+      const result = await raceWithTimeout<boolean | typeof sentinel>(savePromise, 9500, sentinel);
+      if (result === sentinel) {
+        const timeoutMsg = 'Save timed out while waiting on cloud sync. Local backup preserved — you can retry anytime.';
+        const seq = ++saveSeqRef.current;
+        setSaveError(timeoutMsg);
+        setSaveStatus('error');
+        setSaveToast({
+          id: seq,
+          phase: 'error',
+          title: 'SAVE TIMED OUT',
+          subtitle: timeoutMsg,
+          canRetry: true,
+          durationMs: 4200,
+        });
+        scheduleSaveToastDismiss(seq, 4200);
+        return false;
+      }
+      return result;
     },
     [flushCloudSync, scheduleSaveToastDismiss]
   );

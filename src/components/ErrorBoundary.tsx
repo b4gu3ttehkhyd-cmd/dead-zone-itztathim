@@ -35,19 +35,19 @@ export class ErrorBoundary extends React.Component<
   render(): React.ReactNode {
     if (this.state.hasError) {
       return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950 p-4 text-slate-100">
-          <div className="w-full max-w-md rounded-2xl border border-rose-500/60 bg-slate-900 p-6 text-center shadow-2xl">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-rose-500/50 bg-rose-500/15 text-rose-400">
+        <div className="dz-dot-grid fixed inset-0 z-50 flex items-center justify-center bg-[#140808] p-4 text-[#fdeaea]">
+          <div className="w-full max-w-md border-2 border-[#e62e2e] bg-[#1b0a0a] p-6 text-center shadow-2xl">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center border border-[#e62e2e]/60 bg-[#e62e2e]/15 text-[#e62e2e]">
               <AlertTriangle className="h-6 w-6" />
             </div>
-            <h2 className="mt-4 font-display text-xl font-black tracking-wider text-rose-400">
+            <h2 className="dz-hero-shadow-sm mt-4 font-display text-2xl tracking-wider text-[#fdeaea]">
               SYSTEM INTERRUPTED
             </h2>
-            <p className="mt-2 break-words text-xs text-slate-300">{this.state.message}</p>
+            <p className="mt-2 break-words font-mono text-xs text-[#fdeaea]/70">{this.state.message}</p>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="mt-5 inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-rose-600 px-5 py-2.5 font-display text-xs font-black tracking-wider text-white transition hover:bg-rose-500"
+              className="mt-5 inline-flex cursor-pointer items-center justify-center gap-2 border-2 border-[#e62e2e] bg-[#e62e2e] px-5 py-2.5 font-mono text-xs font-bold tracking-wider text-[#140808] transition hover:bg-[#fdeaea] hover:border-[#fdeaea]"
             >
               <RotateCcw className="h-4 w-4" />
               <span>RELOAD DEAD ZONE 3D</span>

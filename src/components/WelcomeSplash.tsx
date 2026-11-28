@@ -66,7 +66,7 @@ export const WelcomeSplash: React.FC<WelcomeSplashProps> = ({
       exit={{ opacity: 0 }}
       transition={{ duration: 0.35 }}
       onClick={onComplete}
-      className="fixed inset-0 z-50 flex cursor-pointer items-center justify-center overflow-hidden bg-slate-950/94 p-6 backdrop-blur-md"
+      className="dz-dot-grid fixed inset-0 z-50 flex cursor-pointer items-center justify-center overflow-hidden bg-[#140808]/95 p-6 backdrop-blur-md"
     >
       {/* Expanding Tactical Reticle Rings */}
       <motion.div
@@ -80,7 +80,7 @@ export const WelcomeSplash: React.FC<WelcomeSplashProps> = ({
               ? 'border-fuchsia-400/75'
               : isEliteTitle
                 ? 'border-cyan-400/70'
-                : 'border-emerald-400/60'
+                : 'border-[#e62e2e]/65'
         }`}
       />
       <motion.div
@@ -92,7 +92,7 @@ export const WelcomeSplash: React.FC<WelcomeSplashProps> = ({
             ? 'border-cyan-300/60'
             : isTester || isMythicTitle
               ? 'border-purple-400/60'
-              : 'border-amber-400/50'
+              : 'border-[#66bb6a]/50'
         }`}
       />
 
@@ -108,7 +108,7 @@ export const WelcomeSplash: React.FC<WelcomeSplashProps> = ({
               ? 'via-fuchsia-400'
               : isEliteTitle
                 ? 'via-cyan-400'
-                : 'via-emerald-400'
+                : 'via-[#e62e2e]'
         }`}
       />
 
@@ -117,28 +117,28 @@ export const WelcomeSplash: React.FC<WelcomeSplashProps> = ({
         initial={{ scale: 0.84, y: 24, opacity: 0 }}
         animate={{ scale: 1, y: 0, opacity: 1 }}
         transition={{ type: 'spring', stiffness: 260, damping: 22 }}
-        className={`relative flex w-full max-w-lg flex-col items-center rounded-2xl border bg-slate-900/90 px-8 py-9 text-center ${
+        className={`relative flex w-full max-w-lg flex-col items-center border bg-[#140808]/95 px-8 py-9 text-center ${
           isAdmin || isLegendaryTitle
             ? 'border-amber-300/70 shadow-[0_0_70px_rgba(250,204,21,0.32)]'
             : isTester || isMythicTitle
               ? 'border-fuchsia-400/75 shadow-[0_0_70px_rgba(192,132,252,0.34)]'
               : isEliteTitle
                 ? 'border-cyan-400/70 shadow-[0_0_65px_rgba(34,211,238,0.28)]'
-                : 'border-emerald-400/50 shadow-[0_0_60px_rgba(16,185,129,0.22)]'
+                : 'border-[#e62e2e]/55 shadow-[0_0_60px_rgba(230,46,46,0.2)]'
         }`}
       >
         <motion.div
           initial={{ scale: 0, rotate: -25 }}
           animate={{ scale: 1, rotate: 0 }}
           transition={{ type: 'spring', stiffness: 320, damping: 18, delay: 0.1 }}
-          className={`flex h-16 w-16 items-center justify-center rounded-2xl border-2 ${
+          className={`flex h-16 w-16 items-center justify-center border-2 ${
             isAdmin || isLegendaryTitle
               ? 'border-amber-300/80 bg-amber-500/20 text-amber-300 shadow-[0_0_30px_rgba(251,191,36,0.5)]'
               : isTester || isMythicTitle
                 ? 'border-fuchsia-400/80 bg-fuchsia-500/20 text-fuchsia-300 shadow-[0_0_30px_rgba(192,132,252,0.52)]'
                 : isEliteTitle
                   ? 'border-cyan-400/75 bg-cyan-500/15 text-cyan-300 shadow-[0_0_26px_rgba(34,211,238,0.42)]'
-                  : 'border-emerald-400/70 bg-emerald-500/15 text-emerald-300 shadow-[0_0_24px_rgba(52,211,153,0.35)]'
+                  : 'border-[#e62e2e]/75 bg-[#e62e2e]/15 text-[#e62e2e] shadow-[0_0_24px_rgba(230,46,46,0.35)]'
           }`}
         >
           {isAdmin || isLegendaryTitle ? (

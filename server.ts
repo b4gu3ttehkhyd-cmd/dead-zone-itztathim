@@ -20,10 +20,13 @@ import type {
   AdminPlayerGiftPayload,
   AdminWorldActionPayload,
   ClientToServerMsg,
+  CoopChatMessage,
   MultiplayerPauseInfo,
   MultiplayerPlayerSummary,
   ServerToClientMsg,
 } from './src/game/multiplayerTypes.ts';
+import { sanitizeDeployableKind } from './src/game/coopSaveUtils.ts';
+import { appendChatMessageIdempotent, sanitizeChatText } from './src/game/coopChatUtils.ts';
 import { isRequestFromAdmin, registerProfileRoutes } from './src/server/profileRoutes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -78,6 +81,7 @@ interface Room {
   pausedBy: MultiplayerPauseInfo | null;
   objectiveClaimedWave: number;
   clients: Map<string, ClientConn>;
+  chatHistory: CoopChatMessage[];
 }
 
 const rooms = new Map<string, Room>();
@@ -147,6 +151,11 @@ function broadcastToRoom(room: Room, msg: ServerToClientMsg, excludeId?: string)
   }
 }
 
+function pushAndBroadcastRoomChat(room: Room, message: CoopChatMessage): void {
+  room.chatHistory = appendChatMessageIdempotent(room.chatHistory, message);
+  broadcastToRoom(room, { type: 'coop:chat', message });
+}
+
 function checkTeamMissionFailed(room: Room): void {
   if (!room.inGame || room.missionEnded || room.clients.size === 0) return;
   let anyStanding = false;
@@ -188,6 +197,16 @@ function leaveCurrentRoom(conn: ClientConn): void {
     rooms.delete(room.code);
     return;
   }
+
+  pushAndBroadcastRoomChat(room, {
+    id: `sys_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    senderId: 'system',
+    senderName: 'SYSTEM',
+    badgeColor: 0xe62e2e,
+    isSystem: true,
+    text: `${conn.player.name} left the squad.`,
+    timestamp: Date.now(),
+  });
 
   if (room.pausedBy?.id === conn.id) {
     room.pausedBy = null;
@@ -484,6 +503,7 @@ async function startServer(): Promise<void> {
           pausedBy: null,
           objectiveClaimedWave: 0,
           clients: new Map([[conn.id, conn]]),
+          chatHistory: [],
         };
         rooms.set(code, room);
         broadcastRoomState(room);
@@ -567,6 +587,21 @@ async function startServer(): Promise<void> {
           });
         }
         broadcastRoomState(room);
+        if (room.chatHistory.length > 0) {
+          sendMsg(conn.ws, {
+            type: 'coop:chat_history',
+            messages: room.chatHistory,
+          });
+        }
+        pushAndBroadcastRoomChat(room, {
+          id: `sys_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+          senderId: 'system',
+          senderName: 'SYSTEM',
+          badgeColor: 0x66bb6a,
+          isSystem: true,
+          text: `${conn.player.name} joined the squad.`,
+          timestamp: Date.now(),
+        });
         return;
       }
 
@@ -651,8 +686,8 @@ async function startServer(): Promise<void> {
         const weapon = VALID_WEAPONS.has(s.weapon) ? s.weapon : 'p17';
         const camoId = typeof s.camoId === 'string' && VALID_CAMOS.has(s.camoId) ? s.camoId : 'default';
         const armorId = VALID_ARMORS.has(s.armorId) ? s.armorId : 'tier0';
-        const hp = clampNum(s.hp, 0, 2000, 100);
-        const maxHp = clampNum(s.maxHp, 1, 2000, 100);
+        const hp = clampNum(s.hp, 0, 10000, 100);
+        const maxHp = clampNum(s.maxHp, 1, 10000, 100);
         const downed = Boolean(s.downed);
         const kills = Math.floor(clampNum(s.kills, 0, 1_000_000, 0));
         const headshots = Math.floor(clampNum(s.headshots, 0, 1_000_000, 0));
@@ -1093,7 +1128,7 @@ async function startServer(): Promise<void> {
             type: 'deploy:placed',
             fromId: conn.id,
             id: cleanId,
-            kind: msg.kind === 'turret' ? 'turret' : 'mine',
+            kind: sanitizeDeployableKind(msg.kind),
             x: clampNum(msg.x, -120, 120, 0),
             z: clampNum(msg.z, -120, 120, 0),
             mapStage: stage,
@@ -1113,7 +1148,7 @@ async function startServer(): Promise<void> {
             type: 'deploy:removed',
             fromId: conn.id,
             id: cleanId,
-            kind: msg.kind === 'turret' ? 'turret' : 'mine',
+            kind: sanitizeDeployableKind(msg.kind),
           },
           conn.id
         );
@@ -1171,6 +1206,26 @@ async function startServer(): Promise<void> {
           type: 'coop:restore_player',
           loadout: msg.loadout,
         });
+        return;
+      }
+
+      if (msg.type === 'coop:chat') {
+        const text = sanitizeChatText(msg.text);
+        if (!text) return;
+        const cleanClientId =
+          typeof msg.clientMsgId === 'string' && msg.clientMsgId.trim()
+            ? msg.clientMsgId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40)
+            : '';
+        const chatMsg: CoopChatMessage = {
+          id: cleanClientId || `msg_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+          senderId: conn.id,
+          senderName: conn.player.name,
+          badgeColor: conn.player.badgeColor,
+          isHost: room.hostId === conn.id,
+          text,
+          timestamp: Date.now(),
+        };
+        pushAndBroadcastRoomChat(room, chatMsg);
         return;
       }
 

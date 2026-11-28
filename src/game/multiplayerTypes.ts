@@ -38,6 +38,17 @@ export interface MultiplayerPauseInfo {
   name: string;
 }
 
+export interface CoopChatMessage {
+  id: string;
+  senderId: string;
+  senderName: string;
+  badgeColor: number;
+  isHost?: boolean;
+  isSystem?: boolean;
+  text: string;
+  timestamp: number;
+}
+
 export interface MultiplayerLobbyState {
   connected: boolean;
   connecting: boolean;
@@ -128,6 +139,17 @@ export interface NetMineSnap {
   mapStage: MapStage;
 }
 
+export interface NetHealingTurretSnap {
+  id: string;
+  ownerId: string;
+  x: number;
+  z: number;
+  hp: number;
+  maxHp: number;
+  disabled: boolean;
+  mapStage: MapStage;
+}
+
 export interface WorldSnapshotPayload {
   seq?: number;
   wave: number;
@@ -138,6 +160,7 @@ export interface WorldSnapshotPayload {
   pickups?: NetPickupSnap[];
   turrets?: NetTurretSnap[];
   mines?: NetMineSnap[];
+  healingTurrets?: NetHealingTurretSnap[];
   timeFrozen?: boolean;
   randomEvent?: RandomEventState | null;
   teamGameOver: boolean;
@@ -262,6 +285,7 @@ export type ClientToServerMsg =
   | { type: 'combat:acid_spit'; start: [number, number, number]; vel: [number, number, number] }
   | { type: 'coop:player_loadout'; loadout: SavedCoopPlayerSnapshot; restored?: boolean }
   | { type: 'coop:restore_player'; targetId: string; loadout: SavedCoopPlayerSnapshot }
+  | { type: 'coop:chat'; text: string; clientMsgId?: string }
   | { type: 'world:snapshot'; snapshot: WorldSnapshotPayload };
 
 export type ServerToClientMsg =
@@ -342,4 +366,6 @@ export type ServerToClientMsg =
   | { type: 'combat:acid_spit'; start: [number, number, number]; vel: [number, number, number] }
   | { type: 'coop:player_loadout'; fromId: string; loadout: SavedCoopPlayerSnapshot; restored?: boolean }
   | { type: 'coop:restore_player'; loadout: SavedCoopPlayerSnapshot }
+  | { type: 'coop:chat'; message: CoopChatMessage }
+  | { type: 'coop:chat_history'; messages: CoopChatMessage[] }
   | { type: 'world:snapshot'; snapshot: WorldSnapshotPayload };

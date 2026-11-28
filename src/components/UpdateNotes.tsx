@@ -9,18 +9,20 @@ export interface GameUpdateSection {
   changes: string[];
 }
 
-export const LATEST_UPDATE_HEADLINE = 'Update #64: Rapid Healing Bot Buff, Permadeath Saves & Open-Space Traps';
+export const LATEST_UPDATE_HEADLINE =
+  'Update #66: Tactical Glitch Specters, 7-Sector Grid Simulation Overhaul & Crimson-Obsidian UI';
 
 export const LATEST_UPDATE_HIGHLIGHTS: string[] = [
-  'Rapid Healing Bot (4.5× Faster Recovery): Deployed Healing Turrets inside their 5.5m emerald bubble now restore at least 55 HP/s (scaling up to 42% of max HP per second) for you, your AI squadmate, and Co-op teammates, paired with faster pulse visuals.',
-  'Permadeath Mission Saves (SAVE DELETED): Losing a Solo or Co-op Host run permanently erases that run’s saved mission across Cloud Firestore, server backups, and local vaults, and displays a SAVE DELETED notice on the Mission Failed screen.',
-  'Verified Wide-Open Trap Rings & $2,000 Activation Cost: Every Tesla, Cryo, and Flame hazard ring across all 7 maps sits cleanly in unobstructed empty space and always costs $2,000 to activate.',
+  'Tactical Glitch Specter Enemy Remake: Reimagined all 9 hostiles (6 classes + 3 bosses) as angular obsidian-carbon entities encased in glowing crimson wireframe shells with floating segmented joints and crisp pixel-art LED visor masks.',
+  'Full 7-Sector Tactical Grid Simulation Redesign: Rebuilt every map from Sector 1 to Sector 7 with dark obsidian vector grid terrain, red-edged architectural cover, redesigned tactical floorplans, breachable simulation bunkers, and a crimson meridian sky dome.',
+  'Crimson-Obsidian UI, Left-Hand Keybinds & Co-op Chat (/): Unified the horizontal menu, Armory, HUD, and tactical minimap, moved active combat abilities closer to the left hand, added Roblox-style `/` Co-op Squad Chat, and synced dead-zone-3d-singlefile.html.',
 ];
 
 export const LATEST_BUG_FIXES: string[] = [
-  'Healing Bot Recovery Speed Fixed: Eliminated sluggish 12 HP/s trickle healing inside the Healing Turret bubble so high-HP armor and perk builds recover rapidly in heavy waves.',
-  'Defeated Run Saves No Longer Persist: Automatically clears the lost run’s save slot on Mission Failed and prevents in-flight Wave 2+ auto-saves from resurrecting a deleted save.',
-  'Trap Overlap & Free Activation Fixed: Relocated tight sector traps into verified 6.45m+ open clearings and prevented Admin Zero Cooldowns from making $2,000 traps free.',
+  'Fixed Co-op Host Save & Save & Leave occasionally getting stuck on "Saving..." forever and failing to leave by bounding Firestore queue/delete timeouts, clearing stale auto-save backlogs, and guaranteeing Save & Leave exits cleanly.',
+  'Fixed Co-op Host saves evicting squadmates or failing validation when an Admin joined mid-match or cached teammate counts reached 4+.',
+  'Fixed Healing Turrets turning into C4 mines over Co-op sync, missing from late-joiner snapshots, and resetting on save/load.',
+  'Fixed camera snapping straight up on game start, Admin Quick Join dialing invalid peer IDs, and save deletion clearing equipped Operator Titles.',
 ];
 
 export const BUG_FIX_HEADLINE = 'Complete Bug Fixes Log (From the Start)';
@@ -46,8 +48,11 @@ export const BUG_FIX_SECTIONS: GameUpdateSection[] = [
     summary: 'Resolved progression loss and save failures when playing or resuming Co-op matches with teammates.',
     changes: [
       'Co-op Teammate Score Save & Restore: Fixed a bug where teammates’ credits saved but their points reset to 0 on save and resume. Fixed room-join packet ordering, raised score sync clamps, buffered incoming restore payloads until match start, and blocked initial 0-score sync packets from overwriting restored points.',
+      'Admin Mid-Match Join & 0-Score Restore Guard: Prevented mid-match Admin drop-ins from evicting original squadmates or inflating coopPlayerCount above 4, restored mid-match rejoiners from cached loadouts, synced Admin gifts immediately to the Host, and kept unacknowledged Wave-1 packets from wiping 0-score/0-kill saves.',
+      'Healing Turret Save & Sync Repair: Preserved Healing Turret inventory and field entities in saves/restores, fixed deploy:placed/removed turning healingTurret into mine, synced placed Healing Turrets to late-joiners, and raised Co-op HP clamps to 10,000.',
       'Multi-Player Co-op Save Failures: Fixed Co-op host mission saves failing or timing out when other players were in the lobby or match by hardening teammate snapshot sanitization across Cloud Firestore, the Express server, and local profile vaults.',
-      'Solo vs. Co-op Isolation: Fixed Co-op matches and Co-op saves accidentally counting toward Solo personal bests and appearing on the Solo Leaderboard.',
+      'Co-op Host Infinite "Saving..." & Save & Leave Hang: Eliminated unbounded Firestore delete/update calls that could deadlock the cloud save queue, cleared stale auto-save pileups, capped parent profile wait once the save slot finishes, added toast watchdogs, and guaranteed Save & Leave / Return to Lobby always exits cleanly.',
+      'Solo vs. Co-op Isolation & Title Preservation: Fixed Co-op matches counting toward Solo personal bests and preserved equipped Operator Titles when deleting a saved run.',
     ],
   },
   {
@@ -87,6 +92,34 @@ export const BUG_FIX_SECTIONS: GameUpdateSection[] = [
 ];
 
 export const GAME_UPDATE_SECTIONS: GameUpdateSection[] = [
+  {
+    id: 'update-66-glitch-specters-tactical-grid',
+    category: 'UPDATE #66 · VISUAL & MAP REMAKE',
+    title: 'Tactical Glitch Specters, Full 7-Sector Grid Simulation Overhaul & Co-op Chat',
+    summary:
+      'Completely reimagined every enemy silhouette and all 7 playable 3D arenas to match the Crimson-Obsidian Tactical Terminal identity, paired with left-hand PC keybindings and live Co-op Squad Chat.',
+    changes: [
+      'Tactical Glitch Specters (All 9 Archetypes): Replaced classic green zombies with angular obsidian-hull Tactical Glitch Specters featuring crimson/class wireframe shells, floating segmented limbs with glowing octahedron joints, subtle periodic head micro-glitches, and unique 12×12 LED pixel-art visor masks for Shamblers, Sprinters, Spitters, Healers, Leapers, Tanks, and all 3 Bosses.',
+      'Full 7-Sector Tactical Grid Simulation Redesign: Rebuilt Sectors 1 through 7 with dark obsidian tactical grid floors, crisp red vector-edged cover, breachable simulation bunkers with optical shoot-through windows, laser perimeter pylons, crimson meridian sky dome, and custom layouts + animated centerpieces for every sector.',
+      'Crimson-Obsidian Minimap & PBR Studio Reflections: Restyled the radar/expanded map to match the crimson-obsidian grid layout and added pre-baked PBR environment reflections for crisp metallic edge highlights.',
+      'Reworked Left-Hand Keybindings & Co-op Chat (/): Kept F, C, and B intact while bringing EMP (Q), Abilities (E), Shove (Z), and C4 Mines (V) right next to WASD, added `/` Roblox-style Co-op Squad Chat, and synced the standalone dead-zone-3d-singlefile.html bundle.',
+    ],
+  },
+  {
+    id: 'update-65-coop-save-and-html',
+    category: 'UPDATE #65 · CO-OP SAVING, ADMIN SYNC & HTML BUNDLE',
+    title: 'Co-op Save Hardening, Healing Turret Persistence & Camera / HTML Fixes',
+    summary:
+      'Hardened Co-op saving against mid-match Admin joins and rejoins, fixed Healing Turret Co-op sync & save persistence, eliminated pointer-lock camera snaps, and rebuilt the standalone HTML export.',
+    changes: [
+      'Mid-Match Admin Join Slot Protection: Prioritized live and original non-admin squadmates before mid-match Admin drop-ins when selecting up to 3 saved teammates, and clamped coopPlayerCount strictly to 1–4 so Firestore saves never fail validation.',
+      'Zero-Score Rejoin & Admin Gift Sync: Restored mid-match rejoiners from cached loadouts, blocked fresh Wave-1 packets from wiping saved gear when score/kills are 0, and flushed Admin credits/score/gear gifts directly to the Co-op Host.',
+      'Healing Turret Save & Late-Join Sync: Added healingTurretsOwned to Solo and Co-op save snapshots, preserved healingTurret deploy events across client and server relay, and included placed Healing Turrets in Host world snapshots.',
+      'Room Resume Ordering, HP Clamps & Title Retention: Left active rooms cleanly before populating restored squad maps, raised Co-op HP sync limits to 10,000, kept equipped Operator Titles intact when deleting saves, and fixed Admin Quick Join room selection.',
+      'Co-op Host Save & Save & Leave Deadlock Fix: Replaced the unbounded cloud save chain with a timeout-bounded queue, added strict timeouts to Firestore save-slot deletions and parent profile syncs, skipped superseded Wave auto-saves, cleared orphaned saving toasts, and guaranteed Save & Leave / Save & Return to Lobby always exits cleanly.',
+      'Startup Camera Snap & Standalone HTML Rebuild: Filtered synthetic browser pointer-lock mouse spikes on deploy/resume and rebuilt dead-zone-3d-singlefile.html with all fixes included.',
+    ],
+  },
   {
     id: 'update-64-healing-bot-buff',
     category: 'UPDATE #64 · DEPLOYABLES & SUPPORT',
@@ -266,31 +299,31 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
   return (
     <section
       aria-label="Latest Update and Bug Fixes"
-      className={`rounded-xl border border-slate-800 bg-slate-950/85 text-left ${
+      className={`border border-[rgba(230,46,46,0.28)] bg-[#1b0a0a]/85 text-left ${
         hidden ? 'px-4 py-2.5' : compact ? 'px-4 py-3.5' : 'px-4 py-3'
       } ${className}`}
     >
       <div
         className={`flex flex-wrap items-center justify-between gap-2 ${
-          hidden ? '' : 'border-b border-slate-800/80 pb-2'
+          hidden ? '' : 'border-b border-[rgba(230,46,46,0.22)] pb-2.5'
         }`}
       >
         <div className="flex flex-wrap items-center gap-2">
-          <Megaphone className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-          <span className="font-display text-[11px] font-black tracking-[0.18em] text-amber-300 uppercase">
-            Latest Update
+          <Megaphone className="h-3.5 w-3.5 shrink-0 text-[#e62e2e]" />
+          <span className="font-mono text-[11px] font-bold tracking-[0.14em] text-[#e62e2e] uppercase">
+            COMMUNICATIONS / v.65
           </span>
-          <span className="text-xs text-slate-600" aria-hidden="true">
+          <span className="text-xs text-[#fdeaea]/30" aria-hidden="true">
             ·
           </span>
-          <span className="text-[11px] font-medium text-slate-400">What&apos;s New in Dead Zone 3D</span>
+          <span className="font-mono text-[11px] text-[#fdeaea]/60">Intelligence Report</span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
             onClick={onOpenFullNotes}
-            className="inline-flex cursor-pointer items-center gap-1 font-display text-[10px] font-bold tracking-wider text-cyan-300 uppercase transition hover:text-cyan-200"
+            className="inline-flex cursor-pointer items-center gap-1 font-mono text-[10px] font-bold tracking-[0.12em] text-[#e62e2e] uppercase transition hover:text-[#fdeaea]"
           >
             <span>Full Update Notes</span>
             <ArrowRight className="h-3 w-3" />
@@ -300,7 +333,7 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
             <button
               type="button"
               onClick={onOpenFullBugFixes}
-              className="inline-flex cursor-pointer items-center gap-1 font-display text-[10px] font-bold tracking-wider text-emerald-300 uppercase transition hover:text-emerald-200"
+              className="inline-flex cursor-pointer items-center gap-1 font-mono text-[10px] font-bold tracking-[0.12em] text-[#66bb6a] uppercase transition hover:text-[#fdeaea]"
             >
               <span>Bug Fixes</span>
               <ArrowRight className="h-3 w-3" />
@@ -311,7 +344,7 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
             type="button"
             onClick={toggleHidden}
             aria-expanded={!hidden}
-            className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2 py-0.5 font-display text-[9px] font-black tracking-wider text-slate-300 uppercase transition hover:border-slate-500 hover:text-white"
+            className="inline-flex cursor-pointer items-center gap-1 border border-[rgba(230,46,46,0.3)] bg-[#1b0a0a] px-2 py-0.5 font-mono text-[9px] font-bold tracking-[0.12em] text-[#fdeaea]/75 uppercase transition hover:border-[#e62e2e] hover:text-[#fdeaea]"
           >
             {hidden ? <ChevronDown className="h-3 w-3" /> : <ChevronUp className="h-3 w-3" />}
             <span>{hidden ? 'Show' : 'Hide'}</span>
@@ -320,45 +353,43 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
       </div>
 
       {!hidden && (
-        <div className="mt-2.5 grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
+        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
           <div className="min-w-0">
-            <h2 className="font-display text-xs font-black tracking-wide text-slate-100 sm:text-sm">
+            <h2 className="font-mono text-xs font-bold tracking-wide text-[#e62e2e] sm:text-sm">
               {LATEST_UPDATE_HEADLINE}
             </h2>
 
-            <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-slate-300">
+            <ul className="mt-2 divide-y divide-[rgba(230,46,46,0.1)] text-xs leading-relaxed text-[#fdeaea]/70">
               {LATEST_UPDATE_HIGHLIGHTS.map((item, idx) => (
-                <li key={idx} className="flex items-start gap-2">
-                  <span className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-amber-400/90" aria-hidden="true" />
+                <li key={idx} className="py-1.5 first:pt-0">
                   <span>{item}</span>
                 </li>
               ))}
             </ul>
           </div>
 
-          <div className="min-w-0 rounded-lg border border-emerald-500/25 bg-slate-900/75 px-3 py-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/90 pb-1.5">
+          <div className="min-w-0 border border-[rgba(102,187,106,0.25)] bg-[#1b0a0a]/85 px-3 py-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[rgba(102,187,106,0.2)] pb-1.5">
               <div className="flex items-center gap-1.5">
-                <Wrench className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                <h3 className="font-display text-[11px] font-black tracking-[0.16em] text-emerald-300 uppercase">
-                  Bug Fixes:
+                <Wrench className="h-3.5 w-3.5 shrink-0 text-[#66bb6a]" />
+                <h3 className="font-mono text-[11px] font-bold tracking-[0.14em] text-[#66bb6a] uppercase">
+                  Field Repairs (Bug Fixes)
                 </h3>
               </div>
 
               <button
                 type="button"
                 onClick={onOpenFullBugFixes}
-                className="inline-flex cursor-pointer items-center gap-1 font-display text-[10px] font-bold tracking-wider text-emerald-300 uppercase transition hover:text-emerald-200"
+                className="inline-flex cursor-pointer items-center gap-1 font-mono text-[10px] font-bold tracking-[0.1em] text-[#66bb6a] uppercase transition hover:text-[#fdeaea]"
               >
                 <span>Full Bug Fixes</span>
                 <ArrowRight className="h-3 w-3" />
               </button>
             </div>
 
-            <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-slate-300">
+            <ul className="mt-2 divide-y divide-[rgba(102,187,106,0.12)] text-xs leading-relaxed text-[#fdeaea]/72">
               {LATEST_BUG_FIXES.map((fix, idx) => (
-                <li key={idx} className="flex items-start gap-2">
-                  <span className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-emerald-400/90" aria-hidden="true" />
+                <li key={idx} className="py-1.5 first:pt-0">
                   <span>{fix}</span>
                 </li>
               ))}
@@ -403,7 +434,7 @@ export const UpdateNotesModal: React.FC<UpdateNotesModalProps> = ({ open, onClos
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/88 p-3 sm:p-5"
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-[#140808]/90 p-3 sm:p-5"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -412,23 +443,23 @@ export const UpdateNotesModal: React.FC<UpdateNotesModalProps> = ({ open, onClos
       <div
         style={modalCardStyle}
         onClick={(e) => e.stopPropagation()}
-        className="custom-scroll max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-700/80 bg-slate-900 p-5 text-left shadow-2xl sm:p-6"
+        className="custom-scroll max-h-[88vh] w-full max-w-2xl overflow-y-auto border border-[rgba(230,46,46,0.38)] bg-[#140808] p-5 text-left shadow-2xl sm:p-6"
       >
-        <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-4">
+        <div className="flex items-start justify-between gap-4 border-b border-[rgba(230,46,46,0.22)] pb-4">
           <div>
             <div className="flex items-center gap-2">
-              <Megaphone className="h-4 w-4 text-amber-400" />
-              <span className="font-display text-[11px] font-black tracking-[0.2em] text-amber-300 uppercase">
+              <Megaphone className="h-4 w-4 text-[#e62e2e]" />
+              <span className="font-mono text-[11px] font-bold tracking-[0.16em] text-[#e62e2e] uppercase">
                 Dead Zone 3D
               </span>
-              <span className="text-xs text-slate-600" aria-hidden="true">
+              <span className="text-xs text-[#fdeaea]/30" aria-hidden="true">
                 ·
               </span>
-              <span className="text-xs font-medium text-slate-400">Latest Update Notes</span>
+              <span className="font-mono text-xs text-[#fdeaea]/60">Intelligence Report</span>
             </div>
             <h2
               id="update-notes-modal-title"
-              className="mt-1.5 font-display text-lg font-black tracking-wide text-slate-100 sm:text-xl"
+              className="mt-1.5 font-display text-xl tracking-wide text-[#fdeaea] sm:text-2xl"
             >
               {LATEST_UPDATE_HEADLINE}
             </h2>
@@ -438,26 +469,25 @@ export const UpdateNotesModal: React.FC<UpdateNotesModalProps> = ({ open, onClos
             type="button"
             onClick={onClose}
             aria-label="Close update notes"
-            className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-700 bg-slate-950 text-slate-300 transition hover:border-slate-500 hover:text-white"
+            className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center border border-[rgba(230,46,46,0.3)] bg-[#1b0a0a] text-[#fdeaea]/75 transition hover:border-[#e62e2e] hover:text-[#fdeaea]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="mt-4 divide-y divide-slate-800/90">
+        <div className="mt-4 divide-y divide-[rgba(230,46,46,0.18)]">
           {GAME_UPDATE_SECTIONS.map((section) => (
             <div key={section.id} className="py-4 first:pt-0 last:pb-0">
-              <div className="font-display text-[10px] font-bold tracking-[0.2em] text-cyan-300 uppercase">
+              <div className="inline-block bg-[rgba(230,46,46,0.18)] px-2 py-0.5 font-mono text-[10px] font-bold tracking-[0.14em] text-[#fdeaea] uppercase">
                 {section.category}
               </div>
-              <h3 className="mt-1 font-display text-sm font-black tracking-wide text-slate-100 sm:text-base">
+              <h3 className="mt-2 font-mono text-sm font-bold tracking-wide text-[#e62e2e] sm:text-base">
                 {section.title}
               </h3>
-              <p className="mt-1 text-xs leading-relaxed text-slate-400 sm:text-sm">{section.summary}</p>
-              <ul className="mt-3 space-y-1.5 text-xs leading-relaxed text-slate-200 sm:text-sm">
+              <p className="mt-1 text-xs leading-relaxed text-[#fdeaea]/60 sm:text-sm">{section.summary}</p>
+              <ul className="mt-3 divide-y divide-[rgba(230,46,46,0.08)] text-xs leading-relaxed text-[#fdeaea]/80 sm:text-sm">
                 {section.changes.map((change, idx) => (
-                  <li key={idx} className="flex items-start gap-2.5">
-                    <span className="mt-[8px] h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400" aria-hidden="true" />
+                  <li key={idx} className="py-2 first:pt-0">
                     <span>{change}</span>
                   </li>
                 ))}
@@ -466,11 +496,11 @@ export const UpdateNotesModal: React.FC<UpdateNotesModalProps> = ({ open, onClos
           ))}
         </div>
 
-        <div className="mt-5 flex justify-end border-t border-slate-800 pt-4">
+        <div className="mt-5 flex justify-end border-t border-[rgba(230,46,46,0.22)] pt-4">
           <button
             type="button"
             onClick={onClose}
-            className="cursor-pointer rounded-xl bg-amber-500 px-5 py-2 font-display text-xs font-black tracking-wider text-slate-950 uppercase transition hover:bg-amber-400"
+            className="cursor-pointer border-2 border-[#e62e2e] bg-[#e62e2e] px-5 py-2 font-mono text-xs font-bold tracking-[0.14em] text-[#140808] uppercase transition hover:bg-transparent hover:text-[#fdeaea]"
           >
             Got It
           </button>
@@ -513,7 +543,7 @@ export const BugFixesModal: React.FC<BugFixesModalProps> = ({ open, onClose, men
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/88 p-3 sm:p-5"
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-[#140808]/90 p-3 sm:p-5"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -522,23 +552,23 @@ export const BugFixesModal: React.FC<BugFixesModalProps> = ({ open, onClose, men
       <div
         style={modalCardStyle}
         onClick={(e) => e.stopPropagation()}
-        className="custom-scroll max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-emerald-500/40 bg-slate-900 p-5 text-left shadow-2xl sm:p-6"
+        className="custom-scroll max-h-[88vh] w-full max-w-2xl overflow-y-auto border border-[rgba(102,187,106,0.42)] bg-[#140808] p-5 text-left shadow-2xl sm:p-6"
       >
-        <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-4">
+        <div className="flex items-start justify-between gap-4 border-b border-[rgba(102,187,106,0.22)] pb-4">
           <div>
             <div className="flex items-center gap-2">
-              <Wrench className="h-4 w-4 text-emerald-400" />
-              <span className="font-display text-[11px] font-black tracking-[0.2em] text-emerald-300 uppercase">
+              <Wrench className="h-4 w-4 text-[#66bb6a]" />
+              <span className="font-mono text-[11px] font-bold tracking-[0.16em] text-[#66bb6a] uppercase">
                 Dead Zone 3D
               </span>
-              <span className="text-xs text-slate-600" aria-hidden="true">
+              <span className="text-xs text-[#fdeaea]/30" aria-hidden="true">
                 ·
               </span>
-              <span className="text-xs font-medium text-slate-400">Bug Fixes Notes</span>
+              <span className="font-mono text-xs text-[#fdeaea]/60">Field Repairs Log</span>
             </div>
             <h2
               id="bug-fixes-modal-title"
-              className="mt-1.5 font-display text-lg font-black tracking-wide text-slate-100 sm:text-xl"
+              className="mt-1.5 font-display text-xl tracking-wide text-[#fdeaea] sm:text-2xl"
             >
               {BUG_FIX_HEADLINE}
             </h2>
@@ -548,26 +578,25 @@ export const BugFixesModal: React.FC<BugFixesModalProps> = ({ open, onClose, men
             type="button"
             onClick={onClose}
             aria-label="Close bug fixes notes"
-            className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-700 bg-slate-950 text-slate-300 transition hover:border-slate-500 hover:text-white"
+            className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center border border-[rgba(102,187,106,0.3)] bg-[#1b0a0a] text-[#fdeaea]/75 transition hover:border-[#66bb6a] hover:text-[#fdeaea]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="mt-4 divide-y divide-slate-800/90">
+        <div className="mt-4 divide-y divide-[rgba(102,187,106,0.18)]">
           {BUG_FIX_SECTIONS.map((section) => (
             <div key={section.id} className="py-4 first:pt-0 last:pb-0">
-              <div className="font-display text-[10px] font-bold tracking-[0.2em] text-emerald-300 uppercase">
+              <div className="inline-block bg-[rgba(102,187,106,0.16)] px-2 py-0.5 font-mono text-[10px] font-bold tracking-[0.14em] text-[#66bb6a] uppercase">
                 {section.category}
               </div>
-              <h3 className="mt-1 font-display text-sm font-black tracking-wide text-slate-100 sm:text-base">
+              <h3 className="mt-2 font-mono text-sm font-bold tracking-wide text-[#fdeaea] sm:text-base">
                 {section.title}
               </h3>
-              <p className="mt-1 text-xs leading-relaxed text-slate-400 sm:text-sm">{section.summary}</p>
-              <ul className="mt-3 space-y-1.5 text-xs leading-relaxed text-slate-200 sm:text-sm">
+              <p className="mt-1 text-xs leading-relaxed text-[#fdeaea]/60 sm:text-sm">{section.summary}</p>
+              <ul className="mt-3 divide-y divide-[rgba(102,187,106,0.1)] text-xs leading-relaxed text-[#fdeaea]/80 sm:text-sm">
                 {section.changes.map((change, idx) => (
-                  <li key={idx} className="flex items-start gap-2.5">
-                    <span className="mt-[8px] h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" aria-hidden="true" />
+                  <li key={idx} className="py-2 first:pt-0">
                     <span>{change}</span>
                   </li>
                 ))}
@@ -576,11 +605,11 @@ export const BugFixesModal: React.FC<BugFixesModalProps> = ({ open, onClose, men
           ))}
         </div>
 
-        <div className="mt-5 flex justify-end border-t border-slate-800 pt-4">
+        <div className="mt-5 flex justify-end border-t border-[rgba(102,187,106,0.22)] pt-4">
           <button
             type="button"
             onClick={onClose}
-            className="cursor-pointer rounded-xl bg-emerald-500 px-5 py-2 font-display text-xs font-black tracking-wider text-slate-950 uppercase transition hover:bg-emerald-400"
+            className="cursor-pointer border-2 border-[#66bb6a] bg-[#66bb6a] px-5 py-2 font-mono text-xs font-bold tracking-[0.14em] text-[#140808] uppercase transition hover:bg-transparent hover:text-[#66bb6a]"
           >
             Got It
           </button>

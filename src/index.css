@@ -1,5 +1,16 @@
 @import "tailwindcss";
 
+:root {
+  --dz-bg: #140808;
+  --dz-surface: #1b0a0a;
+  --dz-surface-2: #240e0e;
+  --dz-ink: #fdeaea;
+  --dz-ink-faint: rgba(253, 234, 234, 0.58);
+  --dz-accent: #e62e2e;
+  --dz-border: rgba(230, 46, 46, 0.22);
+  --dz-repair: #66bb6a;
+}
+
 @layer base {
   html,
   body,
@@ -9,8 +20,10 @@
     margin: 0;
     padding: 0;
     overflow: hidden;
-    background-color: #020617;
-    font-family: 'Rajdhani', system-ui, -apple-system, sans-serif;
+    background-color: var(--dz-bg);
+    color: var(--dz-ink);
+    font-family: 'Geist', system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
     touch-action: none;
     overscroll-behavior: none;
     -webkit-touch-callout: none;
@@ -20,18 +33,41 @@
 }
 
 .font-display {
-  font-family: 'Orbitron', ui-sans-serif, system-ui, sans-serif;
+  font-family: 'DotGothic16', 'Geist Mono', ui-monospace, monospace;
+  letter-spacing: 0.04em;
+}
+
+.font-mono {
+  font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.dz-dot-grid {
+  background-color: var(--dz-bg);
+  background-image: radial-gradient(circle at 2px 2px, rgba(230, 46, 46, 0.08) 1px, transparent 0);
+  background-size: 32px 32px;
+}
+
+.dz-hero-shadow {
+  text-shadow: 4px 4px 0px var(--dz-accent);
+}
+
+.dz-hero-shadow-sm {
+  text-shadow: 2px 2px 0px var(--dz-accent);
 }
 
 .custom-scroll::-webkit-scrollbar {
   width: 6px;
 }
 .custom-scroll::-webkit-scrollbar-track {
-  background: rgba(15, 23, 42, 0.7);
+  background: rgba(20, 8, 8, 0.9);
 }
 .custom-scroll::-webkit-scrollbar-thumb {
-  background: rgba(51, 65, 85, 0.9);
-  border-radius: 9999px;
+  background: rgba(230, 46, 46, 0.35);
+  border-radius: 2px;
+}
+.custom-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(230, 46, 46, 0.6);
 }
 
 @keyframes dmgFloat {
@@ -187,7 +223,7 @@
 
 .admin-dev-badge {
   position: relative;
-  background: rgba(15, 23, 42, 0.92);
+  background: rgba(20, 8, 8, 0.94);
   border: 1px solid rgba(251, 191, 36, 0.72);
 }
 
@@ -214,8 +250,8 @@
   background: linear-gradient(
     90deg,
     rgba(245, 158, 11, 0.14) 0%,
-    rgba(15, 23, 42, 0.85) 55%,
-    rgba(56, 189, 248, 0.1) 100%
+    rgba(27, 10, 10, 0.92) 55%,
+    rgba(230, 46, 46, 0.1) 100%
   );
 }
 
@@ -276,7 +312,7 @@
   background: linear-gradient(
     90deg,
     rgba(168, 85, 247, 0.16) 0%,
-    rgba(15, 23, 42, 0.86) 58%,
+    rgba(27, 10, 10, 0.92) 58%,
     rgba(217, 70, 239, 0.1) 100%
   );
 }

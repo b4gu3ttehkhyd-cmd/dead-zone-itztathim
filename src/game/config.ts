@@ -1,4 +1,4 @@
-import type { MultiplayerLobbyState } from './multiplayerTypes';
+import type { CoopChatMessage, MultiplayerLobbyState } from './multiplayerTypes';
 
 export type WeaponId =
   | 'p17'
@@ -726,7 +726,7 @@ export const ABILITIES: Record<AbilityId, AbilityDef> = {
   flight: {
     id: 'flight',
     name: 'Aero Flight',
-    desc: 'Engage tactical thrusters to fly for 10s ([SPACE] Up • [Q] Down).',
+    desc: 'Engage tactical thrusters to fly for 10s ([SPACE] Up • [CTRL] Down).',
     cost: 25000,
     baseDuration: 10.0,
     durationPerLv: 1.5,
@@ -1595,6 +1595,7 @@ export interface HudSnapshot {
   zombieClusterStats: { clusterCount: number; largestCluster: number; bossCount: number };
   missionFailSaveDeleted: boolean;
   coop: MultiplayerLobbyState;
+  coopChat: CoopChatMessage[];
 }
 
 export type ControlMode = 'auto' | 'pc' | 'mobile';
