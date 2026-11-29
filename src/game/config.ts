@@ -303,8 +303,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'railgun',
     keyNum: '-',
     shortName: 'ARC-9 RAIL',
-    name: 'ARC-9 Energy Railgun',
-    desc: 'Hold to charge a cyan plasma beam + exploding blue orb with knockback.',
+    name: 'ARC-9 Vector Railgun',
+    desc: 'Hold to charge a crimson hyper-vector beam + exploding singularity orb with shock knockback.',
     cost: 8000,
     damage: 638,
     blastRadius: 10.2,
@@ -478,14 +478,14 @@ export const CAMO_ORDER: CamoId[] = [
 export const CAMOS: Record<CamoId, CamoDef> = {
   default: {
     id: 'default',
-    name: 'Factory Tactical',
+    name: 'Sim-Ops Obsidian',
     rarity: 'standard',
     cost: 0,
     animated: false,
-    desc: 'Standard matte gunmetal steel and polymer military finish.',
-    primaryHex: '#334155',
-    secondaryHex: '#0f172a',
-    accentHex: '#94a3b8',
+    desc: 'Standard issue obsidian-carbon chassis with crimson vector wireframe trim.',
+    primaryHex: '#241013',
+    secondaryHex: '#16090b',
+    accentHex: '#e62e2e',
   },
   urban_hex: {
     id: 'urban_hex',
@@ -747,11 +747,11 @@ export interface AmmoModDef {
 export const AMMO_MODS: Record<AmmoModId, AmmoModDef> = {
   none: {
     id: 'none',
-    name: 'Standard Rounds',
+    name: 'Vector Pulse Rounds',
     short: '',
     cost: 0,
-    hex: 0xfde047,
-    desc: 'Normal ballistic rounds with no elemental effect.',
+    hex: 0xff2438,
+    desc: 'Standard crimson-chalk vector rounds with crisp ballistic tracking.',
   },
   cryo: {
     id: 'cryo',

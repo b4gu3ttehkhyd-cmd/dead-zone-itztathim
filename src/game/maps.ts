@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 import type { MapStage } from './config';
-import { SECTOR_SIM_THEMES, SectorBunkerSpec } from './tacticalTheme';
+import {
+  AABB3D,
+  getWalkableGroundHeight,
+  RampSlopeDir,
+  SECTOR_SIM_THEMES,
+  SectorBunkerSpec,
+  WalkableSurfaceSpec,
+} from './tacticalTheme';
 import {
   BLOOM_TEXTURES,
   createBloomHalo,
@@ -21,6 +28,7 @@ export interface ObstacleBox {
   mapStage: MapStage;
   isDoor?: boolean;
   doorRef?: InteractiveDoor;
+  isDeckSlab?: boolean;
 }
 
 export interface InteractiveDoor {
@@ -141,6 +149,7 @@ export interface WorldMaps {
   mapGroups: Record<MapStage, THREE.Group>;
   obstacles: ObstacleBox[];
   stageObstacles: Record<MapStage, ObstacleBox[]>;
+  stageWindowOccluders: Record<MapStage, AABB3D[]>;
   doors: InteractiveDoor[];
   houseSpots: HouseSpawnSpot[];
   houseZones: HouseZone[];
@@ -176,6 +185,8 @@ export interface WorldMaps {
   resetDoors: () => void;
   resetWorldInteractables: (onlyBarrels?: boolean) => void;
   flowField: FlowFieldNav;
+  walkableSurfaces: Record<MapStage, WalkableSurfaceSpec[]>;
+  getGroundHeight: (stage: MapStage, x: number, z: number, currentY: number, stepUp?: number) => number;
 }
 
 export class FlowFieldNav {
@@ -184,26 +195,40 @@ export class FlowFieldNav {
   private halfSpan = 56;
   private gridW = 112;
   private blocked = new Uint8Array(FlowFieldNav.MAX_CELLS);
+  private cellHouseIdx = new Int16Array(FlowFieldNav.MAX_CELLS);
   private dist = new Int16Array(FlowFieldNav.MAX_CELLS);
   private dirX = new Float32Array(FlowFieldNav.MAX_CELLS);
   private dirZ = new Float32Array(FlowFieldNav.MAX_CELLS);
   private queue = new Int32Array(FlowFieldNav.MAX_CELLS);
   private stageHouses: HouseZone[] = [];
   private lastCell = -1;
+  private lastGoalHouseIdx = -1;
+  private lastMultiSig = '';
 
   private toGrid(v: number): number {
     return Math.max(0, Math.min(this.gridW - 1, Math.floor((v + this.halfSpan) / this.cellSize)));
   }
 
-  private getHouseAt(x: number, z: number): HouseZone | null {
+  private getHouseIndexAt(x: number, z: number): number {
     for (let i = 0; i < this.stageHouses.length; i++) {
       const h = this.stageHouses[i];
-      if (x >= h.minX && x <= h.maxX && z >= h.minZ && z <= h.maxZ) return h;
+      if (x >= h.minX && x <= h.maxX && z >= h.minZ && z <= h.maxZ) return i;
     }
-    return null;
+    return -1;
   }
 
-  public bake(obstacles: ObstacleBox[], doors: InteractiveDoor[], houseZones: HouseZone[], mapStage: MapStage): void {
+  private getHouseAt(x: number, z: number): HouseZone | null {
+    const idx = this.getHouseIndexAt(x, z);
+    return idx >= 0 ? this.stageHouses[idx] : null;
+  }
+
+  public bake(
+    obstacles: ObstacleBox[],
+    doors: InteractiveDoor[],
+    houseZones: HouseZone[],
+    mapStage: MapStage,
+    walkableSurfaces?: readonly WalkableSurfaceSpec[]
+  ): void {
     if (mapStage === 7) {
       this.cellSize = 1.5;
       this.halfSpan = 117;
@@ -265,11 +290,78 @@ export class FlowFieldNav {
         }
       }
     }
+
+    // Block ramp bodies in FlowField and carve ONLY the open front approach apron directly in front of each ramp's low mouth
+    // so ground hostiles NEVER cut through the side/middle of a ramp and always walk ~1.35m in front of the ramp first!
+    if (walkableSurfaces) {
+      for (const s of walkableSurfaces) {
+        if (s.kind !== 'ramp' || !s.slopeDir || s.yLow > 0.75) continue;
+        // 1) Keep the middle & upper body of the ramp (past the first 1.1m from low mouth) blocked on the ground grid
+        const lowCut = 1.05;
+        const blkMinX = s.slopeDir === 'E' ? s.minX + lowCut : s.minX - 0.35;
+        const blkMaxX = s.slopeDir === 'W' ? s.maxX - lowCut : s.maxX + 0.35;
+        const blkMinZ = s.slopeDir === 'S' ? s.minZ + lowCut : s.minZ - 0.35;
+        const blkMaxZ = s.slopeDir === 'N' ? s.maxZ - lowCut : s.maxZ + 0.35;
+        if (blkMinX < blkMaxX && blkMinZ < blkMaxZ) {
+          const bgx0 = this.toGrid(blkMinX);
+          const bgx1 = this.toGrid(blkMaxX);
+          const bgz0 = this.toGrid(blkMinZ);
+          const bgz1 = this.toGrid(blkMaxZ);
+          for (let gz = bgz0; gz <= bgz1; gz++) {
+            for (let gx = bgx0; gx <= bgx1; gx++) {
+              this.blocked[gz * this.gridW + gx] = 1;
+            }
+          }
+        }
+
+        // 2) Explicitly carve ONLY the front entry apron (2.6m in front of low mouth up to 0.9m onto the ramp foot)
+        const apronOut = 2.6;
+        const apronIn = 0.85;
+        const apMinX = s.slopeDir === 'E' ? s.minX - apronOut : s.slopeDir === 'W' ? s.maxX - apronIn : s.minX - 0.25;
+        const apMaxX = s.slopeDir === 'W' ? s.maxX + apronOut : s.slopeDir === 'E' ? s.minX + apronIn : s.maxX + 0.25;
+        const apMinZ = s.slopeDir === 'S' ? s.minZ - apronOut : s.slopeDir === 'N' ? s.maxZ - apronIn : s.minZ - 0.25;
+        const apMaxZ = s.slopeDir === 'N' ? s.maxZ + apronOut : s.slopeDir === 'S' ? s.minZ + apronIn : s.maxZ + 0.25;
+        const gx0 = this.toGrid(apMinX);
+        const gx1 = this.toGrid(apMaxX);
+        const gz0 = this.toGrid(apMinZ);
+        const gz1 = this.toGrid(apMaxZ);
+        for (let gz = gz0; gz <= gz1; gz++) {
+          const wz = -this.halfSpan + (gz + 0.5) * this.cellSize;
+          for (let gx = gx0; gx <= gx1; gx++) {
+            const wx = -this.halfSpan + (gx + 0.5) * this.cellSize;
+            let touchesHouseWall = false;
+            for (let hi = 0; hi < this.stageHouses.length; hi++) {
+              const h = this.stageHouses[hi];
+              if (wx >= h.minX - 0.58 && wx <= h.maxX + 0.58 && wz >= h.minZ - 0.58 && wz <= h.maxZ + 0.58) {
+                touchesHouseWall = true;
+                break;
+              }
+            }
+            if (touchesHouseWall) continue;
+            this.blocked[gz * this.gridW + gx] = 0;
+          }
+        }
+      }
+    }
+
+    // Precompute house membership per grid cell to enforce 100% door-only one-way room transitions
+    for (let gz = 0; gz < this.gridW; gz++) {
+      const wz = -this.halfSpan + (gz + 0.5) * this.cellSize;
+      const row = gz * this.gridW;
+      for (let gx = 0; gx < this.gridW; gx++) {
+        const wx = -this.halfSpan + (gx + 0.5) * this.cellSize;
+        this.cellHouseIdx[row + gx] = this.getHouseIndexAt(wx, wz);
+      }
+    }
+
     this.lastCell = -1;
+    this.lastGoalHouseIdx = -1;
+    this.lastMultiSig = '';
   }
 
-  public update(px: number, pz: number, force = false): void {
-    const targetHouse = this.getHouseAt(px, pz);
+  public update(px: number, pz: number, force = false, goalIsElevated = false): void {
+    const goalHouseIdx = goalIsElevated ? -1 : this.getHouseIndexAt(px, pz);
+    const targetHouse = goalHouseIdx >= 0 ? this.stageHouses[goalHouseIdx] : null;
     let gx = this.toGrid(px);
     let gz = this.toGrid(pz);
 
@@ -327,10 +419,11 @@ export class FlowFieldNav {
     }
 
     const startIdx = gz * this.gridW + gx;
-    if (!force && startIdx === this.lastCell) return;
+    if (!force && this.lastMultiSig === '' && startIdx === this.lastCell && goalHouseIdx === this.lastGoalHouseIdx) return;
     this.lastCell = startIdx;
+    this.lastGoalHouseIdx = goalHouseIdx;
+    this.lastMultiSig = '';
 
-    const total = this.gridW * this.gridW;
     this.dist.fill(9999);
     let head = 0;
     let tail = 0;
@@ -345,6 +438,7 @@ export class FlowFieldNav {
     ];
     while (head < tail) {
       const idx = this.queue[head++];
+      const curH = this.cellHouseIdx[idx];
       const cx = idx % this.gridW;
       const cz = (idx / this.gridW) | 0;
       const nextD = this.dist[idx] + 1;
@@ -354,17 +448,125 @@ export class FlowFieldNav {
         if (nx < 0 || nz < 0 || nx >= this.gridW || nz >= this.gridW) continue;
         const nIdx = nz * this.gridW + nx;
         if (this.blocked[nIdx] || this.dist[nIdx] <= nextD) continue;
+        // One-way house gate: outside paths NEVER cut through rooms; trapped indoor zombies ALWAYS exit out their door
+        const nextH = this.cellHouseIdx[nIdx];
+        if (goalHouseIdx === -1) {
+          if (curH !== -1 && nextH === -1) continue;
+        } else if (curH !== -1 && curH !== goalHouseIdx && nextH === -1) {
+          continue;
+        }
         this.dist[nIdx] = nextD;
         this.queue[tail++] = nIdx;
       }
     }
 
+    this.computeDirectionsFromDist();
+  }
+
+  /**
+   * Multi-source weighted BFS used when the player is upstairs on a rooftop/catwalk.
+   * Seeds all connected ground ramp entries simultaneously so every ground zombie on the map
+   * routes cleanly around buildings, cover walls, and out of doorways straight to the optimal ramp mouth.
+   */
+  public updateMultiGoal(goals: Array<{ x: number; z: number; cost?: number }>, force = false): void {
+    if (goals.length === 0) return;
+
+    const resolved: Array<{ idx: number; cost: number }> = [];
+    let sig = '';
+    for (let i = 0; i < goals.length; i++) {
+      const g = goals[i];
+      let gx = this.toGrid(g.x);
+      let gz = this.toGrid(g.z);
+      if (this.blocked[gz * this.gridW + gx]) {
+        let found = false;
+        for (let r = 1; r <= 4 && !found; r++) {
+          for (let dz = -r; dz <= r && !found; dz++) {
+            for (let dx = -r; dx <= r && !found; dx++) {
+              const nx = gx + dx;
+              const nz = gz + dz;
+              if (nx < 0 || nz < 0 || nx >= this.gridW || nz >= this.gridW) continue;
+              if (!this.blocked[nz * this.gridW + nx]) {
+                gx = nx;
+                gz = nz;
+                found = true;
+              }
+            }
+          }
+        }
+      }
+      const idx = gz * this.gridW + gx;
+      const cost = Math.max(0, Math.round(g.cost ?? 0));
+      resolved.push({ idx, cost });
+      sig += `${idx}:${cost},`;
+    }
+
+    if (!force && sig === this.lastMultiSig && this.lastGoalHouseIdx === -1) return;
+    this.lastMultiSig = sig;
+    this.lastCell = -1;
+    this.lastGoalHouseIdx = -1;
+
+    resolved.sort((a, b) => a.cost - b.cost);
+    const minCost = resolved[0].cost;
+    const seeds = resolved.map((r) => ({ idx: r.idx, relCost: Math.min(80, r.cost - minCost) }));
+
+    this.dist.fill(9999);
+    let head = 0;
+    let tail = 0;
+    let si = 0;
+    const pushDueSeeds = (maxCost: number) => {
+      while (si < seeds.length && seeds[si].relCost <= maxCost) {
+        const s = seeds[si++];
+        if (this.dist[s.idx] > s.relCost) {
+          this.dist[s.idx] = s.relCost;
+          this.queue[tail++] = s.idx;
+        }
+      }
+    };
+    pushDueSeeds(0);
+
+    const dirs = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ];
+    while (head < tail || si < seeds.length) {
+      if (head === tail) {
+        pushDueSeeds(seeds[si].relCost);
+        if (head === tail) break;
+      }
+      const idx = this.queue[head++];
+      const curD = this.dist[idx];
+      const curH = this.cellHouseIdx[idx];
+      pushDueSeeds(curD);
+      const cx = idx % this.gridW;
+      const cz = (idx / this.gridW) | 0;
+      const nextD = curD + 1;
+      for (let i = 0; i < 4; i++) {
+        const nx = cx + dirs[i][0];
+        const nz = cz + dirs[i][1];
+        if (nx < 0 || nz < 0 || nx >= this.gridW || nz >= this.gridW) continue;
+        const nIdx = nz * this.gridW + nx;
+        if (this.blocked[nIdx] || this.dist[nIdx] <= nextD) continue;
+        const nextH = this.cellHouseIdx[nIdx];
+        if (curH !== -1 && nextH === -1) continue;
+        this.dist[nIdx] = nextD;
+        this.queue[tail++] = nIdx;
+      }
+    }
+
+    this.computeDirectionsFromDist();
+  }
+
+  private computeDirectionsFromDist(): void {
+    const total = this.gridW * this.gridW;
     for (let i = 0; i < total; i++) {
       if (this.dist[i] >= 9999) {
         this.dirX[i] = 0;
         this.dirZ[i] = 0;
         continue;
       }
+      const myH = this.cellHouseIdx[i];
       const cx = i % this.gridW;
       const cz = (i / this.gridW) | 0;
       let bestScore = this.dist[i] * 10;
@@ -378,6 +580,9 @@ export class FlowFieldNav {
           if (nx < 0 || nz < 0 || nx >= this.gridW || nz >= this.gridW) continue;
           const nIdx = nz * this.gridW + nx;
           if (this.blocked[nIdx]) continue;
+          // Outdoor cells NEVER point into any house room unless the target is specifically inside that house
+          const nH = this.cellHouseIdx[nIdx];
+          if (myH === -1 && nH !== -1 && nH !== this.lastGoalHouseIdx) continue;
           if (dx !== 0 && dz !== 0) {
             if (this.blocked[cz * this.gridW + nx] || this.blocked[nz * this.gridW + cx]) continue;
           }
@@ -515,6 +720,30 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
   const barrels: ExplosiveBarrel[] = [];
   const jumpPads: JumpPad[] = [];
   const zipLines: ZipLine[] = [];
+  const walkableSurfaces: Record<MapStage, WalkableSurfaceSpec[]> = {
+    1: [],
+    2: [],
+    3: [],
+    4: [],
+    5: [],
+    6: [],
+    7: [],
+  };
+  const stageWindowOccluders: Record<MapStage, AABB3D[]> = {
+    1: [],
+    2: [],
+    3: [],
+    4: [],
+    5: [],
+    6: [],
+    7: [],
+  };
+  const registerWalkableSurface = (stage: MapStage, spec: WalkableSurfaceSpec): void => {
+    walkableSurfaces[stage].push(spec);
+  };
+  const getGroundHeight = (stage: MapStage, x: number, z: number, currentY: number, stepUp = 0.95): number => {
+    return getWalkableGroundHeight(walkableSurfaces[stage], x, z, currentY, stepUp);
+  };
 
   const reactorRings: THREE.Mesh[] = [];
   const reactorRingGroup = new THREE.Group();
@@ -641,9 +870,49 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
   });
   const simCrateMat = new THREE.MeshStandardMaterial({
     map: prepTex(createSimCrateTexture('#190b0d', '#e62e2e')),
-    roughness: 0.42,
-    metalness: 0.62,
+    roughness: 0.48,
+    metalness: 0.45,
+    envMapIntensity: 0.35,
   });
+
+  // Real-world architectural PBR palette (calibrated low envMapIntensity so dark concrete/steel stays grounded + subtle wireframe edges pop)
+  const concreteMat = new THREE.MeshStandardMaterial({
+    map: prepTex(createSimWallTexture('#26292e', '#32363d', '#5c626d')),
+    roughness: 0.86,
+    metalness: 0.14,
+    envMapIntensity: 0.24,
+  });
+  const darkConcreteMat = new THREE.MeshStandardMaterial({
+    map: prepTex(createSimRoofTexture('#191b1f', '#3a3e46')),
+    roughness: 0.84,
+    metalness: 0.18,
+    envMapIntensity: 0.22,
+  });
+  const corrugatedSteelMat = new THREE.MeshStandardMaterial({ color: 0x262e29, roughness: 0.62, metalness: 0.44, envMapIntensity: 0.28 });
+  const asphaltMat = new THREE.MeshStandardMaterial({ color: 0x151619, roughness: 0.92, metalness: 0.08, envMapIntensity: 0.18 });
+  const sandbagMat = new THREE.MeshStandardMaterial({ color: 0x51483b, roughness: 0.94, metalness: 0.04, envMapIntensity: 0.2 });
+  const refinerySteelMat = new THREE.MeshStandardMaterial({ color: 0x2e343d, roughness: 0.54, metalness: 0.52, envMapIntensity: 0.3 });
+  const hazardAmberMat = new THREE.MeshStandardMaterial({ color: 0xd99b10, roughness: 0.46, metalness: 0.4, envMapIntensity: 0.34 });
+  const gratingDeckMat = new THREE.MeshStandardMaterial({ color: 0x1f242a, roughness: 0.58, metalness: 0.5, envMapIntensity: 0.28 });
+  const labConcreteMat = new THREE.MeshStandardMaterial({ color: 0x465160, roughness: 0.72, metalness: 0.18, envMapIntensity: 0.36 });
+  const labGlassMat = new THREE.MeshStandardMaterial({
+    color: 0x7dd3fc,
+    emissive: 0x0e4f6e,
+    emissiveIntensity: 0.32,
+    roughness: 0.14,
+    metalness: 0.3,
+    transparent: true,
+    opacity: 0.34,
+  });
+  const basaltRockMat = new THREE.MeshStandardMaterial({ color: 0x29211f, roughness: 0.88, metalness: 0.12, envMapIntensity: 0.28 });
+  const rustGirderMat = new THREE.MeshStandardMaterial({ color: 0x573326, roughness: 0.68, metalness: 0.46, envMapIntensity: 0.35 });
+  const magmaGlowMat = new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.85 });
+  const arcticSnowSlateMat = new THREE.MeshStandardMaterial({ color: 0x526174, roughness: 0.78, metalness: 0.16, envMapIntensity: 0.35 });
+  const radomeWhiteMat = new THREE.MeshStandardMaterial({ color: 0xaab8c6, roughness: 0.58, metalness: 0.18, envMapIntensity: 0.42 });
+  const shipHullNavyMat = new THREE.MeshStandardMaterial({ color: 0x1e2c3d, roughness: 0.54, metalness: 0.5, envMapIntensity: 0.38 });
+  const arcticOrangeMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.46, metalness: 0.34, envMapIntensity: 0.38 });
+  const brutalistStoneMat = new THREE.MeshStandardMaterial({ color: 0x2e2838, roughness: 0.8, metalness: 0.2, envMapIntensity: 0.32 });
+  const observatoryBrassMat = new THREE.MeshStandardMaterial({ color: 0xd4a234, roughness: 0.32, metalness: 0.76, envMapIntensity: 0.6 });
 
   // Track non-colliding footprints so trap hazard rings (5.58m radius) touch NOTHING
   const trapExclCircles: Array<{ stage: MapStage; x: number; z: number; r: number }> = [];
@@ -694,7 +963,8 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     collide = true,
     edgeHex?: number,
     edgeOpacity = 0.82,
-    castShadow = h > 1.5
+    castShadow = h > 1.5,
+    isDeckSlab = false
   ): THREE.Mesh => {
     const mesh = new THREE.Mesh(getBoxGeo(w, h, d), mat);
     mesh.position.set(x, y, z);
@@ -715,6 +985,7 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
         minY: y - h / 2,
         maxY: y + h / 2,
         mapStage: stage,
+        isDeckSlab: isDeckSlab || undefined,
       });
     }
     return mesh;
@@ -839,9 +1110,17 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       addSimBlock(stage, wx, sillH + winH + topH / 2, wz, winW, topH, t, wallMat, true, edgeHex, 0.68);
       addSimBlock(stage, wx, sillH + 0.04, wz, winW + 0.32, 0.12, t + 0.2, obsidianTrimMat, false, accentHex, 0.9, false);
       addSimBlock(stage, wx, sillH + winH + 0.05, wz, winW + 0.36, 0.14, t + 0.22, obsidianTrimMat, false, accentHex, 0.9, false);
-      // Side optical panes (center stays completely open so bullets shoot cleanly through)
+      // Side optical panes (center stays completely open so player bullets shoot cleanly through)
       addSimBlock(stage, wx - winW / 2 + 0.22, sillH + winH / 2, wz, 0.34, winH - 0.1, 0.08, simGlassMat, false, undefined, 0, false);
       addSimBlock(stage, wx + winW / 2 - 0.22, sillH + winH / 2, wz, 0.34, winH - 0.1, 0.08, simGlassMat, false, undefined, 0, false);
+      stageWindowOccluders[stage].push({
+        minX: wx - winW / 2 - 0.08,
+        maxX: wx + winW / 2 + 0.08,
+        minY: sillH - 0.08,
+        maxY: sillH + winH + 0.08,
+        minZ: wz - t / 2 - 0.06,
+        maxZ: wz + t / 2 + 0.06,
+      });
     } else {
       addSimBlock(stage, wx, h / 2, wz - winW / 2 - sideW / 2, t, h, sideW, wallMat, true, edgeHex, 0.72);
       addSimBlock(stage, wx, h / 2, wz + winW / 2 + sideW / 2, t, h, sideW, wallMat, true, edgeHex, 0.72);
@@ -851,6 +1130,14 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       addSimBlock(stage, wx, sillH + winH + 0.05, wz, t + 0.22, 0.14, winW + 0.36, obsidianTrimMat, false, accentHex, 0.9, false);
       addSimBlock(stage, wx, sillH + winH / 2, wz - winW / 2 + 0.22, 0.08, winH - 0.1, 0.34, simGlassMat, false, undefined, 0, false);
       addSimBlock(stage, wx, sillH + winH / 2, wz + winW / 2 - 0.22, 0.08, winH - 0.1, 0.34, simGlassMat, false, undefined, 0, false);
+      stageWindowOccluders[stage].push({
+        minX: wx - t / 2 - 0.06,
+        maxX: wx + t / 2 + 0.06,
+        minY: sillH - 0.08,
+        maxY: sillH + winH + 0.08,
+        minZ: wz - winW / 2 - 0.08,
+        maxZ: wz + winW / 2 + 0.08,
+      });
     }
   };
 
@@ -1006,6 +1293,410 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     mapGroups[stage].add(cap);
   };
 
+  // Elevated walkable rooftop deck / skybridge / catwalk slab with optional waist-high tactical railings
+  const addWalkableDeck = (
+    stage: MapStage,
+    cx: number,
+    topY: number,
+    cz: number,
+    w: number,
+    d: number,
+    thick: number,
+    mat: THREE.Material,
+    edgeHex: number,
+    opts?: {
+      label?: string;
+      railings?: Array<{ side: 'N' | 'S' | 'E' | 'W'; gapCenter?: number; gapWidth?: number; height?: number }>;
+      railMat?: THREE.Material;
+      pillars?: Array<[number, number]>;
+      pillarMat?: THREE.Material;
+    }
+  ) => {
+    const slabCenterY = topY - thick / 2;
+    addSimBlock(stage, cx, slabCenterY, cz, w, thick, d, mat, true, edgeHex, 0.52, true, true);
+    registerWalkableSurface(stage, {
+      id: `deck_${stage}_${walkableSurfaces[stage].length}`,
+      kind: 'deck',
+      minX: cx - w / 2,
+      maxX: cx + w / 2,
+      minZ: cz - d / 2,
+      maxZ: cz + d / 2,
+      yLow: topY,
+      yHigh: topY,
+      label: opts?.label,
+    });
+
+    if (opts?.pillars) {
+      const pMat = opts.pillarMat ?? darkConcreteMat;
+      const pH = Math.max(0.4, topY - thick);
+      for (const [px, pz] of opts.pillars) {
+        addSimBlock(stage, px, pH / 2, pz, 0.72, pH, 0.72, pMat, true, edgeHex, 0.42, true);
+      }
+    }
+
+    if (opts?.railings) {
+      const rMat = opts.railMat ?? darkConcreteMat;
+      const rT = 0.24;
+      for (const rail of opts.railings) {
+        const rH = rail.height ?? 1.02;
+        const isNS = rail.side === 'N' || rail.side === 'S';
+        const span = isNS ? w : d;
+        const rx = rail.side === 'W' ? cx - w / 2 + rT / 2 : rail.side === 'E' ? cx + w / 2 - rT / 2 : cx;
+        const rz = rail.side === 'N' ? cz - d / 2 + rT / 2 : rail.side === 'S' ? cz + d / 2 - rT / 2 : cz;
+        const gapW = rail.gapWidth ?? 0;
+        if (gapW >= span - 0.6) {
+          // Entire side is an open ramp/catwalk threshold — do not wall it off
+          continue;
+        } else if (gapW > 0.4) {
+          const gapCenter = rail.gapCenter ?? (isNS ? cx : cz);
+          const start = (isNS ? cx : cz) - span / 2;
+          const end = (isNS ? cx : cz) + span / 2;
+          const seg1Len = Math.max(0, gapCenter - gapW / 2 - start);
+          const seg2Len = Math.max(0, end - (gapCenter + gapW / 2));
+          if (seg1Len > 0.35) {
+            const seg1Mid = start + seg1Len / 2;
+            addSimBlock(
+              stage,
+              isNS ? seg1Mid : rx,
+              topY + rH / 2,
+              isNS ? rz : seg1Mid,
+              isNS ? seg1Len : rT,
+              rH,
+              isNS ? rT : seg1Len,
+              rMat,
+              true,
+              edgeHex,
+              0.55,
+              false
+            );
+          }
+          if (seg2Len > 0.35) {
+            const seg2Mid = end - seg2Len / 2;
+            addSimBlock(
+              stage,
+              isNS ? seg2Mid : rx,
+              topY + rH / 2,
+              isNS ? rz : seg2Mid,
+              isNS ? seg2Len : rT,
+              rH,
+              isNS ? rT : seg2Len,
+              rMat,
+              true,
+              edgeHex,
+              0.55,
+              false
+            );
+          }
+        } else {
+          addSimBlock(
+            stage,
+            rx,
+            topY + rH / 2,
+            rz,
+            isNS ? span : rT,
+            rH,
+            isNS ? rT : span,
+            rMat,
+            true,
+            edgeHex,
+            0.55,
+            false
+          );
+        }
+      }
+    }
+  };
+
+  // Smooth walkable sloped ramp with structural side stringers and illuminated wayfinding chevrons
+  const addWalkableRamp = (
+    stage: MapStage,
+    minX: number,
+    maxX: number,
+    minZ: number,
+    maxZ: number,
+    yLow: number,
+    yHigh: number,
+    slopeDir: RampSlopeDir,
+    mat: THREE.Material,
+    edgeHex: number,
+    accentHex: number,
+    label?: string
+  ) => {
+    const cx = (minX + maxX) / 2;
+    const cz = (minZ + maxZ) / 2;
+    const spanX = maxX - minX;
+    const spanZ = maxZ - minZ;
+    const isNS = slopeDir === 'N' || slopeDir === 'S';
+    const run = isNS ? spanZ : spanX;
+    const width = isNS ? spanX : spanZ;
+    const rise = yHigh - yLow;
+    const slopeLen = Math.hypot(run, rise);
+    const pitch = Math.atan2(rise, run);
+    const midY = (yLow + yHigh) / 2;
+
+    const rampGroup = new THREE.Group();
+    rampGroup.position.set(cx, midY - 0.14, cz);
+    if (slopeDir === 'N') rampGroup.rotation.x = pitch;
+    else if (slopeDir === 'S') rampGroup.rotation.x = -pitch;
+    else if (slopeDir === 'E') rampGroup.rotation.z = pitch;
+    else rampGroup.rotation.z = -pitch;
+
+    const deckW = isNS ? width : slopeLen;
+    const deckD = isNS ? slopeLen : width;
+    const deck = new THREE.Mesh(getBoxGeo(deckW, 0.28, deckD), mat);
+    deck.castShadow = true;
+    deck.receiveShadow = true;
+    const deckEdge = new THREE.LineSegments(getBoxEdges(deckW, 0.28, deckD), getEdgeLineMat(edgeHex, 0.58));
+    deckEdge.scale.setScalar(1.004);
+    deck.add(deckEdge);
+    rampGroup.add(deck);
+
+    // Side structural curbs/rails (visual guard rails)
+    const railMat = darkConcreteMat;
+    const curbOff = width / 2 - 0.12;
+    [-curbOff, curbOff].forEach((off) => {
+      const curb = new THREE.Mesh(
+        getBoxGeo(isNS ? 0.18 : slopeLen, 0.52, isNS ? slopeLen : 0.18),
+        railMat
+      );
+      curb.position.set(isNS ? off : 0, 0.38, isNS ? 0 : off);
+      const cEdge = new THREE.LineSegments(
+        getBoxEdges(isNS ? 0.18 : slopeLen, 0.52, isNS ? slopeLen : 0.18),
+        getEdgeLineMat(accentHex, 0.5)
+      );
+      curb.add(cEdge);
+      rampGroup.add(curb);
+    });
+
+    // Subtle illuminated directional tread bars so players spot ramps effortlessly
+    const treadMat = new THREE.MeshBasicMaterial({ color: accentHex, transparent: true, opacity: 0.72 });
+    const treadCount = Math.max(3, Math.floor(slopeLen / 2.2));
+    for (let i = 0; i < treadCount; i++) {
+      const frac = (i + 0.5) / treadCount - 0.5;
+      const bar = new THREE.Mesh(
+        getBoxGeo(isNS ? width * 0.58 : 0.14, 0.04, isNS ? 0.14 : width * 0.58),
+        treadMat
+      );
+      bar.position.set(isNS ? 0 : frac * slopeLen, 0.16, isNS ? frac * slopeLen : 0);
+      rampGroup.add(bar);
+    }
+
+    mapGroups[stage].add(rampGroup);
+
+    // Support strut under the high end of the ramp (non-blocking thin steel legs)
+    if (yHigh > 1.8) {
+      const hiX = slopeDir === 'E' ? maxX - 0.6 : slopeDir === 'W' ? minX + 0.6 : cx;
+      const hiZ = slopeDir === 'S' ? maxZ - 0.6 : slopeDir === 'N' ? minZ + 0.6 : cz;
+      const legH = Math.max(0.6, yHigh - 0.35);
+      [-width / 2 + 0.22, width / 2 - 0.22].forEach((off) => {
+        addSimBlock(
+          stage,
+          isNS ? hiX + off : hiX,
+          legH / 2,
+          isNS ? hiZ : hiZ + off,
+          0.26,
+          legH,
+          0.26,
+          darkConcreteMat,
+          false,
+          edgeHex,
+          0.4,
+          false
+        );
+      });
+    }
+
+    // Stepped solid under-ramp structural colliders beneath the middle & upper slope so ground actors
+    // CANNOT walk through or get stuck underneath the middle of any ramp, while actors walking ON TOP clear them easily!
+    if (rise > 1.0) {
+      const startFrac = Math.min(0.65, Math.max(0.18, 0.9 / rise));
+      const slices = 5;
+      for (let k = 0; k < slices; k++) {
+        const t0 = startFrac + ((1 - startFrac) * k) / slices;
+        const t1 = startFrac + ((1 - startFrac) * (k + 1)) / slices;
+        const sliceMaxY = yLow + rise * t0 - 0.12;
+        if (sliceMaxY <= yLow + 0.78) continue;
+        let sMinX = minX + 0.04;
+        let sMaxX = maxX - 0.04;
+        let sMinZ = minZ + 0.04;
+        let sMaxZ = maxZ - 0.04;
+        if (slopeDir === 'E') {
+          sMinX = minX + spanX * t0;
+          sMaxX = minX + spanX * t1;
+        } else if (slopeDir === 'W') {
+          sMinX = maxX - spanX * t1;
+          sMaxX = maxX - spanX * t0;
+        } else if (slopeDir === 'S') {
+          sMinZ = minZ + spanZ * t0;
+          sMaxZ = minZ + spanZ * t1;
+        } else {
+          sMinZ = maxZ - spanZ * t1;
+          sMaxZ = maxZ - spanZ * t0;
+        }
+        obstacles.push({
+          minX: sMinX,
+          maxX: sMaxX,
+          minZ: sMinZ,
+          maxZ: sMaxZ,
+          minY: yLow,
+          maxY: sliceMaxY,
+          mapStage: stage,
+        });
+      }
+    }
+
+    registerWalkableSurface(stage, {
+      id: `ramp_${stage}_${walkableSurfaces[stage].length}`,
+      kind: 'ramp',
+      minX,
+      maxX,
+      minZ,
+      maxZ,
+      yLow,
+      yHigh,
+      slopeDir,
+      label,
+    });
+
+    // Seamless upper threshold bridge lip so walking off the top of any ramp onto a deck/roof never snags or requires jumping
+    const lipBack = 0.55;
+    const lipFwd = 0.95;
+    const lipMinX = slopeDir === 'E' ? maxX - lipBack : slopeDir === 'W' ? minX - lipFwd : minX;
+    const lipMaxX = slopeDir === 'E' ? maxX + lipFwd : slopeDir === 'W' ? minX + lipBack : maxX;
+    const lipMinZ = slopeDir === 'S' ? maxZ - lipBack : slopeDir === 'N' ? minZ - lipFwd : minZ;
+    const lipMaxZ = slopeDir === 'S' ? maxZ + lipFwd : slopeDir === 'N' ? minZ + lipBack : maxZ;
+    registerWalkableSurface(stage, {
+      id: `ramp_lip_${stage}_${walkableSurfaces[stage].length}`,
+      kind: 'deck',
+      minX: lipMinX,
+      maxX: lipMaxX,
+      minZ: lipMinZ,
+      maxZ: lipMaxZ,
+      yLow: yHigh,
+      yHigh: yHigh,
+    });
+  };
+
+  // Flexible enterable real-world building ground shell (supports breachable door, windows, open drive-thru bays, and walkable roof deck)
+  const addEnterableRoomShell = (
+    stage: MapStage,
+    spec: SectorBunkerSpec,
+    wallMat: THREE.Material,
+    roofMat: THREE.Material,
+    floorMat: THREE.Material,
+    edgeHex: number,
+    accentHex: number,
+    haloKey: 'red' | 'green' | 'cyan' | 'amber' | 'purple',
+    doorDefaultHex: number,
+    opts?: {
+      openSides?: Array<'N' | 'S' | 'E' | 'W'>;
+      solidSides?: Array<'N' | 'S' | 'E' | 'W'>;
+      skipDoor?: boolean;
+      skipRoof?: boolean;
+      walkableRoof?: boolean;
+      roofRailings?: Array<{ side: 'N' | 'S' | 'E' | 'W'; gapCenter?: number; gapWidth?: number; height?: number }>;
+      doorW?: number;
+      doorH?: number;
+      wallThickness?: number;
+      edgeOpacity?: number;
+      registerZone?: boolean;
+    }
+  ) => {
+    const { name, cx, cz, w, d, h, doorSide } = spec;
+    const t = opts?.wallThickness ?? 0.5;
+    const doorW = opts?.doorW ?? 2.9;
+    const doorH = Math.min(opts?.doorH ?? 3.15, h - 0.55);
+    const eOp = opts?.edgeOpacity ?? 0.45;
+    const openSet = new Set(opts?.openSides ?? []);
+    const solidSet = new Set(opts?.solidSides ?? []);
+
+    if (opts?.registerZone !== false) {
+      houseZones.push({
+        minX: cx - w / 2,
+        maxX: cx + w / 2,
+        minZ: cz - d / 2,
+        maxZ: cz + d / 2,
+        mapStage: stage,
+        name,
+      });
+      houseSpots.push({ x: cx, z: cz, mapStage: stage, name });
+    }
+
+    // Interior concrete floor slab
+    addSimBlock(stage, cx, 0.05, cz, w - 0.16, 0.1, d - 0.16, floorMat, false, undefined, 0, false);
+
+    const sides: Array<'N' | 'S' | 'E' | 'W'> = ['N', 'S', 'E', 'W'];
+    for (const side of sides) {
+      if (openSet.has(side)) continue;
+      const isNS = side === 'N' || side === 'S';
+      const span = isNS ? w : d;
+      const wx = side === 'W' ? cx - w / 2 : side === 'E' ? cx + w / 2 : cx;
+      const wz = side === 'N' ? cz - d / 2 : side === 'S' ? cz + d / 2 : cz;
+
+      if (!opts?.skipDoor && side === doorSide) {
+        const outX = side === 'E' ? 1 : side === 'W' ? -1 : 0;
+        const outZ = side === 'S' ? 1 : side === 'N' ? -1 : 0;
+        const seg = Math.max(0.8, (span - doorW) / 2);
+        if (isNS) {
+          addSimBlock(stage, cx - doorW / 2 - seg / 2, h / 2, wz, seg, h, t, wallMat, true, edgeHex, eOp);
+          addSimBlock(stage, cx + doorW / 2 + seg / 2, h / 2, wz, seg, h, t, wallMat, true, edgeHex, eOp);
+          if (h - doorH > 0.2) {
+            addSimBlock(stage, cx, doorH + (h - doorH) / 2, wz, doorW, h - doorH, t, wallMat, false, edgeHex, eOp);
+          }
+          addSimBlock(stage, cx, doorH + 0.24, wz + outZ * 0.85, doorW + 1.2, 0.16, 1.5, darkConcreteMat, false, accentHex, 0.65, true);
+        } else {
+          addSimBlock(stage, wx, h / 2, cz - doorW / 2 - seg / 2, t, h, seg, wallMat, true, edgeHex, eOp);
+          addSimBlock(stage, wx, h / 2, cz + doorW / 2 + seg / 2, t, h, seg, wallMat, true, edgeHex, eOp);
+          if (h - doorH > 0.2) {
+            addSimBlock(stage, wx, doorH + (h - doorH) / 2, cz, t, h - doorH, doorW, wallMat, false, edgeHex, eOp);
+          }
+          addSimBlock(stage, wx + outX * 0.85, doorH + 0.24, cz, 1.5, 0.16, doorW + 1.2, darkConcreteMat, false, accentHex, 0.65, true);
+        }
+        const strip = new THREE.Mesh(
+          getBoxGeo(isNS ? doorW + 0.3 : 0.16, 0.1, isNS ? 0.16 : doorW + 0.3),
+          new THREE.MeshBasicMaterial({ color: accentHex })
+        );
+        strip.position.set(wx + outX * 0.3, doorH + 0.12, wz + outZ * 0.3);
+        mapGroups[stage].add(strip);
+        registerFlickerLight(stage, wx + outX * 1.1, doorH + 0.15, wz + outZ * 1.1, accentHex, 16, 1.25, haloKey, 2.2);
+        addDoor(stage, wx, wz, doorW, doorH, isNS, name, accentHex, doorDefaultHex);
+      } else if (solidSet.has(side)) {
+        addSimBlock(
+          stage,
+          wx,
+          h / 2,
+          wz,
+          isNS ? span : t,
+          h,
+          isNS ? t : span,
+          wallMat,
+          true,
+          edgeHex,
+          eOp
+        );
+      } else {
+        buildSimWindowWall(stage, wx, wz, span, h, t, isNS, wallMat, edgeHex, accentHex);
+      }
+    }
+
+    // Subtle interior ceiling lighting bar
+    const ceilBar = new THREE.Mesh(getBoxGeo(Math.min(w * 0.45, 5.5), 0.08, 0.22), new THREE.MeshBasicMaterial({ color: 0xfdeaea }));
+    ceilBar.position.set(cx, h - 0.14, cz);
+    mapGroups[stage].add(ceilBar);
+
+    if (!opts?.skipRoof) {
+      if (opts?.walkableRoof !== false) {
+        addWalkableDeck(stage, cx, h + 0.24, cz, w + 0.6, d + 0.6, 0.28, roofMat, edgeHex, {
+          label: `${name} Roof`,
+          railings: opts?.roofRailings,
+          railMat: darkConcreteMat,
+        });
+      } else {
+        addSimBlock(stage, cx, h + 0.14, cz, w + 0.6, 0.28, d + 0.6, roofMat, false, edgeHex, eOp, true);
+      }
+    }
+  };
+
   // Shared Tactical Simulation Ground + Open Laser Boundary Perimeter (no opaque box trap!)
   const buildSimArenaFoundation = (
     stage: MapStage,
@@ -1117,139 +1808,416 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       addSimBlock(stage, tx, th / 2, tz, tw, th, tw, obsidianTrimMat, false, i % 2 === 0 ? 0xe62e2e : theme.accentHex, 0.52, false);
     }
 
-    // Build all sector bunkers defined in SECTOR_SIM_THEMES
-    for (const b of theme.bunkers) {
-      buildSimBunker(stage, b, wallMat, roofMat, floorMat, 0xe62e2e, theme.accentHex, theme.haloKey, theme.doorDefaultHex);
-    }
-
+    // All 7 sectors build bespoke real-world asymmetric multi-level architectures below
     return { wallMat, roofMat, laneMat, floorMat };
   };
 
   // =========================================================================
-  // MAP 1: MILITARY OUTPOST — TACTICAL COMMAND GRID (Diamond Breaching Layout)
+  // MAP 1: FORWARD OPERATING BASE — ASYMMETRIC MILITARY CHECKPOINT & HANGAR
   // =========================================================================
   {
     const stage: MapStage = 1;
     const g1 = mapGroups[1];
     const theme = SECTOR_SIM_THEMES[1];
-    const { laneMat } = buildSimArenaFoundation(stage, 52.5, 22);
+    const { roofMat, floorMat } = buildSimArenaFoundation(stage, 52.5, 22);
+    const [hqSpec, towerSpec, hangarSpec, guardSpec] = theme.bunkers;
 
-    // Primary N-S & E-W vector transit lanes + diagonal tactical breaching lanes
-    const laneNS = new THREE.Mesh(new THREE.PlaneGeometry(8.4, 104), laneMat);
-    laneNS.rotation.x = -Math.PI / 2;
-    laneNS.position.y = 0.03;
-    laneNS.receiveShadow = true;
+    // Offset Convoy Asphalt Road running N-S at x = -4 + angled concrete apron to Vehicle Hangar
+    const convoyRoad = new THREE.Mesh(new THREE.PlaneGeometry(9.2, 102), asphaltMat);
+    convoyRoad.rotation.x = -Math.PI / 2;
+    convoyRoad.position.set(-4, 0.025, 0);
+    convoyRoad.receiveShadow = true;
+    const roadEdgeL = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 102), new THREE.MeshBasicMaterial({ color: 0xe62e2e }));
+    roadEdgeL.rotation.x = -Math.PI / 2;
+    roadEdgeL.position.set(-8.5, 0.036, 0);
+    const roadEdgeR = roadEdgeL.clone();
+    roadEdgeR.position.set(0.5, 0.036, 0);
+    const hangarApron = new THREE.Mesh(new THREE.PlaneGeometry(34, 24), darkConcreteMat);
+    hangarApron.rotation.x = -Math.PI / 2;
+    hangarApron.position.set(22, 0.022, 22);
+    hangarApron.receiveShadow = true;
+    g1.add(convoyRoad, roadEdgeL, roadEdgeR, hangarApron);
+    // Dashed convoy centerline markings
+    const dashMat = new THREE.MeshBasicMaterial({ color: 0xfdeaea, transparent: true, opacity: 0.45 });
+    for (let z = -46; z <= 46; z += 6) {
+      const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 2.8), dashMat);
+      dash.rotation.x = -Math.PI / 2;
+      dash.position.set(-4, 0.035, z);
+      g1.add(dash);
+    }
 
-    const laneEW = new THREE.Mesh(new THREE.PlaneGeometry(8.4, 104), laneMat);
-    laneEW.rotation.x = -Math.PI / 2;
-    laneEW.rotation.z = Math.PI / 2;
-    laneEW.position.y = 0.04;
-    laneEW.receiveShadow = true;
-    g1.add(laneNS, laneEW);
+    // 1) COMMAND HQ (NW) — L-Shaped Reinforced Concrete HQ + Western Barracks Annex + Comms Dish + Ramp
+    addEnterableRoomShell(stage, hqSpec, concreteMat, darkConcreteMat, floorMat, 0xe62e2e, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
+      roofRailings: [
+        { side: 'N', height: 1.05 },
+        { side: 'W', gapCenter: -24.5, gapWidth: 7.4, height: 1.05 },
+        { side: 'S', gapCenter: -30.2, gapWidth: 4.4, height: 1.05 },
+        { side: 'E', gapCenter: -26, gapWidth: 4.4, height: 1.05 },
+      ],
+    });
+    // Western L-wing annex solid block + connected walkable roof deck at matching y = 4.44
+    addSimBlock(stage, -35.5, 2.1, -19.5, 6.0, 4.2, 13.0, concreteMat, true, 0xe62e2e, 0.42);
+    addWalkableDeck(stage, -35.5, 4.44, -19.5, 6.4, 13.4, 0.28, darkConcreteMat, 0xe62e2e, {
+      label: 'HQ West Wing Deck',
+      railings: [
+        { side: 'N', height: 1.05 },
+        { side: 'W', height: 1.05 },
+        { side: 'S', height: 1.05 },
+      ],
+      railMat: concreteMat,
+    });
+    // Rooftop tactical radar dish on HQ NW corner
+    addSimBlock(stage, -30.5, 5.2, -29.2, 1.4, 1.5, 1.4, darkConcreteMat, true, 0xe62e2e, 0.65);
+    const hqDish = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 0.35, 0.7, 10, 1, true), corrugatedSteelMat);
+    hqDish.position.set(-30.5, 6.4, -29.2);
+    hqDish.rotation.x = 0.65;
+    hqDish.rotation.z = -0.35;
+    g1.add(hqDish);
+    // HQ South Ramp climbing North onto HQ roof (y = 0 -> 4.44)
+    addWalkableRamp(stage, -32.0, -28.4, -21.2, -11.4, 0, 4.44, 'N', concreteMat, 0xe62e2e, 0xfdeaea, 'HQ Ramp');
 
-    // Central Octagonal Tactical Command Ring + Open-Leg Laser Command Pylon (at 0,0 — spawn is clear at 0,12!)
+    // 2) OVERLOOK WATCHTOWER (NE) — Concrete Bunker + Elevated Firing Deck + Open Steel Crow's Nest + Ramp
+    addEnterableRoomShell(stage, towerSpec, concreteMat, darkConcreteMat, floorMat, 0xe62e2e, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
+      roofRailings: [
+        { side: 'N', height: 1.05 },
+        { side: 'E', height: 1.05 },
+        { side: 'S', gapCenter: 28.4, gapWidth: 4.0, height: 1.05 },
+        { side: 'W', gapCenter: -26, gapWidth: 4.2, height: 1.05 },
+      ],
+    });
+    // Open steel watchtower canopy posts on NE corner of Overlook Deck (y = 4.44 -> 8.6)
+    [
+      [26.8, -29.6],
+      [30.2, -29.6],
+      [26.8, -26.2],
+      [30.2, -26.2],
+    ].forEach(([px, pz]) => {
+      addSimBlock(stage, px, 6.5, pz, 0.34, 4.1, 0.34, darkConcreteMat, true, 0xe62e2e, 0.6);
+    });
+    addSimBlock(stage, 28.5, 8.75, -27.9, 4.4, 0.32, 4.4, corrugatedSteelMat, false, 0xe62e2e, 0.7);
+    registerFlickerLight(1, 28.5, 9.2, -27.9, 0xe62e2e, 20, 1.5, 'red', 3.0, { isBeacon: true });
+    // Overlook Tower South Ramp
+    addWalkableRamp(stage, 26.6, 30.2, -21.4, -11.8, 0, 4.44, 'N', gratingDeckMat, 0xe62e2e, 0xfdeaea, 'Tower Ramp');
+
+    // ELEVATED STEEL SKYBRIDGE linking Command HQ (-17.5) <-> Overlook Tower (21.0) at y = 4.44
+    addWalkableDeck(stage, 1.75, 4.44, -26, 39.2, 3.8, 0.34, gratingDeckMat, 0xe62e2e, {
+      label: 'FOB Skybridge',
+      railings: [
+        { side: 'N', height: 1.02 },
+        { side: 'S', height: 1.02 },
+      ],
+      railMat: darkConcreteMat,
+      pillars: [
+        [-11.5, -26],
+        [9.5, -26],
+      ],
+      pillarMat: darkConcreteMat,
+    });
+    // Overhead truss arches above skybridge for unmistakable real-world military bridge silhouette
+    [-9, 2, 13].forEach((bx) => {
+      addSimBlock(stage, bx, 6.1, -27.8, 0.24, 3.2, 0.24, darkConcreteMat, false, 0xe62e2e, 0.55);
+      addSimBlock(stage, bx, 6.1, -24.2, 0.24, 3.2, 0.24, darkConcreteMat, false, 0xe62e2e, 0.55);
+      addSimBlock(stage, bx, 7.7, -26.0, 0.26, 0.24, 3.9, darkConcreteMat, false, 0xfdeaea, 0.55);
+    });
+
+    // 3) VEHICLE HANGAR (SE) — Drive-Thru Corrugated Quonset Hangar + Side Walkable Catwalk + Armored APC Inside
+    addEnterableRoomShell(stage, hangarSpec, corrugatedSteelMat, roofMat, asphaltMat, 0xe62e2e, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
+      openSides: ['E'],
+      solidSides: ['N', 'S'],
+      skipRoof: true,
+    });
+    // Multi-segment curved barrel-vault Quonset hangar roof arching above y = 5.4
+    const archSteps = 7;
+    for (let i = 0; i < archSteps; i++) {
+      const a0 = -Math.PI * 0.44 + (i / archSteps) * Math.PI * 0.88;
+      const a1 = -Math.PI * 0.44 + ((i + 1) / archSteps) * Math.PI * 0.88;
+      const midA = (a0 + a1) * 0.5;
+      const rad = 7.4;
+      const segLen = 2 * rad * Math.sin((a1 - a0) * 0.5) + 0.14;
+      const panel = new THREE.Mesh(getBoxGeo(18.6, 0.28, segLen), corrugatedSteelMat);
+      panel.position.set(hangarSpec.cx, 4.95 + Math.cos(midA) * 3.1, hangarSpec.cz + Math.sin(midA) * rad);
+      panel.rotation.x = midA * 0.44;
+      panel.castShadow = true;
+      const pEdge = new THREE.LineSegments(getBoxEdges(18.6, 0.28, segLen), getEdgeLineMat(0xe62e2e, 0.38));
+      panel.add(pEdge);
+      g1.add(panel);
+    }
+    // Parked Tactical Armored APC Chassis inside the Hangar (south bay, leaving north lane clear!)
+    addSimBlock(stage, 25.5, 1.05, 25.2, 6.2, 1.5, 2.8, corrugatedSteelMat, true, 0xe62e2e, 0.55);
+    addSimBlock(stage, 24.8, 2.0, 25.2, 3.6, 0.85, 2.2, darkConcreteMat, true, 0xfdeaea, 0.45);
+    [-1.9, 0, 1.9].forEach((wx) => {
+      const wL = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.36, 10), asphaltMat);
+      wL.rotation.x = Math.PI / 2;
+      wL.position.set(25.5 + wx, 0.55, 26.65);
+      const wR = wL.clone();
+      wR.position.z = 23.75;
+      g1.add(wL, wR);
+    });
+    // Elevated Walkable Hangar Side Catwalk & Firing Balcony along West Hangar wall + North Access Ramp
+    addWalkableDeck(stage, 12.8, 4.0, 22, 3.8, 14.8, 0.3, gratingDeckMat, 0xe62e2e, {
+      label: 'Hangar Overlook Catwalk',
+      railings: [
+        { side: 'W', height: 1.0 },
+        { side: 'S', height: 1.0 },
+        { side: 'N', gapCenter: 12.8, gapWidth: 3.6, height: 1.0 },
+      ],
+      pillars: [
+        [11.4, 15.5],
+        [11.4, 22.0],
+        [11.4, 28.5],
+      ],
+    });
+    addWalkableRamp(stage, 11.0, 14.6, 6.4, 15.0, 0, 4.0, 'S', gratingDeckMat, 0xe62e2e, 0xfdeaea, 'Hangar Catwalk Ramp');
+
+    // 4) GUARDHOUSE CHECKPOINT (SW) — Concrete Post + Boom Gate Barrier + Walkable Roof + North Ramp
+    addEnterableRoomShell(stage, guardSpec, concreteMat, darkConcreteMat, floorMat, 0xe62e2e, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
+      roofRailings: [
+        { side: 'W', height: 1.0 },
+        { side: 'S', height: 1.0 },
+        { side: 'E', height: 1.0 },
+        { side: 'N', gapCenter: -30.4, gapWidth: 4.4, height: 1.0 },
+      ],
+    });
+    addWalkableRamp(stage, -32.2, -28.6, 13.0, 21.8, 0, 4.04, 'S', concreteMat, 0xe62e2e, 0xfdeaea, 'Guardhouse Ramp');
+    // Striped Checkpoint Boom Gate projecting partially toward convoy lane (high enough to walk under)
+    addSimBlock(stage, -22.2, 0.7, 25.5, 0.7, 1.4, 0.7, darkConcreteMat, true, 0xe62e2e, 0.65);
+    const boomArm = new THREE.Mesh(getBoxGeo(7.5, 0.16, 0.16), new THREE.MeshBasicMaterial({ color: 0xe62e2e }));
+    boomArm.position.set(-18.8, 2.8, 25.5);
+    boomArm.rotation.z = 0.42;
+    g1.add(boomArm);
+
+    // Central Tactical Command Radar Plinth (at 0,0 — spawn is wide open at 0,12!)
     const ringFloor = new THREE.Mesh(
-      new THREE.RingGeometry(4.2, 6.2, 8),
-      new THREE.MeshBasicMaterial({ color: 0xe62e2e, side: THREE.DoubleSide, transparent: true, opacity: 0.45 })
+      new THREE.RingGeometry(4.0, 5.8, 8),
+      new THREE.MeshBasicMaterial({ color: 0xe62e2e, side: THREE.DoubleSide, transparent: true, opacity: 0.42 })
     );
     ringFloor.rotation.x = -Math.PI / 2;
-    ringFloor.position.y = 0.05;
+    ringFloor.position.y = 0.04;
     g1.add(ringFloor);
-
-    // Central Command Pylon plinth & glowing laser spire
-    addSimBlock(1, 0, 0.45, 0, 3.6, 0.9, 3.6, obsidianTrimMat, true, 0xe62e2e, 0.95);
-    addSimBlock(1, 0, 3.8, 0, 1.35, 6.2, 1.35, gunmetalMat, true, 0xe62e2e, 0.95);
-    const spireBeacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.95, 0), crimsonEmissiveMat);
-    spireBeacon.position.set(0, 7.8, 0);
+    addSimBlock(1, 0, 0.45, 0, 3.4, 0.9, 3.4, concreteMat, true, 0xe62e2e, 0.75);
+    addSimBlock(1, 0, 3.7, 0, 1.25, 5.8, 1.25, darkConcreteMat, true, 0xe62e2e, 0.85);
+    const spireBeacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.9, 0), crimsonEmissiveMat);
+    spireBeacon.position.set(0, 7.4, 0);
     const spireCage = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.OctahedronGeometry(1.45, 0)),
-      getEdgeLineMat(0xfdeaea, 0.85)
+      new THREE.EdgesGeometry(new THREE.OctahedronGeometry(1.4, 0)),
+      getEdgeLineMat(0xfdeaea, 0.8)
     );
-    spireCage.position.set(0, 7.8, 0);
+    spireCage.position.set(0, 7.4, 0);
     const spireLaser = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.14, 0.36, 36, 10, 1, true),
+      new THREE.CylinderGeometry(0.12, 0.32, 34, 10, 1, true),
       new THREE.MeshBasicMaterial({
         color: 0xe62e2e,
         transparent: true,
-        opacity: 0.18,
+        opacity: 0.16,
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
     );
-    spireLaser.position.set(0, 22, 0);
+    spireLaser.position.set(0, 21, 0);
     g1.add(spireBeacon, spireCage, spireLaser);
-    registerFlickerLight(1, 0, 7.8, 0, 0xe62e2e, 26, 1.8, 'red', 4.6, { isBeacon: true });
+    registerFlickerLight(1, 0, 7.4, 0, 0xe62e2e, 26, 1.75, 'red', 4.4, { isBeacon: true });
     trapExclCircles.push({ stage: 1, x: 0, z: 0, r: 6.2 });
 
-    // 4 Overhead Wireframe Gantry Arches framing the cardinal avenues
-    addSimGantryArch(1, 0, -24, 9.6, 5.4, true, 0xe62e2e, 0xfdeaea);
-    addSimGantryArch(1, 0, 22, 9.6, 5.4, true, 0xe62e2e, 0xfdeaea);
-    addSimGantryArch(1, -18, 0, 9.6, 5.4, false, 0xe62e2e, 0xfdeaea);
-    addSimGantryArch(1, 18, 0, 9.6, 5.4, false, 0xe62e2e, 0xfdeaea);
-
-    // Tactical Chevron Ballistic Cover Walls around mid-arena (leaves spawn (0,12) wide open!)
-    addSimCoverWall(1, -12, -12, 4.6, 0.85, 0xe62e2e, 0xfdeaea);
-    addSimCoverWall(1, 12, -12, 4.6, 0.85, 0xe62e2e, 0xfdeaea);
-    addSimCoverWall(1, -12, 16, 4.6, 0.85, 0xe62e2e, 0xfdeaea);
-    addSimCoverWall(1, 12, 16, 4.6, 0.85, 0xe62e2e, 0xfdeaea);
-    addSimCoverWall(1, -14, -4, 0.9, 4.2, 0xe62e2e, theme.accentHex);
-    addSimCoverWall(1, 14, 4, 0.9, 4.2, 0xe62e2e, theme.accentHex);
-
-    // Tactical Supply Crate Stacks & Outer Relay Pylons
+    // Sandbag Fighting Positions & Concrete Jersey Barriers (asymmetric military checkpoints)
     [
-      [-38, -8],
-      [38, 8],
-      [-8, -40],
-      [8, 42],
+      [-14.5, -8.5, 4.4, 1.15, 1.0],
+      [11.5, -10.5, 4.4, 1.15, 1.0],
+      [-15.5, 16.0, 4.2, 1.15, 1.0],
+      [6.5, 22.0, 1.0, 1.15, 4.4],
+      [-13.5, 32.0, 4.6, 1.15, 1.0],
+      [34.0, -8.0, 4.4, 1.15, 1.0],
+    ].forEach(([sx, sz, sw, sh, sd]) => {
+      addSimBlock(stage, sx, sh / 2, sz, sw, sh, sd, sandbagMat, true, 0xe62e2e, 0.35, true);
+    });
+    // Olive tactical supply crate stacks
+    [
+      [-39, -3],
+      [39, -2],
+      [-14, -40],
+      [6, 42],
     ].forEach(([cx, cz]) => {
-      addSimBlock(1, cx, 0.8, cz, 2.2, 1.6, 2.2, simCrateMat, true, 0xe62e2e, 0.9);
-      addSimBlock(1, cx + 1.8, 0.55, cz + 0.5, 1.3, 1.1, 1.3, simCrateMat, true, 0xfdeaea, 0.65);
+      addSimBlock(1, cx, 0.8, cz, 2.2, 1.6, 2.2, corrugatedSteelMat, true, 0xe62e2e, 0.55);
+      addSimBlock(1, cx + 1.8, 0.55, cz + 0.5, 1.3, 1.1, 1.3, simCrateMat, true, 0xfdeaea, 0.55);
     });
   }
 
   // =========================================================================
-  // MAP 2: TOXIC REACTOR YARD — CONTAINMENT RING SIMULATION
+  // MAP 2: INDUSTRIAL COOLING REFINERY — SILOS, SAWTOOTH HALL & PIPE CATWALKS
   // =========================================================================
   {
     const stage: MapStage = 2;
     const g2 = mapGroups[2];
     const theme = SECTOR_SIM_THEMES[2];
-    const { laneMat } = buildSimArenaFoundation(stage, 52.5, 22);
+    const { floorMat } = buildSimArenaFoundation(stage, 52.5, 22);
+    const [turbineSpec, overpassSpec, siloHubSpec, dockSpec] = theme.bunkers;
 
-    // Concentric Ring Highway (inner & outer glowing vector rings + cardinal spokes)
+    // Industrial Refinery Apron + Hazard-Striped Containment Ring around Reactor Core
     const ringInner = new THREE.Mesh(
-      new THREE.RingGeometry(15.5, 21.5, 32),
-      new THREE.MeshStandardMaterial({ color: 0x1a120b, roughness: 0.58, metalness: 0.35 })
+      new THREE.RingGeometry(11.5, 16.5, 32),
+      new THREE.MeshStandardMaterial({ color: 0x1d1a16, roughness: 0.72, metalness: 0.32, envMapIntensity: 0.3 })
     );
     ringInner.rotation.x = -Math.PI / 2;
-    ringInner.position.y = 0.03;
+    ringInner.position.y = 0.025;
     const ringEdge1 = new THREE.Mesh(
-      new THREE.RingGeometry(15.2, 15.65, 32),
-      new THREE.MeshBasicMaterial({ color: 0xe62e2e, side: THREE.DoubleSide })
+      new THREE.RingGeometry(11.3, 11.7, 32),
+      new THREE.MeshBasicMaterial({ color: 0xeab308, side: THREE.DoubleSide })
     );
     ringEdge1.rotation.x = -Math.PI / 2;
-    ringEdge1.position.y = 0.045;
+    ringEdge1.position.y = 0.04;
     const ringEdge2 = new THREE.Mesh(
-      new THREE.RingGeometry(21.35, 21.8, 32),
-      new THREE.MeshBasicMaterial({ color: theme.accentHex, side: THREE.DoubleSide })
+      new THREE.RingGeometry(16.3, 16.7, 32),
+      new THREE.MeshBasicMaterial({ color: 0xe62e2e, side: THREE.DoubleSide })
     );
     ringEdge2.rotation.x = -Math.PI / 2;
-    ringEdge2.position.y = 0.045;
+    ringEdge2.position.y = 0.04;
     g2.add(ringInner, ringEdge1, ringEdge2);
 
-    // Cardinal approach lanes
-    const laneNS = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 102), laneMat);
-    laneNS.rotation.x = -Math.PI / 2;
-    laneNS.position.y = 0.025;
-    const laneEW = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 102), laneMat);
-    laneEW.rotation.x = -Math.PI / 2;
-    laneEW.rotation.z = Math.PI / 2;
-    laneEW.position.y = 0.032;
-    g2.add(laneNS, laneEW);
+    // 1) SAWTOOTH TURBINE HALL (East) — 28m Refinery Hall + Sawtooth Skylight Ridges + Rooftop Walkway + Twin Ramps
+    addEnterableRoomShell(stage, turbineSpec, refinerySteelMat, gratingDeckMat, floorMat, theme.accentHex, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
+      skipRoof: true,
+    });
+    // Western walkable rooftop sniper deck (y = 4.64) along full 28m facade
+    addWalkableDeck(stage, 26.6, 4.64, turbineSpec.cz, 7.6, 28.4, 0.3, gratingDeckMat, theme.accentHex, {
+      label: 'Turbine Hall Catwalk',
+      railings: [
+        { side: 'W', height: 1.02 },
+        { side: 'N', gapCenter: 25.2, gapWidth: 3.8, height: 1.02 },
+        { side: 'S', gapCenter: 25.2, gapWidth: 3.8, height: 1.02 },
+      ],
+      railMat: refinerySteelMat,
+    });
+    // Eastern half capped with 4 iconic Industrial Sawtooth Skylight Ridges
+    for (let i = 0; i < 4; i++) {
+      const sz = -8.5 + i * 7.0;
+      const slope = new THREE.Mesh(getBoxGeo(7.0, 0.24, 6.4), refinerySteelMat);
+      slope.position.set(33.7, 5.7, sz);
+      slope.rotation.x = 0.38;
+      const sEdge = new THREE.LineSegments(getBoxEdges(7.0, 0.24, 6.4), getEdgeLineMat(theme.accentHex, 0.45));
+      slope.add(sEdge);
+      const skylight = new THREE.Mesh(getBoxGeo(6.6, 2.2, 0.14), simGlassMat);
+      skylight.position.set(33.7, 5.55, sz - 2.9);
+      g2.add(slope, skylight);
+    }
+    // 3 Tall Refinery Smokestacks behind East Wall
+    [-8, 2, 12].forEach((sz) => {
+      const stack = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.35, 14.5, 12), refinerySteelMat);
+      stack.position.set(40.5, 7.25, sz);
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(1.14, 1.14, 0.65, 12), hazardAmberMat);
+      band.position.set(40.5, 12.6, sz);
+      g2.add(stack, band);
+      obstacles.push({ minX: 39.1, maxX: 41.9, minZ: sz - 1.4, maxZ: sz + 1.4, minY: 0, maxY: 14.5, mapStage: 2 });
+    });
+    // North & South Ramps up to Turbine Hall Roof Walkway
+    addWalkableRamp(stage, 23.4, 27.0, 15.6, 25.2, 0, 4.64, 'N', gratingDeckMat, theme.accentHex, 0xeab308, 'South Turbine Ramp');
+    addWalkableRamp(stage, 23.4, 27.0, -21.2, -11.6, 0, 4.64, 'S', gratingDeckMat, theme.accentHex, 0xeab308, 'North Turbine Ramp');
 
-    // Central Octagonal Reactor Core + Spinning `reactorRingGroup` / `reactorRings`
-    addSimBlock(2, 0, 0.5, 0, 5.2, 1.0, 5.2, obsidianTrimMat, true, theme.accentHex, 0.95);
+    // 2) CONTROL OVERPASS (North) — Control Room + Walkable Deck + Elevated East Pipe-Rack Catwalk
+    addEnterableRoomShell(stage, overpassSpec, refinerySteelMat, gratingDeckMat, floorMat, theme.accentHex, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
+      roofRailings: [
+        { side: 'N', height: 1.0 },
+        { side: 'S', height: 1.0 },
+        { side: 'W', gapCenter: -34, gapWidth: 3.8, height: 1.0 },
+        { side: 'E', gapCenter: -34, gapWidth: 3.8, height: 1.0 },
+      ],
+    });
+    // Elevated Glass Control Turret Booth on North edge of Overpass Roof
+    addSimBlock(stage, -5, 5.7, -37.2, 6.2, 2.6, 2.4, refinerySteelMat, true, theme.accentHex, 0.55);
+    const ctrlGlass = new THREE.Mesh(getBoxGeo(5.6, 1.2, 0.16), labGlassMat);
+    ctrlGlass.position.set(-5, 6.1, -35.95);
+    g2.add(ctrlGlass);
+    // West Ramp up to Control Overpass
+    addWalkableRamp(stage, -21.6, -12.1, -35.8, -32.2, 0, 4.24, 'E', gratingDeckMat, theme.accentHex, 0xeab308, 'Overpass West Ramp');
+    // Elevated Pipe-Rack Catwalk spanning East from Control Overpass toward North Turbine Approach
+    addWalkableDeck(stage, 12.6, 4.24, -34.0, 20.8, 3.6, 0.3, gratingDeckMat, theme.accentHex, {
+      label: 'North Pipe Catwalk',
+      railings: [
+        { side: 'N', height: 1.0 },
+        { side: 'S', height: 1.0 },
+      ],
+      pillars: [
+        [6.5, -34.0],
+        [18.5, -34.0],
+      ],
+      pillarMat: refinerySteelMat,
+    });
+    // East descent ramp from Pipe-Rack Catwalk down to NE Yard
+    addWalkableRamp(stage, 22.6, 31.2, -35.8, -32.2, 0, 4.24, 'W', gratingDeckMat, theme.accentHex, 0xeab308, 'Pipe Catwalk East Ramp');
+
+    // 3) SILO PUMP STATION & TWIN COOLING SILOS (West) — Cylindrical Silos + Elevated Silo Catwalk + Overhead Pipes
+    addEnterableRoomShell(stage, siloHubSpec, refinerySteelMat, gratingDeckMat, floorMat, theme.accentHex, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
+      roofRailings: [
+        { side: 'W', height: 1.0 },
+        { side: 'N', height: 1.0 },
+        { side: 'S', height: 1.0 },
+        { side: 'E', gapCenter: -6, gapWidth: 4.0, height: 1.0 },
+      ],
+    });
+    // Twin Giant Cylindrical Cooling Silos flanking the Pump Station
+    [
+      [-36.5, -22.0],
+      [-36.5, 10.5],
+    ].forEach(([sx, sz]) => {
+      const silo = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 4.9, 11.8, 16), refinerySteelMat);
+      silo.position.set(sx, 5.9, sz);
+      silo.castShadow = true;
+      const band1 = new THREE.Mesh(new THREE.CylinderGeometry(4.68, 4.68, 0.55, 16), hazardAmberMat);
+      band1.position.set(sx, 3.6, sz);
+      const band2 = new THREE.Mesh(new THREE.CylinderGeometry(4.62, 4.62, 0.55, 16), hazardAmberMat);
+      band2.position.set(sx, 8.8, sz);
+      const sWire = new THREE.LineSegments(
+        new THREE.EdgesGeometry(new THREE.CylinderGeometry(4.64, 5.02, 11.85, 12)),
+        getEdgeLineMat(theme.accentHex, 0.36)
+      );
+      sWire.position.set(sx, 5.9, sz);
+      g2.add(silo, band1, band2, sWire);
+      obstacles.push({ minX: sx - 4.7, maxX: sx + 4.7, minZ: sz - 4.7, maxZ: sz + 4.7, minY: 0, maxY: 11.8, mapStage: 2 });
+      trapExclCircles.push({ stage: 2, x: sx, z: sz, r: 5.8 });
+    });
+    // Overhead Cooling Pipelines bridging from the Twin Silos toward the Central Reactor
+    [-22.0, 10.5].forEach((pz) => {
+      const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.68, 22, 10), refinerySteelMat);
+      pipe.rotation.z = Math.PI / 2;
+      pipe.position.set(-22, 7.6, pz);
+      const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.74, 0.74, 1.2, 10), hazardAmberMat);
+      stripe.rotation.z = Math.PI / 2;
+      stripe.position.set(-18, 7.6, pz);
+      g2.add(pipe, stripe);
+    });
+    // Elevated Silo Catwalk wrapping East face of Pump Station + South Access Ramp
+    addWalkableDeck(stage, -24.8, 4.24, -6.0, 3.6, 26.0, 0.3, gratingDeckMat, theme.accentHex, {
+      label: 'West Silo Catwalk',
+      railings: [
+        { side: 'E', height: 1.0 },
+        { side: 'N', height: 1.0 },
+        { side: 'S', gapCenter: -24.8, gapWidth: 3.4, height: 1.0 },
+      ],
+      pillars: [
+        [-24.8, -17.5],
+        [-24.8, 5.5],
+      ],
+      pillarMat: refinerySteelMat,
+    });
+    addWalkableRamp(stage, -26.6, -23.0, 6.6, 16.0, 0, 4.24, 'N', gratingDeckMat, theme.accentHex, 0xeab308, 'Silo Catwalk Ramp');
+
+    // 4) FREIGHT LOADING DOCK (South) — Warehouse + Walkable Roof + Overhead Gantry Crane + East Ramp
+    addEnterableRoomShell(stage, dockSpec, concreteMat, gratingDeckMat, floorMat, theme.accentHex, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
+      roofRailings: [
+        { side: 'S', height: 1.0 },
+        { side: 'W', height: 1.0 },
+        { side: 'N', height: 1.0 },
+        { side: 'E', gapCenter: 34.0, gapWidth: 3.8, height: 1.0 },
+      ],
+    });
+    addWalkableRamp(stage, -8.4, 0.8, 32.2, 35.8, 0, 4.04, 'W', gratingDeckMat, theme.accentHex, 0xeab308, 'Loading Dock Ramp');
+    // Yellow Overhead Portal Gantry Crane straddling the Loading Dock Forecourt
+    [-24.5, -7.5].forEach((gx) => {
+      addSimBlock(stage, gx, 4.4, 24.5, 0.85, 8.8, 0.85, hazardAmberMat, true, 0xe62e2e, 0.55);
+    });
+    addSimBlock(stage, -16.0, 8.9, 24.5, 18.6, 1.05, 1.1, hazardAmberMat, false, 0xe62e2e, 0.65);
+
+    // Central Octagonal Reactor Core + Spinning `reactorRingGroup` / `reactorRings` (preserved!)
+    addSimBlock(2, 0, 0.5, 0, 5.2, 1.0, 5.2, refinerySteelMat, true, theme.accentHex, 0.85);
     const coreColumn = new THREE.Mesh(
       new THREE.CylinderGeometry(1.4, 1.7, 9.5, 8),
       new THREE.MeshStandardMaterial({
@@ -1263,7 +2231,7 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     coreColumn.position.set(0, 5.2, 0);
     const coreWire = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.CylinderGeometry(2.05, 2.25, 10.2, 8)),
-      getEdgeLineMat(0xe62e2e, 0.92)
+      getEdgeLineMat(0xe62e2e, 0.82)
     );
     coreWire.position.set(0, 5.4, 0);
     g2.add(coreColumn, coreWire);
@@ -1284,63 +2252,159 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     registerFlickerLight(2, 0, 6.2, 0, 0xeab308, 28, 1.85, 'amber', 5.2, { isBeacon: true });
     trapExclCircles.push({ stage: 2, x: 0, z: 0, r: 6.4 });
 
-    // Containment Capacitor Cover & Radial Conduit Arches
-    addSimGantryArch(2, 0, 26, 9.2, 5.5, true, 0xe62e2e, theme.accentHex);
-    addSimGantryArch(2, 0, -26, 9.2, 5.5, true, 0xe62e2e, theme.accentHex);
-    [
-      [-12, -12, 3.8, 1.1],
-      [12, -12, 3.8, 1.1],
-      [-12, 12, 3.8, 1.1],
-      [12, 12, 3.8, 1.1],
-      [-23, -8, 1.1, 4.2],
-      [23, 8, 1.1, 4.2],
-      [-8, 36, 4.6, 1.0],
-      [8, -36, 4.6, 1.0],
-    ].forEach(([cx, cz, cw, cd]) => {
-      addSimCoverWall(2, cx, cz, cw, cd, 0xe62e2e, theme.accentHex);
-    });
-
-    // 4 Corner Containment Silhouette Silos (wireframe cylinders)
-    [
-      [-44, -44],
-      [44, -44],
-      [-44, 44],
-      [44, 44],
-    ].forEach(([sx, sz]) => {
-      const silo = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.8, 11, 10), obsidianTrimMat);
-      silo.position.set(sx, 5.5, sz);
-      const sWire = new THREE.LineSegments(
-        new THREE.EdgesGeometry(new THREE.CylinderGeometry(3.26, 3.86, 11.05, 10)),
-        getEdgeLineMat(theme.accentHex, 0.8)
-      );
-      sWire.position.set(sx, 5.5, sz);
-      g2.add(silo, sWire);
-      obstacles.push({ minX: sx - 3.8, maxX: sx + 3.8, minZ: sz - 3.8, maxZ: sz + 3.8, minY: 0, maxY: 11, mapStage: 2 });
-      trapExclCircles.push({ stage: 2, x: sx, z: sz, r: 5.0 });
-    });
+    // Industrial Shipping Containers & Cooling Valve Manifolds as Asymmetric Ground Cover
+    addSimBlock(stage, -13.5, 1.15, 14.5, 5.2, 2.3, 2.4, hazardAmberMat, true, 0xe62e2e, 0.45);
+    addSimBlock(stage, 12.5, 1.15, -10.0, 2.4, 2.3, 5.2, refinerySteelMat, true, theme.accentHex, 0.45);
+    addSimBlock(stage, 7.5, 0.9, 26.0, 4.4, 1.8, 1.4, concreteMat, true, theme.accentHex, 0.45);
+    addSimBlock(stage, -14.0, 0.9, -22.5, 4.4, 1.8, 1.4, concreteMat, true, theme.accentHex, 0.45);
   }
 
   // =========================================================================
-  // MAP 3: BIO-RESEARCH CITADEL — HELIX TELEMETRY GRID
+  // MAP 3: TERRACED BIO-RESEARCH CAMPUS — BIO-DOME, CLEANROOM & HELIPAD
   // =========================================================================
   {
     const stage: MapStage = 3;
     const g3 = mapGroups[3];
     const theme = SECTOR_SIM_THEMES[3];
-    const { laneMat } = buildSimArenaFoundation(stage, 52.5, 22);
+    const { floorMat } = buildSimArenaFoundation(stage, 52.5, 22);
+    const [domeSpec, cleanroomSpec, vaultSpec] = theme.bunkers;
 
-    // Cross-axis Optic Telemetry Corridors
-    const laneNS = new THREE.Mesh(new THREE.PlaneGeometry(8.8, 104), laneMat);
-    laneNS.rotation.x = -Math.PI / 2;
-    laneNS.position.y = 0.03;
-    const laneEW = new THREE.Mesh(new THREE.PlaneGeometry(8.8, 104), laneMat);
-    laneEW.rotation.x = -Math.PI / 2;
-    laneEW.rotation.z = Math.PI / 2;
-    laneEW.position.y = 0.04;
-    g3.add(laneNS, laneEW);
+    // Clean Modernist Circular DNA Atrium Plaza + Radial Campus Walkways
+    const atriumRing = new THREE.Mesh(
+      new THREE.RingGeometry(6.0, 10.8, 36),
+      new THREE.MeshStandardMaterial({ color: 0x1c2430, roughness: 0.65, metalness: 0.25, envMapIntensity: 0.35 })
+    );
+    atriumRing.rotation.x = -Math.PI / 2;
+    atriumRing.position.y = 0.024;
+    const atriumTrim = new THREE.Mesh(
+      new THREE.RingGeometry(10.65, 10.95, 36),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide })
+    );
+    atriumTrim.rotation.x = -Math.PI / 2;
+    atriumTrim.position.y = 0.036;
+    g3.add(atriumRing, atriumTrim);
 
-    // Central Towering Double-Helix Wireframe Spire (`dnaGroup`)
-    addSimBlock(3, 0, 0.4, 0, 4.8, 0.8, 4.8, obsidianTrimMat, true, theme.accentHex, 0.95);
+    // 1) GLASS BIO-DOME (North) — Architectural Lab Base + Translucent Geodesic Glass Dome + Panoramic Terrace + Twin Ramps
+    addEnterableRoomShell(stage, domeSpec, labConcreteMat, darkConcreteMat, floorMat, theme.accentHex, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
+      skipRoof: true,
+    });
+    // Wide Front Panoramic Walkable Rooftop Terrace (y = 4.44)
+    addWalkableDeck(stage, 0, 4.44, -29.6, 20.8, 5.4, 0.3, labConcreteMat, theme.accentHex, {
+      label: 'Bio-Dome Terrace',
+      railings: [
+        { side: 'S', height: 0.98 },
+        { side: 'W', gapCenter: -29.6, gapWidth: 3.8, height: 0.98 },
+        { side: 'E', gapCenter: -29.6, gapWidth: 3.8, height: 0.98 },
+      ],
+      railMat: labGlassMat,
+    });
+    // Rear Geodesic Translucent Glass Dome Shell capping the rear half of the Bio-Dome
+    addSimBlock(stage, 0, 4.3, -35.6, 20.6, 0.3, 6.8, darkConcreteMat, false, theme.accentHex, 0.4);
+    const bioDomeMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(5.6, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.52),
+      labGlassMat
+    );
+    bioDomeMesh.position.set(0, 4.42, -35.4);
+    bioDomeMesh.scale.set(1.65, 0.95, 0.62);
+    const bioDomeWire = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.SphereGeometry(5.66, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.52)),
+      getEdgeLineMat(0x38bdf8, 0.65)
+    );
+    bioDomeWire.position.copy(bioDomeMesh.position);
+    bioDomeWire.scale.copy(bioDomeMesh.scale);
+    g3.add(bioDomeMesh, bioDomeWire);
+    // Twin Flanking Architectural Ramps climbing East and West onto Bio-Dome Terrace
+    addWalkableRamp(stage, -19.2, -10.0, -31.4, -27.8, 0, 4.44, 'E', labConcreteMat, theme.accentHex, 0x38bdf8, 'Bio-Dome West Ramp');
+    addWalkableRamp(stage, 10.0, 19.2, -31.4, -27.8, 0, 4.44, 'W', labConcreteMat, theme.accentHex, 0x38bdf8, 'Bio-Dome East Ramp');
+
+    // 2) CANTILEVER CLEANROOM WING (East) — Ribbon-Window Lab + 4.5m Cantilevered Upper Roof Deck + Columned Arcade
+    addEnterableRoomShell(stage, cleanroomSpec, labConcreteMat, darkConcreteMat, floorMat, theme.accentHex, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
+      skipRoof: true,
+    });
+    // Cantilevered Upper Roof Deck overhanging 4.5m west over a shaded modernist columned arcade
+    addWalkableDeck(stage, 29.0, 4.44, cleanroomSpec.cz, 17.6, 24.4, 0.34, labConcreteMat, theme.accentHex, {
+      label: 'Cleanroom Overhang Deck',
+      railings: [
+        { side: 'E', height: 1.0 },
+        { side: 'W', height: 1.0 },
+        { side: 'N', gapCenter: 29.0, gapWidth: 4.8, height: 1.0 },
+        { side: 'S', gapCenter: 24.0, gapWidth: 4.0, height: 1.0 },
+      ],
+      railMat: labGlassMat,
+      pillars: [
+        [21.0, -2.5],
+        [21.0, 8.0],
+        [21.0, 18.5],
+      ],
+      pillarMat: labConcreteMat,
+    });
+    // Rooftop cleanroom chiller units providing elevated tactical cover on the deck
+    addSimBlock(stage, 33.2, 5.25, 2.0, 2.6, 1.5, 4.2, darkConcreteMat, true, theme.accentHex, 0.55);
+    addSimBlock(stage, 33.2, 5.25, 13.5, 2.6, 1.5, 4.2, darkConcreteMat, true, theme.accentHex, 0.55);
+    // South Access Ramp climbing North onto Cleanroom Overhang Deck
+    addWalkableRamp(stage, 22.2, 25.8, 19.8, 29.2, 0, 4.44, 'N', labConcreteMat, theme.accentHex, 0x38bdf8, 'Cleanroom South Ramp');
+
+    // 3) OPEN ELEVATED HELIPAD TERRACE (NE Landmark) + Skywalk to Cleanroom + SW Approach Ramp
+    addWalkableDeck(stage, 29.0, 4.44, -24.0, 15.2, 14.2, 0.42, darkConcreteMat, theme.accentHex, {
+      label: 'Campus Helipad Deck',
+      railings: [
+        { side: 'N', height: 0.92 },
+        { side: 'E', height: 0.92 },
+        { side: 'W', gapCenter: -24.5, gapWidth: 4.0, height: 0.92 },
+        { side: 'S', gapCenter: 29.0, gapWidth: 4.8, height: 0.92 },
+      ],
+      railMat: labGlassMat,
+      pillars: [
+        [22.4, -30.0],
+        [35.6, -30.0],
+        [22.4, -18.0],
+        [35.6, -18.0],
+      ],
+      pillarMat: labConcreteMat,
+    });
+    // Glowing Cyan Helipad Circle + Bold "H" Marking on top of the Helipad Deck
+    const hRing = new THREE.Mesh(
+      new THREE.RingGeometry(4.2, 4.65, 28),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide })
+    );
+    hRing.rotation.x = -Math.PI / 2;
+    hRing.position.set(29.0, 4.47, -24.0);
+    const hMat = new THREE.MeshBasicMaterial({ color: 0xfdeaea });
+    const hL = new THREE.Mesh(new THREE.PlaneGeometry(0.65, 4.4), hMat);
+    hL.rotation.x = -Math.PI / 2;
+    hL.position.set(27.5, 4.47, -24.0);
+    const hR = hL.clone();
+    hR.position.x = 30.5;
+    const hBar = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.65), hMat);
+    hBar.rotation.x = -Math.PI / 2;
+    hBar.position.set(29.0, 4.47, -24.0);
+    g3.add(hRing, hL, hR, hBar);
+    registerFlickerLight(3, 29.0, 5.4, -24.0, 0x38bdf8, 22, 1.5, 'cyan', 3.4, { isBeacon: true });
+    // Skywalk connecting Helipad Terrace South edge (-16.9) <-> Cleanroom North edge (-4.2)
+    addWalkableDeck(stage, 29.0, 4.44, -10.55, 4.6, 13.4, 0.3, labConcreteMat, theme.accentHex, {
+      label: 'Helipad Skywalk',
+      railings: [
+        { side: 'W', height: 0.96 },
+        { side: 'E', height: 0.96 },
+      ],
+      railMat: labGlassMat,
+    });
+    // West Approach Ramp climbing East up to Helipad Terrace
+    addWalkableRamp(stage, 12.6, 21.8, -26.3, -22.7, 0, 4.44, 'E', labConcreteMat, theme.accentHex, 0x38bdf8, 'Helipad Approach Ramp');
+
+    // 4) CRYO-SPECIMEN VAULT (SW) — Cold-Storage Research Vault + Glass Specimen Columns + Walkable Roof + North Ramp
+    addEnterableRoomShell(stage, vaultSpec, labConcreteMat, darkConcreteMat, floorMat, theme.accentHex, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
+      roofRailings: [
+        { side: 'S', height: 1.0 },
+        { side: 'W', height: 1.0 },
+        { side: 'E', height: 1.0 },
+        { side: 'N', gapCenter: -30.4, gapWidth: 4.0, height: 1.0 },
+      ],
+    });
+    addWalkableRamp(stage, -32.2, -28.6, 6.4, 15.9, 0, 4.04, 'S', labConcreteMat, theme.accentHex, 0x38bdf8, 'Cryo Vault Ramp');
+
+    // Central Towering Double-Helix Wireframe Spire (`dnaGroup` preserved!)
+    addSimBlock(3, 0, 0.4, 0, 4.8, 0.8, 4.8, labConcreteMat, true, theme.accentHex, 0.85);
     dnaGroup.position.set(0, 1.0, 0);
     const strandAMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
     const strandBMat = new THREE.MeshBasicMaterial({ color: 0xe62e2e });
@@ -1371,60 +2435,157 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     registerFlickerLight(3, 0, 6.4, 0, 0x38bdf8, 28, 1.85, 'cyan', 5.0, { isBeacon: true });
     trapExclCircles.push({ stage: 3, x: 0, z: 0, r: 6.2 });
 
-    // Clean Optic Gantry Arches along all 4 telemetry arms
-    addSimGantryArch(3, 0, -21, 9.6, 5.6, true, 0x38bdf8, 0xe62e2e);
-    addSimGantryArch(3, 0, 21, 9.6, 5.6, true, 0x38bdf8, 0xe62e2e);
-    addSimGantryArch(3, -18, 0, 9.6, 5.6, false, 0x38bdf8, 0xe62e2e);
-    addSimGantryArch(3, 18, 0, 9.6, 5.6, false, 0x38bdf8, 0xe62e2e);
-
-    // Specimen Containment Pods & Telemetry Consoles (mid-ring cover)
+    // Modernist Glass Specimen Pods & Stepped Architectural Planter Cover in West/South Courtyards
     [
-      [-13, -13],
-      [13, -13],
-      [-13, 15],
-      [13, 15],
+      [-15.5, -1.5],
+      [11.5, -9.5],
+      [-12.5, 22.0],
+      [10.5, 24.5],
     ].forEach(([px, pz]) => {
-      addSimBlock(3, px, 1.35, pz, 2.2, 2.7, 2.2, obsidianTrimMat, true, 0x38bdf8, 0.9);
-      const glassCore = new THREE.Mesh(getBoxGeo(1.4, 1.8, 1.4), simGlassMat);
+      addSimBlock(3, px, 1.35, pz, 2.0, 2.7, 2.0, darkConcreteMat, true, 0x38bdf8, 0.65);
+      const glassCore = new THREE.Mesh(getBoxGeo(1.3, 1.8, 1.3), labGlassMat);
       glassCore.position.set(px, 1.4, pz);
       g3.add(glassCore);
     });
-    addSimCoverWall(3, -24, -10, 4.4, 0.85, 0xe62e2e, 0x38bdf8);
-    addSimCoverWall(3, 24, 10, 4.4, 0.85, 0xe62e2e, 0x38bdf8);
-    addSimCoverWall(3, -11, 32, 4.4, 0.85, 0x38bdf8, 0xe62e2e);
-    addSimCoverWall(3, 11, -32, 4.4, 0.85, 0x38bdf8, 0xe62e2e);
+    addSimBlock(3, -36.5, 0.65, -16.0, 4.6, 1.3, 1.4, labConcreteMat, true, 0x38bdf8, 0.45);
+    addSimBlock(3, -8.5, 0.65, 36.0, 5.2, 1.3, 1.2, labConcreteMat, true, 0x38bdf8, 0.45);
   }
 
   // =========================================================================
-  // MAP 4: OBSIDIAN RIFT NEXUS — FRACTURED FAULT-LINE MATRIX
+  // MAP 4: GEOTHERMAL QUARRY STRONGHOLD — MAGMA TRENCH, CRUSHER & DRILL RIG
   // =========================================================================
   {
     const stage: MapStage = 4;
     const g4 = mapGroups[4];
     const theme = SECTOR_SIM_THEMES[4];
-    const { laneMat } = buildSimArenaFoundation(stage, 52.5, 22);
+    const { floorMat } = buildSimArenaFoundation(stage, 52.5, 22);
+    const [crusherSpec, drillSpec, blastSpec, shackSpec] = theme.bunkers;
 
-    // Glowing Crimson-Ember Fault-Line Trenches + Luminous Vector Bridge Causeways
-    const faultMat = new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.72 });
-    const faultGlowNS = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 102), faultMat);
-    faultGlowNS.rotation.x = -Math.PI / 2;
-    faultGlowNS.position.set(-16, 0.028, 0);
-    const faultGlowNS2 = faultGlowNS.clone();
-    faultGlowNS2.position.set(16, 0.028, 0);
-    g4.add(faultGlowNS, faultGlowNS2);
+    // Dramatic North-South Molten Magma Fissure Trench at x = -11.5 crossed by 3 Wide Steel Grating Bridges
+    const trenchBed = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 102), magmaGlowMat);
+    trenchBed.rotation.x = -Math.PI / 2;
+    trenchBed.position.set(-11.5, 0.024, 0);
+    const trenchCore = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.2, 102),
+      new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.78 })
+    );
+    trenchCore.rotation.x = -Math.PI / 2;
+    trenchCore.position.set(-11.5, 0.03, 0);
+    g4.add(trenchBed, trenchCore);
 
-    // Wide Luminous Vector Causeways bridging the fault lines cleanly
-    const laneNS = new THREE.Mesh(new THREE.PlaneGeometry(8.6, 104), laneMat);
-    laneNS.rotation.x = -Math.PI / 2;
-    laneNS.position.y = 0.04;
-    const laneEW = new THREE.Mesh(new THREE.PlaneGeometry(8.6, 104), laneMat);
-    laneEW.rotation.x = -Math.PI / 2;
-    laneEW.rotation.z = Math.PI / 2;
-    laneEW.position.y = 0.048;
-    g4.add(laneNS, laneEW);
+    // 3 Heavy Rust-Steel Grating Bridge Crossings over the Magma Fissure (flush walkable roadbed)
+    [-26, 10, 30].forEach((bz) => {
+      const bridgeDeck = new THREE.Mesh(getBoxGeo(8.2, 0.14, 7.2), gratingDeckMat);
+      bridgeDeck.position.set(-11.5, 0.07, bz);
+      const bEdge = new THREE.LineSegments(getBoxEdges(8.2, 0.14, 7.2), getEdgeLineMat(0xf97316, 0.65));
+      bridgeDeck.add(bEdge);
+      g4.add(bridgeDeck);
+      // Low steel side trusses framing each crossing
+      [-3.5, 3.5].forEach((offZ) => {
+        addSimBlock(stage, -11.5, 0.55, bz + offZ, 7.8, 0.9, 0.35, rustGirderMat, true, 0xf97316, 0.5);
+      });
+    });
 
-    // Central Levitating Spinning Rift Singularity (`riftGroup` / `riftRings`)
-    addSimBlock(4, 0, 0.45, 0, 4.6, 0.9, 4.6, obsidianTrimMat, true, 0xf97316, 0.95);
+    // 1) ORE CRUSHER RIDGE (West) — Terraced Basalt & Rust-Steel Crusher Plant + Twin Ramps + Ore Hopper
+    addEnterableRoomShell(stage, crusherSpec, basaltRockMat, gratingDeckMat, floorMat, theme.accentHex, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
+      roofRailings: [
+        { side: 'W', height: 1.05 },
+        { side: 'E', gapCenter: -17.0, gapWidth: 4.0, height: 1.05 },
+        { side: 'N', gapCenter: -29.9, gapWidth: 4.0, height: 1.05 },
+        { side: 'S', gapCenter: -29.9, gapWidth: 4.0, height: 1.05 },
+      ],
+    });
+    // Stepped basalt rock buttresses flanking the West ridge of the Ore Crusher
+    addSimBlock(stage, -41.0, 2.2, -12.0, 4.4, 4.4, 12.0, basaltRockMat, true, theme.accentHex, 0.32);
+    addSimBlock(stage, -40.2, 1.3, -2.0, 3.4, 2.6, 8.0, basaltRockMat, true, theme.accentHex, 0.32);
+    // Steel Rotary Crusher Hopper on West Roof Edge
+    addSimBlock(stage, -36.5, 5.8, -8.0, 3.8, 2.8, 5.2, rustGirderMat, true, 0xf97316, 0.55);
+    // North & South Quarry Ramps climbing onto Ore Crusher Ridge Roof (y = 4.44)
+    addWalkableRamp(stage, -31.8, -28.0, 1.6, 11.2, 0, 4.44, 'N', rustGirderMat, theme.accentHex, 0xf97316, 'Crusher South Ramp');
+    addWalkableRamp(stage, -31.8, -28.0, -27.2, -17.6, 0, 4.44, 'S', rustGirderMat, theme.accentHex, 0xf97316, 'Crusher North Ramp');
+
+    // 2) DRILL-RIG FORTRESS (NE) — Operations Bunker + Towering 16m Open-Lattice Steel Drill Derrick + West Ramp
+    addEnterableRoomShell(stage, drillSpec, basaltRockMat, gratingDeckMat, floorMat, theme.accentHex, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
+      roofRailings: [
+        { side: 'N', height: 1.05 },
+        { side: 'E', height: 1.05 },
+        { side: 'S', height: 1.05 },
+        { side: 'W', gapCenter: -23.6, gapWidth: 9.4, height: 1.05 },
+      ],
+    });
+    // 16m Open-Lattice Geothermal Drill Derrick rising from NE corner of Drill-Rig Roof
+    const dxC = 29.8;
+    const dzC = -29.2;
+    [
+      [-1.9, -1.9],
+      [1.9, -1.9],
+      [-1.9, 1.9],
+      [1.9, 1.9],
+    ].forEach(([ox, oz]) => {
+      const leg = new THREE.Mesh(getBoxGeo(0.36, 12.0, 0.36), rustGirderMat);
+      leg.position.set(dxC + ox * 0.72, 10.4, dzC + oz * 0.72);
+      leg.rotation.z = ox > 0 ? 0.1 : -0.1;
+      leg.rotation.x = oz > 0 ? -0.1 : 0.1;
+      g4.add(leg);
+    });
+    // Derrick cross-bracing rings & central rotary drill column
+    [6.8, 10.2, 13.6, 16.0].forEach((ry, idx) => {
+      const rw = 4.0 - idx * 0.65;
+      addSimBlock(stage, dxC, ry, dzC, rw, 0.28, rw, rustGirderMat, false, 0xf97316, 0.65);
+    });
+    const drillShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 12.2, 8), refinerySteelMat);
+    drillShaft.position.set(dxC, 10.4, dzC);
+    g4.add(drillShaft);
+    registerFlickerLight(4, dxC, 16.6, dzC, 0xf97316, 24, 1.7, 'red', 3.4, { isBeacon: true });
+    // West Ground Ramp climbing East onto Drill-Rig Fortress Roof
+    addWalkableRamp(stage, 9.2, 18.9, -27.8, -24.2, 0, 4.44, 'E', rustGirderMat, theme.accentHex, 0xf97316, 'Drill-Rig Ramp');
+
+    // OVERHEAD WALKABLE ORE-CONVEYOR CATWALK spanning across the Magma Trench (Ore Crusher <-> Drill-Rig)
+    // Short corner landing joining Crusher NE edge to Conveyor Bridge
+    addWalkableDeck(stage, -24.5, 4.44, -18.5, 5.2, 5.0, 0.3, gratingDeckMat, theme.accentHex, {
+      label: 'Conveyor Transfer Deck',
+      railings: [{ side: 'N', height: 1.0 }],
+      railMat: rustGirderMat,
+    });
+    addWalkableDeck(stage, -1.8, 4.44, -21.0, 41.2, 3.4, 0.32, gratingDeckMat, theme.accentHex, {
+      label: 'Overhead Ore Conveyor',
+      railings: [
+        { side: 'N', height: 1.0 },
+        { side: 'S', height: 1.0 },
+      ],
+      railMat: rustGirderMat,
+      pillars: [
+        [-16.5, -21.0],
+        [-6.5, -21.0],
+        [6.5, -21.0],
+      ],
+      pillarMat: rustGirderMat,
+    });
+
+    // 3) BLAST-SHELTER BUNKER (SE) — Reinforced Concrete & Basalt Bunker + Sloped Buttresses + North Ramp
+    addEnterableRoomShell(stage, blastSpec, basaltRockMat, darkConcreteMat, floorMat, theme.accentHex, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
+      roofRailings: [
+        { side: 'S', height: 1.0 },
+        { side: 'E', height: 1.0 },
+        { side: 'W', height: 1.0 },
+        { side: 'N', gapCenter: 28.0, gapWidth: 3.8, height: 1.0 },
+      ],
+    });
+    addWalkableRamp(stage, 26.2, 29.8, 10.8, 20.4, 0, 4.04, 'S', rustGirderMat, theme.accentHex, 0xf97316, 'Blast-Shelter Ramp');
+
+    // 4) QUARRY POWDER SHACK (SW) — Mining Depot + East Ramp
+    addEnterableRoomShell(stage, shackSpec, rustGirderMat, darkConcreteMat, floorMat, theme.accentHex, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
+      roofRailings: [
+        { side: 'N', height: 1.0 },
+        { side: 'S', height: 1.0 },
+        { side: 'W', height: 1.0 },
+        { side: 'E', gapCenter: 30.0, gapWidth: 3.6, height: 1.0 },
+      ],
+    });
+    addWalkableRamp(stage, -26.8, -18.2, 28.2, 31.8, 0, 4.04, 'W', rustGirderMat, theme.accentHex, 0xf97316, 'Powder Shack Ramp');
+
+    // Central Levitating Spinning Rift Singularity (`riftGroup` / `riftRings` preserved!)
+    addSimBlock(4, 0, 0.45, 0, 4.6, 0.9, 4.6, basaltRockMat, true, 0xf97316, 0.85);
     riftGroup.position.set(0, 5.2, 0);
     const riftCore = new THREE.Mesh(
       new THREE.IcosahedronGeometry(1.55, 0),
@@ -1438,7 +2599,7 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     );
     const riftCage = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.IcosahedronGeometry(2.05, 0)),
-      getEdgeLineMat(0xfdeaea, 0.9)
+      getEdgeLineMat(0xfdeaea, 0.85)
     );
     riftGroup.add(riftCore, riftCage);
 
@@ -1457,44 +2618,179 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     registerFlickerLight(4, 0, 5.8, 0, 0xf97316, 30, 1.9, 'red', 5.2, { isFire: true });
     trapExclCircles.push({ stage: 4, x: 0, z: 0, r: 6.2 });
 
-    // Jagged Faceted Obsidian-Wireframe Monolith Shards as tactical cover
+    // Jagged Stepped Basalt Quarry Rock Outcrops as Natural Mining Cover
     [
-      [-11, -11, 2.4, 3.8],
-      [11, -11, 2.4, 3.8],
-      [-11, 16, 2.2, 3.2],
-      [11, 16, 2.2, 3.2],
-      [-26, -12, 2.6, 4.4],
-      [26, 12, 2.6, 4.4],
-      [-10, 34, 4.8, 1.3],
-      [10, -34, 4.8, 1.3],
-    ].forEach(([sx, sz, sw, sh]) => {
-      addSimBlock(4, sx, sh / 2, sz, sw, sh, sw * 0.85, obsidianTrimMat, true, theme.accentHex, 0.92);
+      [11.5, -9.5, 3.2, 2.8, 2.6],
+      [14.0, 4.5, 2.8, 2.4, 4.2],
+      [-21.0, 18.0, 3.4, 2.6, 2.6],
+      [6.5, 24.5, 4.2, 1.6, 1.8],
+      [-20.5, -34.0, 3.8, 3.2, 3.2],
+    ].forEach(([rx, rz, rw, rh, rd]) => {
+      addSimBlock(4, rx, rh / 2, rz, rw, rh, rd, basaltRockMat, true, theme.accentHex, 0.38);
     });
-    addSimGantryArch(4, -16, 0, 9.4, 5.8, false, 0xe62e2e, 0xf97316);
-    addSimGantryArch(4, 16, 0, 9.4, 5.8, false, 0xe62e2e, 0xf97316);
   }
 
   // =========================================================================
-  // MAP 5: CRYO SPIRE OUTPOST — ZERO-KELVIN VECTOR GRID (Cardinal Bastion Layout)
+  // MAP 5: ARCTIC RADAR & ICEBREAKER DOCK — RADOME, SHIP HULL & POLAR BARRACKS
   // =========================================================================
   {
     const stage: MapStage = 5;
     const g5 = mapGroups[5];
     const theme = SECTOR_SIM_THEMES[5];
-    const { laneMat } = buildSimArenaFoundation(stage, 52.5, 22);
+    const { floorMat } = buildSimArenaFoundation(stage, 52.5, 22);
+    const [radomeSpec, shipSpec, barracksSpec, relaySpec] = theme.bunkers;
 
-    // Diagonal & Cardinal Zero-Kelvin Vector Lanes
-    const laneNS = new THREE.Mesh(new THREE.PlaneGeometry(8.4, 102), laneMat);
-    laneNS.rotation.x = -Math.PI / 2;
-    laneNS.position.y = 0.03;
-    const laneEW = new THREE.Mesh(new THREE.PlaneGeometry(8.4, 102), laneMat);
-    laneEW.rotation.x = -Math.PI / 2;
-    laneEW.rotation.z = Math.PI / 2;
-    laneEW.position.y = 0.04;
-    g5.add(laneNS, laneEW);
+    // Frozen Polar Drydock Ice Sheet under the Icebreaker Hull (SW)
+    const drydockIce = new THREE.Mesh(
+      new THREE.PlaneGeometry(38, 22),
+      new THREE.MeshStandardMaterial({ color: 0x1c2c3e, roughness: 0.32, metalness: 0.28, envMapIntensity: 0.45 })
+    );
+    drydockIce.rotation.x = -Math.PI / 2;
+    drydockIce.position.set(-20, 0.025, 27);
+    const dockEdge = new THREE.Mesh(
+      new THREE.PlaneGeometry(38.4, 0.25),
+      new THREE.MeshBasicMaterial({ color: 0x7dd3fc })
+    );
+    dockEdge.rotation.x = -Math.PI / 2;
+    dockEdge.position.set(-20, 0.036, 16.0);
+    g5.add(drydockIce, dockEdge);
 
-    // Central Levitating Cryo Crystalline Spire (`cryoGroup` / `cryoRings`)
-    addSimBlock(5, 0, 0.45, 0, 4.4, 0.9, 4.4, obsidianTrimMat, true, 0x7dd3fc, 0.95);
+    // 1) RADOME OBSERVATORY (NW) — Polar Fortress Base + Giant White Geodesic Radome Sphere + Twin Ramps
+    addEnterableRoomShell(stage, radomeSpec, arcticSnowSlateMat, darkConcreteMat, floorMat, theme.accentHex, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
+      roofRailings: [
+        { side: 'N', height: 1.0 },
+        { side: 'W', height: 1.0 },
+        { side: 'S', gapCenter: -30.4, gapWidth: 4.0, height: 1.0 },
+        { side: 'E', gapCenter: -24.0, gapWidth: 4.0, height: 1.0 },
+      ],
+    });
+    // Giant Geodesic White Radome perched on NW quadrant of Observatory Roof (leaves generous L-shaped firing deck!)
+    const radomePed = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 4.0, 1.3, 14), darkConcreteMat);
+    radomePed.position.set(-29.0, 4.9, -28.6);
+    const radomeSphere = new THREE.Mesh(new THREE.IcosahedronGeometry(4.4, 1), radomeWhiteMat);
+    radomeSphere.position.set(-29.0, 8.8, -28.6);
+    radomeSphere.castShadow = true;
+    const radomeWire = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.IcosahedronGeometry(4.46, 1)),
+      getEdgeLineMat(0x7dd3fc, 0.55)
+    );
+    radomeWire.position.copy(radomeSphere.position);
+    g5.add(radomePed, radomeSphere, radomeWire);
+    obstacles.push({ minX: -32.8, maxX: -25.2, minZ: -32.4, maxZ: -24.8, minY: 4.24, maxY: 13.0, mapStage: 5 });
+    registerFlickerLight(5, -29.0, 13.4, -28.6, 0xea580c, 22, 1.5, 'red', 3.0, { isBeacon: true });
+    // Twin Ramps up to Radome Observatory Deck (y = 4.24)
+    addWalkableRamp(stage, -17.8, -8.4, -25.8, -22.2, 0, 4.24, 'W', arcticSnowSlateMat, theme.accentHex, 0x7dd3fc, 'Radome East Ramp');
+    addWalkableRamp(stage, -32.2, -28.6, -18.8, -9.4, 0, 4.24, 'N', arcticSnowSlateMat, theme.accentHex, 0x7dd3fc, 'Radome South Ramp');
+
+    // 2) ICEBREAKER VESSEL HULL (SW) — Naval Hull + Pointed Bow + Walkable Main Deck + Elevated Captain's Bridge + Gangplank
+    addEnterableRoomShell(stage, shipSpec, shipHullNavyMat, gratingDeckMat, floorMat, theme.accentHex, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
+      solidSides: ['S', 'W'],
+      roofRailings: [
+        { side: 'S', height: 0.96 },
+        { side: 'W', height: 0.96 },
+        { side: 'E', height: 0.96 },
+        { side: 'N', gapCenter: -15.0, gapWidth: 4.0, height: 0.96 },
+      ],
+    });
+    // Bold International Arctic Orange Hull Stripe along North & South Hull Flanks
+    const hullStripeN = new THREE.Mesh(getBoxGeo(22.2, 0.52, 0.14), arcticOrangeMat);
+    hullStripeN.position.set(-22, 1.9, 21.44);
+    const hullStripeS = hullStripeN.clone();
+    hullStripeS.position.z = 32.56;
+    g5.add(hullStripeN, hullStripeS);
+    // Pointed Tapered Icebreaker Bow projecting East (x = -11 to -5.5)
+    addSimBlock(stage, -9.4, 1.55, 27.0, 3.2, 3.1, 7.8, shipHullNavyMat, true, theme.accentHex, 0.48);
+    addSimBlock(stage, -6.9, 1.65, 27.0, 2.4, 3.3, 4.2, arcticOrangeMat, true, theme.accentHex, 0.55);
+    addWalkableDeck(stage, -8.5, 3.04, 27.0, 4.8, 7.6, 0.28, gratingDeckMat, theme.accentHex, {
+      label: 'Icebreaker Forecastle',
+      railings: [
+        { side: 'N', height: 0.92 },
+        { side: 'S', height: 0.92 },
+        { side: 'E', height: 0.92 },
+      ],
+      railMat: arcticOrangeMat,
+    });
+    // Elevated Aft Captain's Bridge Deck (y = 5.44) on West Stern + Companionway Ramp from Main Deck (3.04 -> 5.44)
+    addSimBlock(stage, -29.4, 4.2, 27.0, 6.4, 2.3, 8.8, radomeWhiteMat, true, theme.accentHex, 0.45);
+    addWalkableDeck(stage, -29.4, 5.44, 27.0, 6.8, 9.2, 0.28, darkConcreteMat, theme.accentHex, {
+      label: 'Icebreaker Bridge',
+      railings: [
+        { side: 'W', height: 0.96 },
+        { side: 'N', height: 0.96 },
+        { side: 'S', height: 0.96 },
+        { side: 'E', gapCenter: 24.4, gapWidth: 3.2, height: 0.96 },
+      ],
+      railMat: arcticOrangeMat,
+    });
+    // Bridge Radar Mast & Funnel Smokestack
+    addSimBlock(stage, -31.2, 7.2, 29.4, 1.5, 3.4, 1.8, arcticOrangeMat, true, theme.accentHex, 0.55);
+    // Boarding Gangplank Ramp (y = 0 -> 3.04) & Bridge Companionway Ramp (y = 3.04 -> 5.44)
+    addWalkableRamp(stage, -16.8, -13.2, 14.4, 21.9, 0, 3.04, 'S', arcticOrangeMat, theme.accentHex, 0xfdeaea, 'Ship Gangplank');
+    addWalkableRamp(stage, -26.4, -20.6, 22.8, 26.0, 3.04, 5.44, 'W', gratingDeckMat, theme.accentHex, 0x7dd3fc, 'Bridge Companionway');
+
+    // 3) POLAR BARRACKS (East) — Aerodynamic Snow-Shed Roof + 24m Walkable West Balcony + Heated Pipeline Catwalk
+    addEnterableRoomShell(stage, barracksSpec, arcticSnowSlateMat, darkConcreteMat, floorMat, theme.accentHex, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
+      skipRoof: true,
+    });
+    // Walkable West Balcony Deck (y = 4.24)
+    addWalkableDeck(stage, 28.6, 4.24, barracksSpec.cz, 7.4, 24.4, 0.3, gratingDeckMat, theme.accentHex, {
+      label: 'Polar Barracks Deck',
+      railings: [
+        { side: 'W', height: 1.0 },
+        { side: 'N', gapCenter: 26.8, gapWidth: 3.8, height: 1.0 },
+        { side: 'S', gapCenter: 27.0, gapWidth: 3.8, height: 1.0 },
+      ],
+      railMat: arcticSnowSlateMat,
+    });
+    // Angled Snow-Shed Arctic Roof Wedge capping the East half of the Barracks
+    const snowRoof = new THREE.Mesh(getBoxGeo(7.0, 0.34, 24.4), arcticSnowSlateMat);
+    snowRoof.position.set(35.4, 5.4, barracksSpec.cz);
+    snowRoof.rotation.z = -0.34;
+    const srEdge = new THREE.LineSegments(getBoxEdges(7.0, 0.34, 24.4), getEdgeLineMat(0x7dd3fc, 0.45));
+    snowRoof.add(srEdge);
+    g5.add(snowRoof);
+    // Bright Orange Thermal Accent Strips along Barracks West Wall
+    [-6, 4, 14].forEach((bz) => {
+      const strip = new THREE.Mesh(getBoxGeo(0.16, 3.8, 0.9), arcticOrangeMat);
+      strip.position.set(25.44, 2.0, bz);
+      g5.add(strip);
+    });
+    // South Ramp climbing North onto Polar Barracks Deck
+    addWalkableRamp(stage, 25.2, 28.8, 15.8, 25.0, 0, 4.24, 'N', gratingDeckMat, theme.accentHex, 0x7dd3fc, 'Barracks South Ramp');
+
+    // 4) WEATHER RELAY POST (NE) + Heated Pipeline Catwalk linking Barracks <-> Relay + West Ramp
+    addEnterableRoomShell(stage, relaySpec, arcticSnowSlateMat, darkConcreteMat, floorMat, theme.accentHex, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
+      roofRailings: [
+        { side: 'N', height: 1.0 },
+        { side: 'E', height: 1.0 },
+        { side: 'W', gapCenter: -32.0, gapWidth: 3.8, height: 1.0 },
+        { side: 'S', gapCenter: 26.8, gapWidth: 3.8, height: 1.0 },
+      ],
+    });
+    // Weather Station Anemometer & Comms Mast on NE roof corner
+    addSimBlock(stage, 27.4, 6.8, -34.6, 0.45, 5.4, 0.45, arcticOrangeMat, true, theme.accentHex, 0.65);
+    addWalkableRamp(stage, 10.0, 19.0, -33.8, -30.2, 0, 4.04, 'E', arcticSnowSlateMat, theme.accentHex, 0x7dd3fc, 'Weather Relay Ramp');
+    // Heated Utility Pipeline Catwalk connecting Polar Barracks (-8) <-> Weather Relay Post (-27.25)
+    addWalkableDeck(stage, 26.8, 4.14, -17.6, 3.4, 19.8, 0.3, gratingDeckMat, theme.accentHex, {
+      label: 'Heated Pipeline Catwalk',
+      railings: [
+        { side: 'W', height: 0.98 },
+        { side: 'E', height: 0.98 },
+      ],
+      pillars: [
+        [26.8, -14.0],
+        [26.8, -22.0],
+      ],
+      pillarMat: arcticSnowSlateMat,
+    });
+    // Insulated Orange Arctic Heating Pipe running along the East flank of the Catwalk
+    const heatPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 20.4, 10), arcticOrangeMat);
+    heatPipe.rotation.x = Math.PI / 2;
+    heatPipe.position.set(29.0, 3.9, -17.6);
+    g5.add(heatPipe);
+
+    // Central Levitating Cryo Crystalline Spire (`cryoGroup` / `cryoRings` preserved!)
+    addSimBlock(5, 0, 0.45, 0, 4.4, 0.9, 4.4, arcticSnowSlateMat, true, 0x7dd3fc, 0.85);
     cryoGroup.position.set(0, 5.4, 0);
     const cryoCore = new THREE.Mesh(
       new THREE.OctahedronGeometry(1.75, 0),
@@ -1509,7 +2805,7 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     cryoCore.scale.set(0.85, 1.55, 0.85);
     const cryoWire = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.OctahedronGeometry(2.1, 0)),
-      getEdgeLineMat(0xe62e2e, 0.88)
+      getEdgeLineMat(0xe62e2e, 0.8)
     );
     cryoWire.scale.set(0.85, 1.55, 0.85);
     cryoGroup.add(cryoCore, cryoWire);
@@ -1529,77 +2825,163 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     registerFlickerLight(5, 0, 6.0, 0, 0x7dd3fc, 28, 1.8, 'cyan', 5.0, { isBeacon: true });
     trapExclCircles.push({ stage: 5, x: 0, z: 0, r: 6.2 });
 
-    // Faceted Cryo Barricades & Corner Relay Spires (since Bunkers sit on N/S/E/W cardinals!)
-    [
-      [-14, -14],
-      [14, -14],
-      [-14, 14],
-      [14, 14],
-    ].forEach(([cx, cz]) => {
-      addSimCoverWall(5, cx, cz, 4.4, 1.0, 0x7dd3fc, 0xe62e2e);
-    });
-    [
-      [-40, -40],
-      [40, -40],
-      [-40, 40],
-      [40, 40],
-    ].forEach(([sx, sz]) => {
-      const spire = new THREE.Mesh(new THREE.ConeGeometry(2.6, 9.5, 6), obsidianTrimMat);
-      spire.position.set(sx, 4.75, sz);
-      const sWire = new THREE.LineSegments(
-        new THREE.EdgesGeometry(new THREE.ConeGeometry(2.66, 9.6, 6)),
-        getEdgeLineMat(theme.accentHex, 0.9)
-      );
-      sWire.position.set(sx, 4.75, sz);
-      g5.add(spire, sWire);
-      obstacles.push({ minX: sx - 2.6, maxX: sx + 2.6, minZ: sz - 2.6, maxZ: sz + 2.6, minY: 0, maxY: 9.5, mapStage: 5 });
-      trapExclCircles.push({ stage: 5, x: sx, z: sz, r: 4.0 });
-    });
-    addSimGantryArch(5, 0, -20, 9.4, 5.5, true, 0x7dd3fc, 0xe62e2e);
-    addSimGantryArch(5, 0, 22, 9.4, 5.5, true, 0x7dd3fc, 0xe62e2e);
+    // Polar Orange Shipping Containers & Glacial Ice-Ridge Barricades as Ground Cover
+    addSimBlock(5, 13.5, 1.15, 10.5, 2.4, 2.3, 5.2, arcticOrangeMat, true, 0x7dd3fc, 0.45);
+    addSimBlock(5, -14.5, 1.15, -4.0, 4.6, 1.5, 1.6, arcticSnowSlateMat, true, 0x7dd3fc, 0.45);
+    addSimBlock(5, 8.5, 0.9, -22.5, 4.4, 1.8, 1.4, arcticSnowSlateMat, true, 0x7dd3fc, 0.45);
+    addSimBlock(5, 8.0, 0.9, 34.0, 4.8, 1.8, 1.5, shipHullNavyMat, true, 0x7dd3fc, 0.45);
   }
 
   // =========================================================================
-  // MAP 6: ASTRAL VOID SANCTUARY — DUAL-BOSS ORBIT MATRIX
+  // MAP 6: BRUTALIST OBSERVATORY CITADEL — COLONNADE, VIADUCT, ZIGGURAT & DOME
   // =========================================================================
   {
     const stage: MapStage = 6;
     const g6 = mapGroups[6];
     const theme = SECTOR_SIM_THEMES[6];
-    const { laneMat } = buildSimArenaFoundation(stage, 52.5, 22);
+    const { floorMat } = buildSimArenaFoundation(stage, 52.5, 22);
+    const [colonnadeSpec, viaductSpec, zigguratSpec, obsSpec] = theme.bunkers;
 
-    // Grand Circular Boss Crucible Floor Ring + Radial Vector Aisles
+    // Monumental Astronomical Meridian Floor Dial (centered at 0,0)
     const crucibleRing = new THREE.Mesh(
-      new THREE.RingGeometry(12.5, 24.5, 36),
-      new THREE.MeshStandardMaterial({ color: 0x160a22, roughness: 0.55, metalness: 0.42 })
+      new THREE.RingGeometry(11.5, 21.5, 40),
+      new THREE.MeshStandardMaterial({ color: 0x191224, roughness: 0.62, metalness: 0.34, envMapIntensity: 0.35 })
     );
     crucibleRing.rotation.x = -Math.PI / 2;
-    crucibleRing.position.y = 0.03;
+    crucibleRing.position.y = 0.025;
     const cEdgeA = new THREE.Mesh(
-      new THREE.RingGeometry(12.2, 12.6, 36),
-      new THREE.MeshBasicMaterial({ color: 0xe62e2e, side: THREE.DoubleSide })
+      new THREE.RingGeometry(11.3, 11.65, 40),
+      new THREE.MeshBasicMaterial({ color: 0xc084fc, side: THREE.DoubleSide })
     );
     cEdgeA.rotation.x = -Math.PI / 2;
-    cEdgeA.position.y = 0.045;
+    cEdgeA.position.y = 0.038;
     const cEdgeB = new THREE.Mesh(
-      new THREE.RingGeometry(24.3, 24.75, 36),
+      new THREE.RingGeometry(21.3, 21.7, 40),
       new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide })
     );
     cEdgeB.rotation.x = -Math.PI / 2;
-    cEdgeB.position.y = 0.045;
+    cEdgeB.position.y = 0.038;
     g6.add(crucibleRing, cEdgeA, cEdgeB);
 
-    const laneNS = new THREE.Mesh(new THREE.PlaneGeometry(8.8, 104), laneMat);
-    laneNS.rotation.x = -Math.PI / 2;
-    laneNS.position.y = 0.025;
-    const laneEW = new THREE.Mesh(new THREE.PlaneGeometry(8.8, 104), laneMat);
-    laneEW.rotation.x = -Math.PI / 2;
-    laneEW.rotation.z = Math.PI / 2;
-    laneEW.position.y = 0.034;
-    g6.add(laneNS, laneEW);
+    // 1) ARCHED COLONNADE (NW) — Monumental 22m Brutalist Sanctuary + 6-Pillar Brass Colonnade + Twin Grand Ramps
+    addEnterableRoomShell(stage, colonnadeSpec, brutalistStoneMat, darkConcreteMat, floorMat, theme.accentHex, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
+      roofRailings: [
+        { side: 'N', height: 1.08 },
+        { side: 'E', gapCenter: -29.0, gapWidth: 4.4, height: 1.08 },
+        { side: 'W', gapCenter: -29.0, gapWidth: 4.4, height: 1.08 },
+      ],
+    });
+    // Monumental 6-Pillar Colonnade Arcade projecting along South face
+    [-31, -27.4, -23.8, -20.2, -16.6, -13.0].forEach((px) => {
+      addSimBlock(stage, px, 2.2, -21.8, 0.85, 4.4, 0.85, brutalistStoneMat, true, theme.accentHex, 0.42);
+      const cap = new THREE.Mesh(getBoxGeo(1.05, 0.24, 1.05), observatoryBrassMat);
+      cap.position.set(px, 4.2, -21.8);
+      g6.add(cap);
+    });
+    // Overhanging Colonnade Arcade Promenade Slab
+    addWalkableDeck(stage, -22.0, 4.64, -22.2, 22.6, 2.4, 0.34, brutalistStoneMat, theme.accentHex, {
+      label: 'Colonnade Promenade',
+      railings: [{ side: 'S', height: 0.98 }],
+      railMat: brutalistStoneMat,
+    });
+    // East & West Grand Brutalist Ramps climbing flush onto Arched Colonnade (y = 4.64)
+    addWalkableRamp(stage, -11.4, -2.0, -30.8, -27.2, 0, 4.64, 'W', brutalistStoneMat, theme.accentHex, 0xfacc15, 'Colonnade East Ramp');
+    addWalkableRamp(stage, -42.4, -32.6, -30.8, -27.2, 0, 4.64, 'E', brutalistStoneMat, theme.accentHex, 0xfacc15, 'Colonnade West Ramp');
 
-    // Central Nested Astrolabe Wireframe Crucible (`voidGroup` / `voidRings`)
-    addSimBlock(6, 0, 0.5, 0, 4.8, 1.0, 4.8, obsidianTrimMat, true, 0xfacc15, 0.95);
+    // 2) TWIN-BRIDGE VIADUCT (East) — Vaulted Brutalist Viaduct Hall + 26m Elevated Deck + South Arch Skybridge to Observatory
+    addEnterableRoomShell(stage, viaductSpec, brutalistStoneMat, darkConcreteMat, floorMat, theme.accentHex, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
+      roofRailings: [
+        { side: 'E', height: 1.06 },
+        { side: 'W', height: 1.06 },
+        { side: 'N', gapCenter: 30.6, gapWidth: 4.0, height: 1.06 },
+        { side: 'S', gapCenter: 28.5, gapWidth: 4.6, height: 1.06 },
+      ],
+    });
+    // Brutalist Exterior Buttress Ribs with Brass Caps along West Viaduct Facade
+    [-14, -8, 0, 6].forEach((vz) => {
+      addSimBlock(stage, 24.4, 2.2, vz, 0.9, 4.4, 0.9, brutalistStoneMat, true, theme.accentHex, 0.45);
+      const ribCap = new THREE.Mesh(getBoxGeo(1.05, 0.24, 1.05), observatoryBrassMat);
+      ribCap.position.set(24.4, 4.3, vz);
+      g6.add(ribCap);
+    });
+    // North Viaduct Access Ramp
+    addWalkableRamp(stage, 28.8, 32.4, -26.5, -16.6, 0, 4.64, 'S', brutalistStoneMat, theme.accentHex, 0xfacc15, 'Viaduct North Ramp');
+    // Elevated Arch Skybridge linking Viaduct South edge (z = 9) <-> Slit-Dome Observatory North edge (z = 21)
+    addWalkableDeck(stage, 28.5, 4.64, 15.0, 4.4, 12.8, 0.36, brutalistStoneMat, theme.accentHex, {
+      label: 'Citadel Arch Skybridge',
+      railings: [
+        { side: 'W', height: 1.02 },
+        { side: 'E', height: 1.02 },
+      ],
+      pillars: [
+        [26.8, 15.0],
+        [30.2, 15.0],
+      ],
+      pillarMat: brutalistStoneMat,
+    });
+
+    // 3) STEPPED ZIGGURAT (SW) — 3-Tier Climbable Brutalist Pyramid (Ground -> Tier 1 at 4.44 -> Tier 2 at 6.84!)
+    addEnterableRoomShell(stage, zigguratSpec, brutalistStoneMat, darkConcreteMat, floorMat, theme.accentHex, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
+      roofRailings: [
+        { side: 'S', height: 1.0 },
+        { side: 'W', height: 1.0 },
+        { side: 'E', height: 1.0 },
+        { side: 'N', gapCenter: -26.0, gapWidth: 4.0, height: 1.0 },
+      ],
+    });
+    // Lower Ziggurat Ramp (Ground -> Tier 1 at y = 4.44)
+    addWalkableRamp(stage, -27.8, -24.2, 9.2, 18.8, 0, 4.44, 'S', brutalistStoneMat, theme.accentHex, 0xfacc15, 'Ziggurat Tier-1 Ramp');
+    // Tier 2 Monumental Pyramid Block + Upper Firing Terrace at y = 6.84
+    addSimBlock(stage, -27.5, 5.5, 27.5, 9.2, 2.2, 8.2, brutalistStoneMat, true, theme.accentHex, 0.55);
+    addWalkableDeck(stage, -27.5, 6.84, 27.5, 9.6, 8.6, 0.28, darkConcreteMat, 0xfacc15, {
+      label: 'Ziggurat Summit Deck',
+      railings: [
+        { side: 'N', height: 0.96 },
+        { side: 'S', height: 0.96 },
+        { side: 'W', height: 0.96 },
+        { side: 'E', gapCenter: 27.1, gapWidth: 3.6, height: 0.96 },
+      ],
+      railMat: brutalistStoneMat,
+    });
+    // Upper Ziggurat Ramp (Tier 1 at 4.44 -> Tier 2 Summit at 6.84!)
+    addWalkableRamp(stage, -23.2, -18.0, 25.4, 28.8, 4.44, 6.84, 'W', brutalistStoneMat, 0xfacc15, 0xc084fc, 'Ziggurat Summit Ramp');
+    // Brass Astronomical Sundial Obelisk crowning the SW corner of Ziggurat Summit
+    addSimBlock(stage, -30.6, 8.5, 30.2, 1.2, 3.2, 1.2, observatoryBrassMat, true, 0xc084fc, 0.7);
+
+    // 4) SLIT-DOME OBSERVATORY (SE) — Brutalist Stone Drum + Brass Slit Observatory Dome + Giant Refractor Telescope
+    addEnterableRoomShell(stage, obsSpec, brutalistStoneMat, darkConcreteMat, floorMat, theme.accentHex, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
+      roofRailings: [
+        { side: 'S', height: 1.0 },
+        { side: 'E', height: 1.0 },
+        { side: 'N', gapCenter: 28.5, gapWidth: 4.6, height: 1.0 },
+        { side: 'W', gapCenter: 30.7, gapWidth: 3.8, height: 1.0 },
+      ],
+    });
+    // Slit Observatory Dome & Angled Brass Telescope perched on center-SE of Observatory Roof
+    const obsDomeL = new THREE.Mesh(
+      new THREE.SphereGeometry(4.2, 14, 10, 0.25, Math.PI * 0.85, 0, Math.PI * 0.5),
+      brutalistStoneMat
+    );
+    obsDomeL.position.set(27.0, 4.44, 29.0);
+    const obsDomeR = new THREE.Mesh(
+      new THREE.SphereGeometry(4.2, 14, 10, Math.PI + 0.25, Math.PI * 0.85, 0, Math.PI * 0.5),
+      brutalistStoneMat
+    );
+    obsDomeR.position.set(27.0, 4.44, 29.0);
+    const obsRingBrass = new THREE.Mesh(new THREE.TorusGeometry(4.22, 0.16, 8, 24), observatoryBrassMat);
+    obsRingBrass.rotation.x = Math.PI / 2;
+    obsRingBrass.position.set(27.0, 4.55, 29.0);
+    const telescope = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.62, 6.2, 12), observatoryBrassMat);
+    telescope.position.set(26.2, 7.6, 28.0);
+    telescope.rotation.z = 0.45;
+    telescope.rotation.x = -0.52;
+    g6.add(obsDomeL, obsDomeR, obsRingBrass, telescope);
+    obstacles.push({ minX: 23.4, maxX: 30.6, minZ: 25.4, maxZ: 32.6, minY: 4.44, maxY: 8.8, mapStage: 6 });
+    // West Observatory Access Ramp
+    addWalkableRamp(stage, 10.0, 19.4, 29.0, 32.4, 0, 4.44, 'E', brutalistStoneMat, theme.accentHex, 0xfacc15, 'Observatory West Ramp');
+
+    // Central Nested Astrolabe Wireframe Crucible (`voidGroup` / `voidRings` preserved!)
+    addSimBlock(6, 0, 0.5, 0, 4.8, 1.0, 4.8, brutalistStoneMat, true, 0xfacc15, 0.85);
     voidGroup.position.set(0, 6.2, 0);
     const voidCore = new THREE.Mesh(
       new THREE.IcosahedronGeometry(1.65, 1),
@@ -1627,26 +3009,24 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     registerFlickerLight(6, 0, 6.6, 0, 0xc084fc, 32, 1.95, 'purple', 5.6, { isBeacon: true });
     trapExclCircles.push({ stage: 6, x: 0, z: 0, r: 6.4 });
 
-    // Floating Wireframe Astral Obelisks & Wide Boss-Kiting Cover
+    // Asymmetric Brass-Ringed Astronomical Monoliths & Meridian Stone Cover Walls
     [
-      [-17, -17],
-      [17, -17],
-      [-17, 17],
-      [17, 17],
+      [-16.5, -9.5],
+      [15.5, -13.5],
+      [-12.5, 19.5],
+      [15.5, 16.5],
     ].forEach(([ox, oz]) => {
-      addSimBlock(6, ox, 2.6, oz, 2.0, 5.2, 2.0, obsidianTrimMat, true, 0xc084fc, 0.92);
+      addSimBlock(6, ox, 2.4, oz, 1.8, 4.8, 1.8, brutalistStoneMat, true, 0xc084fc, 0.65);
       const obRing = new THREE.Mesh(
-        new THREE.TorusGeometry(1.65, 0.08, 6, 16),
-        new THREE.MeshBasicMaterial({ color: 0xfacc15 })
+        new THREE.TorusGeometry(1.45, 0.08, 6, 16),
+        observatoryBrassMat
       );
       obRing.rotation.x = Math.PI / 2;
-      obRing.position.set(ox, 4.4, oz);
+      obRing.position.set(ox, 4.2, oz);
       g6.add(obRing);
     });
-    addSimCoverWall(6, -12, 28, 4.8, 0.95, 0xe62e2e, theme.accentHex);
-    addSimCoverWall(6, 12, -28, 4.8, 0.95, 0xe62e2e, theme.accentHex);
-    addSimGantryArch(6, 0, -24, 9.8, 6.0, true, 0xc084fc, 0xfacc15);
-    addSimGantryArch(6, 0, 24, 9.8, 6.0, true, 0xc084fc, 0xfacc15);
+    addSimBlock(6, -12.0, 0.75, 29.0, 4.6, 1.5, 1.1, brutalistStoneMat, true, 0xfacc15, 0.45);
+    addSimBlock(6, 12.0, 0.75, -28.0, 4.6, 1.5, 1.1, brutalistStoneMat, true, 0xfacc15, 0.45);
   }
 
   // =========================================================================
@@ -1656,7 +3036,17 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     const stage: MapStage = 7;
     const g7 = mapGroups[7];
     const theme = SECTOR_SIM_THEMES[7];
-    const { laneMat } = buildSimArenaFoundation(stage, 112.5, 44);
+    const { laneMat, floorMat, roofMat } = buildSimArenaFoundation(stage, 112.5, 44);
+    const [
+      relayCitadelSpec,
+      freightDepotSpec,
+      railYardSpec,
+      commandRidgeSpec,
+      outpostHubSpec,
+      overpassTowerSpec,
+      watchVaultSpec,
+      fuelRefinerySpec,
+    ] = theme.bunkers;
 
     // Main Valley Macro-Grid Highways (N-S & E-W) + 4 Diagonal Tactical Vector Spurs
     const hwyNS = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 224), laneMat);
@@ -1684,6 +3074,244 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       spur.rotation.z = rot;
       spur.position.set(sx, 0.024, sz);
       g7.add(spur);
+    });
+
+    // 1) NORTH RELAY CITADEL (NW) — Frontier Radar Fortress + Giant Tilted Parabolic Dish + Twin Ramps
+    addEnterableRoomShell(stage, relayCitadelSpec, concreteMat, darkConcreteMat, floorMat, 0xe62e2e, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
+      roofRailings: [
+        { side: 'N', height: 1.04 },
+        { side: 'S', height: 1.04 },
+        { side: 'W', gapCenter: -58.0, gapWidth: 4.2, height: 1.04 },
+        { side: 'E', gapCenter: -58.0, gapWidth: 4.2, height: 1.04 },
+      ],
+    });
+    // Giant Frontier Parabolic Radar Dish perched on NW roof quadrant (leaves broad firing deck open!)
+    const dishPed = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 2.0, 2.8, 10), obsidianTrimMat);
+    dishPed.position.set(-59.5, 6.0, -61.5);
+    const dishBowl = new THREE.Mesh(
+      new THREE.SphereGeometry(3.4, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.42),
+      rustGirderMat
+    );
+    dishBowl.position.set(-59.5, 8.2, -61.5);
+    dishBowl.rotation.x = 0.78;
+    dishBowl.rotation.z = -0.35;
+    const dishRim = new THREE.Mesh(new THREE.TorusGeometry(3.32, 0.14, 8, 20), new THREE.MeshBasicMaterial({ color: theme.accentHex }));
+    dishRim.position.set(-59.2, 8.5, -60.6);
+    dishRim.rotation.x = Math.PI / 2 + 0.78;
+    dishRim.rotation.y = -0.35;
+    const dishFeed = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 3.2, 8), gunmetalMat);
+    dishFeed.position.set(-58.8, 9.2, -59.9);
+    dishFeed.rotation.x = 0.78;
+    g7.add(dishPed, dishBowl, dishRim, dishFeed);
+    obstacles.push({ minX: -62.2, maxX: -56.8, minZ: -64.2, maxZ: -58.8, minY: 4.64, maxY: 10.6, mapStage: 7 });
+    registerFlickerLight(7, -58.8, 10.8, -59.9, 0xf59e0b, 26, 1.6, 'amber', 3.4, { isBeacon: true });
+    addWalkableRamp(stage, -74.0, -63.6, -59.8, -56.2, 0, 4.64, 'E', concreteMat, 0xe62e2e, theme.accentHex, 'Relay Citadel West Ramp');
+    addWalkableRamp(stage, -44.4, -34.0, -59.8, -56.2, 0, 4.64, 'W', concreteMat, 0xe62e2e, theme.accentHex, 'Relay Citadel East Ramp');
+
+    // 2) EAST SUPPLY BASTION & FREIGHT DEPOT (NE) — Armored Terminal + 21m Freight Sky-Catwalk + Stacked Containers
+    addEnterableRoomShell(stage, freightDepotSpec, corrugatedSteelMat, gratingDeckMat, floorMat, 0xe62e2e, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
+      roofRailings: [
+        { side: 'N', height: 1.02 },
+        { side: 'E', height: 1.02 },
+        { side: 'W', gapCenter: -56.0, gapWidth: 4.2, height: 1.02 },
+        { side: 'S', gapCenter: 62.0, gapWidth: 4.6, height: 1.02 },
+      ],
+    });
+    // Stacked Freight Containers flanking East side of depot
+    addSimBlock(stage, 75.5, 1.35, -59.5, 3.2, 2.7, 7.6, rustGirderMat, true, theme.accentHex, 0.52);
+    addSimBlock(stage, 75.5, 1.35, -50.8, 3.2, 2.7, 7.6, corrugatedSteelMat, true, 0xe62e2e, 0.52);
+    addSimBlock(stage, 75.5, 4.05, -55.2, 3.2, 2.7, 7.6, arcticOrangeMat, true, theme.accentHex, 0.58);
+    // West Ground Ramp + South 21m Walkable Freight Sky-Catwalk + South Overlook Ramp
+    addWalkableRamp(stage, 43.2, 53.4, -57.8, -54.2, 0, 4.44, 'E', gratingDeckMat, 0xe62e2e, theme.accentHex, 'Freight Depot West Ramp');
+    addWalkableDeck(stage, 62.0, 4.44, -38.4, 4.4, 21.2, 0.32, gratingDeckMat, theme.accentHex, {
+      label: 'Freight Sky-Catwalk',
+      railings: [
+        { side: 'W', height: 0.98 },
+        { side: 'E', height: 0.98 },
+      ],
+      pillars: [
+        [60.2, -39.0],
+        [63.8, -39.0],
+        [60.2, -29.5],
+        [63.8, -29.5],
+      ],
+      pillarMat: rustGirderMat,
+    });
+    addWalkableRamp(stage, 60.2, 63.8, -28.2, -18.4, 0, 4.44, 'N', gratingDeckMat, 0xe62e2e, theme.accentHex, 'Freight Catwalk South Ramp');
+
+    // 3) WEST RAIL-GRID YARD & GANTRY CRANE (SW) — Locomotive Hall + Rail Siding + Overhead Steel Gantry Crane + Twin Ramps
+    addEnterableRoomShell(stage, railYardSpec, refinerySteelMat, gratingDeckMat, floorMat, 0xe62e2e, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
+      roofRailings: [
+        { side: 'S', height: 1.02 },
+        { side: 'W', height: 1.02 },
+        { side: 'N', gapCenter: -64.0, gapWidth: 4.2, height: 1.02 },
+        { side: 'E', gapCenter: 52.0, gapWidth: 4.2, height: 1.02 },
+      ],
+    });
+    // Parallel Steel Rail Tracks + 2 Armored Flatbed Cargo Railcars + Towering Amber Gantry Crane south of hall (z = 66)
+    [-64, -64].forEach((_, idx) => {
+      const rail = new THREE.Mesh(getBoxGeo(34, 0.14, 0.22), gunmetalMat);
+      rail.position.set(-64, 0.08, idx === 0 ? 64.6 : 67.4);
+      g7.add(rail);
+    });
+    addSimBlock(stage, -71.5, 1.35, 66.0, 10.5, 2.5, 3.2, rustGirderMat, true, theme.accentHex, 0.52);
+    addSimBlock(stage, -56.5, 1.55, 66.0, 10.5, 2.9, 3.2, refinerySteelMat, true, 0xe62e2e, 0.52);
+    // Overhead Steel Gantry Crane Arch framing the railcars
+    addSimBlock(stage, -74.5, 5.2, 62.6, 1.1, 10.4, 1.1, arcticOrangeMat, true, theme.accentHex, 0.58);
+    addSimBlock(stage, -74.5, 5.2, 69.4, 1.1, 10.4, 1.1, arcticOrangeMat, true, theme.accentHex, 0.58);
+    addSimBlock(stage, -53.5, 5.2, 62.6, 1.1, 10.4, 1.1, arcticOrangeMat, true, theme.accentHex, 0.58);
+    addSimBlock(stage, -53.5, 5.2, 69.4, 1.1, 10.4, 1.1, arcticOrangeMat, true, theme.accentHex, 0.58);
+    addSimBlock(stage, -64.0, 10.5, 66.0, 23.0, 1.1, 7.6, rustGirderMat, false, theme.accentHex, 0.72, false);
+    addWalkableRamp(stage, -65.8, -62.2, 35.2, 45.4, 0, 4.44, 'S', gratingDeckMat, 0xe62e2e, theme.accentHex, 'Rail Yard North Ramp');
+    addWalkableRamp(stage, -54.4, -44.6, 50.2, 53.8, 0, 4.44, 'W', gratingDeckMat, 0xe62e2e, theme.accentHex, 'Rail Yard East Ramp');
+
+    // 4) SOUTH COMMAND RIDGE (SE) — 2-Tier Sovereign Watch Fortress (Ground -> Tier 1 at 4.64 -> Tier 2 Sniper Deck at 7.04!)
+    addEnterableRoomShell(stage, commandRidgeSpec, concreteMat, darkConcreteMat, floorMat, 0xe62e2e, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
+      roofRailings: [
+        { side: 'S', height: 1.04 },
+        { side: 'E', height: 1.04 },
+        { side: 'N', gapCenter: 54.0, gapWidth: 4.2, height: 1.04 },
+        { side: 'W', gapCenter: 54.0, gapWidth: 4.2, height: 1.04 },
+      ],
+    });
+    // Tier-2 Elevated Sovereign Command Deck at y = 7.04 + Upper Ramp
+    addSimBlock(stage, 61.0, 5.8, 61.0, 9.8, 2.3, 8.2, darkConcreteMat, true, theme.accentHex, 0.55);
+    addWalkableDeck(stage, 61.0, 7.04, 61.0, 10.2, 8.6, 0.28, roofMat, 0xe62e2e, {
+      label: 'Command Ridge Summit',
+      railings: [
+        { side: 'N', height: 0.98 },
+        { side: 'S', height: 0.98 },
+        { side: 'E', height: 0.98 },
+        { side: 'W', gapCenter: 60.6, gapWidth: 3.6, height: 0.98 },
+      ],
+      railMat: darkConcreteMat,
+    });
+    // Rooftop Comms Spire on SE corner of Tier-2 Summit
+    addSimBlock(stage, 64.4, 9.6, 63.8, 0.7, 5.2, 0.7, obsidianTrimMat, true, theme.accentHex, 0.85);
+    registerFlickerLight(7, 64.4, 12.6, 63.8, 0xe62e2e, 24, 1.5, 'red', 3.2, { isBeacon: true });
+    addWalkableRamp(stage, 52.2, 55.8, 40.4, 50.4, 0, 4.64, 'S', concreteMat, 0xe62e2e, theme.accentHex, 'Command Ridge North Ramp');
+    addWalkableRamp(stage, 39.2, 49.4, 52.2, 55.8, 0, 4.64, 'E', concreteMat, 0xe62e2e, theme.accentHex, 'Command Ridge West Ramp');
+    addWalkableRamp(stage, 50.8, 56.4, 59.0, 62.2, 4.64, 7.04, 'E', gratingDeckMat, theme.accentHex, 0xfdeaea, 'Command Ridge Tier-2 Ramp');
+
+    // 5) CENTRAL OUTPOST HUB (Inner NW) + 6) EAST OVERPASS TOWER (Inner NE) + 7) EASTERN WATCH VAULT (Inner SE)
+    // Interconnected via a GRAND L-SHAPED ELEVATED HIGHWAY OVERPASS & SKYWALK NETWORK spanning both main highways!
+    addEnterableRoomShell(stage, outpostHubSpec, concreteMat, gratingDeckMat, floorMat, 0xe62e2e, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
+      roofRailings: [
+        { side: 'W', height: 1.02 },
+        { side: 'S', height: 1.02 },
+        { side: 'N', gapCenter: -30.0, gapWidth: 4.2, height: 1.02 },
+        { side: 'E', gapCenter: -14.0, gapWidth: 4.8, height: 1.02 },
+      ],
+    });
+    addWalkableRamp(stage, -31.8, -28.2, -29.6, -19.6, 0, 4.44, 'S', gratingDeckMat, 0xe62e2e, theme.accentHex, 'Outpost Hub North Ramp');
+
+    addEnterableRoomShell(stage, overpassTowerSpec, concreteMat, gratingDeckMat, floorMat, 0xe62e2e, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
+      roofRailings: [
+        { side: 'E', height: 1.02 },
+        { side: 'W', gapCenter: -14.0, gapWidth: 4.8, height: 1.02 },
+        { side: 'S', gapCenter: 34.0, gapWidth: 4.8, height: 1.02 },
+        { side: 'N', gapCenter: 34.0, gapWidth: 4.2, height: 1.02 },
+      ],
+    });
+    // Cantilevered Air-Traffic Radar Mast on NE roof corner of Overpass Tower
+    addSimBlock(stage, 39.2, 7.2, -18.2, 0.75, 5.4, 0.75, obsidianTrimMat, true, theme.accentHex, 0.8);
+    addWalkableRamp(stage, 32.2, 35.8, -29.6, -19.6, 0, 4.44, 'S', gratingDeckMat, 0xe62e2e, theme.accentHex, 'Overpass Tower North Ramp');
+
+    // Grand 49m North Highway Overpass Skybridge linking Outpost Hub (-28,-14) <-> East Overpass Tower (34,-14) right over the N-S Highway!
+    addWalkableDeck(stage, 3.0, 4.44, -14.0, 49.0, 4.4, 0.34, gratingDeckMat, 0xe62e2e, {
+      label: 'North Highway Overpass',
+      railings: [
+        { side: 'N', height: 0.98 },
+        { side: 'S', height: 0.98 },
+      ],
+      pillars: [
+        [-11.0, -14.0],
+        [17.0, -14.0],
+      ],
+      pillarMat: darkConcreteMat,
+    });
+
+    // Eastern Watch Vault (Inner SE) — Armored Bunker with Illuminated Rooftop Helipad + East & South Ramps
+    addEnterableRoomShell(stage, watchVaultSpec, concreteMat, darkConcreteMat, floorMat, 0xe62e2e, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
+      roofRailings: [
+        { side: 'W', height: 1.02 },
+        { side: 'N', gapCenter: 34.0, gapWidth: 4.8, height: 1.02 },
+        { side: 'E', gapCenter: 22.0, gapWidth: 4.2, height: 1.02 },
+        { side: 'S', gapCenter: 34.0, gapWidth: 4.2, height: 1.02 },
+      ],
+    });
+    // Helipad Ring & Tactical 'H' Marking on Watch Vault Roof (y = 4.48)
+    const heliRing7 = new THREE.Mesh(new THREE.RingGeometry(4.4, 4.75, 28), new THREE.MeshBasicMaterial({ color: theme.accentHex, side: THREE.DoubleSide }));
+    heliRing7.rotation.x = -Math.PI / 2;
+    heliRing7.position.set(34.0, 4.48, 22.0);
+    const hMat7 = new THREE.MeshBasicMaterial({ color: 0xfdeaea });
+    const hL = new THREE.Mesh(getBoxGeo(0.45, 0.05, 3.8), hMat7);
+    hL.position.set(32.5, 4.47, 22.0);
+    const hR = new THREE.Mesh(getBoxGeo(0.45, 0.05, 3.8), hMat7);
+    hR.position.set(35.5, 4.47, 22.0);
+    const hMid = new THREE.Mesh(getBoxGeo(3.2, 0.05, 0.45), hMat7);
+    hMid.position.set(34.0, 4.47, 22.0);
+    g7.add(heliRing7, hL, hR, hMid);
+    addWalkableRamp(stage, 41.1, 50.8, 20.2, 23.8, 0, 4.44, 'W', gratingDeckMat, 0xe62e2e, theme.accentHex, 'Watch Vault East Ramp');
+    addWalkableRamp(stage, 32.2, 35.8, 28.1, 37.8, 0, 4.44, 'N', gratingDeckMat, 0xe62e2e, theme.accentHex, 'Watch Vault South Ramp');
+
+    // East Highway Skywalk linking East Overpass Tower (34,-14) <-> Eastern Watch Vault (34,22) straight over the E-W Highway!
+    addWalkableDeck(stage, 34.0, 4.44, 4.0, 4.4, 24.4, 0.34, gratingDeckMat, theme.accentHex, {
+      label: 'East Highway Skywalk',
+      railings: [
+        { side: 'W', height: 0.98 },
+        { side: 'E', height: 0.98 },
+      ],
+      pillars: [
+        [34.0, -5.6],
+        [34.0, 5.6],
+      ],
+      pillarMat: darkConcreteMat,
+    });
+
+    // 8) CANYON FUEL REFINERY (Inner SW) — Fuel Station Bunker + Twin Vertical Fuel Silos + Twin Ramps
+    addEnterableRoomShell(stage, fuelRefinerySpec, refinerySteelMat, gratingDeckMat, floorMat, 0xe62e2e, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
+      roofRailings: [
+        { side: 'N', height: 1.02 },
+        { side: 'W', height: 1.02 },
+        { side: 'E', gapCenter: 34.0, gapWidth: 4.2, height: 1.02 },
+        { side: 'S', gapCenter: -32.0, gapWidth: 4.2, height: 1.02 },
+      ],
+    });
+    // Twin Amber-Banded Cylindrical Fuel Storage Silos flanking West wall of Fuel Refinery
+    [30.5, 37.5].forEach((sz) => {
+      const silo = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.3, 7.6, 14), refinerySteelMat);
+      silo.position.set(-43.2, 3.8, sz);
+      silo.castShadow = true;
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(2.36, 2.36, 0.55, 14), arcticOrangeMat);
+      band.position.set(-43.2, 5.8, sz);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 2.3, 0.65, 14), darkConcreteMat);
+      cap.position.set(-43.2, 7.9, sz);
+      g7.add(silo, band, cap);
+      obstacles.push({ minX: -45.6, maxX: -40.8, minZ: sz - 2.4, maxZ: sz + 2.4, minY: 0, maxY: 8.2, mapStage: 7 });
+    });
+    addWalkableRamp(stage, -24.4, -14.6, 32.2, 35.8, 0, 4.44, 'W', rustGirderMat, 0xe62e2e, theme.accentHex, 'Fuel Refinery East Ramp');
+    addWalkableRamp(stage, -33.8, -30.2, 40.1, 49.8, 0, 4.44, 'N', rustGirderMat, 0xe62e2e, theme.accentHex, 'Fuel Refinery South Ramp');
+
+    // NORTH & SOUTH CANYON HIGHWAY OVERLOOK BRIDGES — Walkable Elevated Checkpoints straddling both ends of the N-S Highway!
+    [-74, 74].forEach((oz, idx) => {
+      const label = idx === 0 ? 'North Highway Overlook' : 'South Highway Overlook';
+      addWalkableDeck(stage, 0, 4.24, oz, 18.0, 6.2, 0.34, darkConcreteMat, theme.accentHex, {
+        label,
+        railings: [
+          { side: 'N', height: 0.98 },
+          { side: 'S', height: 0.98 },
+        ],
+        pillars: [
+          [-6.4, oz - 2.0],
+          [-6.4, oz + 2.0],
+          [6.4, oz - 2.0],
+          [6.4, oz + 2.0],
+        ],
+        pillarMat: concreteMat,
+      });
+      addWalkableRamp(stage, -18.2, -8.6, oz - 1.8, oz + 1.8, 0, 4.24, 'E', gratingDeckMat, 0xe62e2e, theme.accentHex, `${label} West Ramp`);
+      addWalkableRamp(stage, 8.6, 18.2, oz - 1.8, oz + 1.8, 0, 4.24, 'W', gratingDeckMat, 0xe62e2e, theme.accentHex, `${label} East Ramp`);
     });
 
     // Central Signal Obelisk Tower at (0, -4) — clear of player spawn at (0, 12)!
@@ -1730,21 +3358,27 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       trapExclCircles.push({ stage: 7, x: wx, z: wz, r: 3.6 });
     });
 
-    // Overhead Macro-Grid Highway Arches & Tactical Canyon Ridge Monoliths
+    // Overhead Macro-Grid Highway Gantry Arches
     addSimGantryArch(7, 0, -34, 11.4, 6.8, true, 0xe62e2e, 0xf59e0b);
     addSimGantryArch(7, 0, 34, 11.4, 6.8, true, 0xe62e2e, 0xf59e0b);
-    addSimGantryArch(7, -42, 0, 11.4, 6.8, false, 0xe62e2e, 0xf59e0b);
-    addSimGantryArch(7, 42, 0, 11.4, 6.8, false, 0xe62e2e, 0xf59e0b);
+    addSimGantryArch(7, -54, 0, 11.4, 6.8, false, 0xe62e2e, 0xf59e0b);
+    addSimGantryArch(7, 54, 0, 11.4, 6.8, false, 0xe62e2e, 0xf59e0b);
 
+    // Armored Highway Convoy Containers, Tactical Ballistic Cover & Outer Canyon Ridge Monoliths
     [
-      [-18, -18, 5.2, 1.1],
-      [18, -18, 5.2, 1.1],
-      [-18, 22, 5.2, 1.1],
-      [18, 22, 5.2, 1.1],
-      [-82, -16, 4.2, 8.0],
-      [84, 14, 4.2, 8.0],
-      [-16, -86, 8.0, 4.2],
-      [16, 86, 8.0, 4.2],
+      [-14, 14, 5.2, 1.2],
+      [14, 14, 5.2, 1.2],
+      [-14, -26, 5.2, 1.2],
+      [14, -26, 5.2, 1.2],
+      [-52, -26, 6.8, 2.8],
+      [76, -12, 2.8, 6.8],
+      [-76, -14, 2.8, 6.8],
+      [-14, 54, 6.8, 2.8],
+      [16, 54, 6.8, 2.8],
+      [-86, -16, 4.2, 8.0],
+      [88, 14, 4.2, 8.0],
+      [-20, -90, 8.0, 4.2],
+      [20, 90, 8.0, 4.2],
       [-92, -88, 6.5, 6.5],
       [92, -88, 6.5, 6.5],
       [-92, 88, 6.5, 6.5],
@@ -1752,8 +3386,11 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     ].forEach(([rx, rz, rw, rd], idx) => {
       if (idx < 4) {
         addSimCoverWall(7, rx, rz, rw, rd, 0xe62e2e, theme.accentHex);
+      } else if (idx < 9) {
+        // Armored frontier supply containers along highways & spurs
+        addSimBlock(7, rx, 1.35, rz, rw, 2.7, rd, idx % 2 === 0 ? rustGirderMat : corrugatedSteelMat, true, theme.accentHex, 0.52);
       } else {
-        const rh = 4.6 + (idx % 3) * 2.2;
+        const rh = 4.8 + (idx % 3) * 2.2;
         addSimBlock(7, rx, rh / 2, rz, rw, rh, rd, obsidianTrimMat, true, idx % 2 === 0 ? 0xe62e2e : theme.accentHex, 0.85);
       }
     });
@@ -2140,52 +3777,124 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       }
     }
 
-    const accentHex = kind === 'tesla' ? 0x38bdf8 : kind === 'cryo' ? 0x67e8f9 : 0xf97316;
-    const bloomTex = kind === 'flame' ? BLOOM_TEXTURES.amber : BLOOM_TEXTURES.cyan;
+    const accentHex = kind === 'tesla' ? 0x38bdf8 : kind === 'cryo' ? 0x67e8f9 : 0xff4d2e;
+    const crimsonFrameHex = 0xe62e2e;
+    const bloomTex = kind === 'flame' ? BLOOM_TEXTURES.red : BLOOM_TEXTURES.cyan;
 
     const group = new THREE.Group();
     group.position.set(x, 0, z);
 
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.8, 0.1, 8), obsidianTrimMat);
-    base.position.y = 0.05;
-    const hazardRingMat = new THREE.MeshBasicMaterial({ color: accentHex, transparent: true, opacity: 0.36 });
-    const hazardRing = new THREE.Mesh(new THREE.TorusGeometry(5.5, 0.08, 6, 32), hazardRingMat);
+    // Hexagonal Obsidian Stealth Armor Base Plinth + Crisp Crimson-Vector Wireframe
+    const baseGeo = new THREE.CylinderGeometry(1.42, 1.78, 0.2, 6);
+    const base = new THREE.Mesh(baseGeo, obsidianTrimMat);
+    base.position.y = 0.1;
+    const baseEdge = new THREE.LineSegments(new THREE.EdgesGeometry(baseGeo), getEdgeLineMat(crimsonFrameHex, 0.9));
+    baseEdge.scale.setScalar(1.006);
+    base.add(baseEdge);
+
+    // Secondary beveled tactical step collar
+    const collarGeo = new THREE.CylinderGeometry(0.92, 1.18, 0.18, 6);
+    const collar = new THREE.Mesh(collarGeo, gunmetalMat);
+    collar.position.y = 0.28;
+    collar.add(new THREE.LineSegments(new THREE.EdgesGeometry(collarGeo), getEdgeLineMat(accentHex, 0.78)));
+
+    // Dual-concentric tactical hazard perimeter (inner crimson datum + outer functional accent hex-ring)
+    const hazardRingMat = new THREE.MeshBasicMaterial({ color: accentHex, transparent: true, opacity: 0.44 });
+    const hazardRing = new THREE.Mesh(new THREE.TorusGeometry(5.5, 0.08, 6, 36), hazardRingMat);
     hazardRing.rotation.x = Math.PI / 2;
     hazardRing.position.y = 0.08;
+    const crimsonInnerRing = new THREE.Mesh(
+      new THREE.TorusGeometry(5.18, 0.04, 4, 6),
+      new THREE.MeshBasicMaterial({ color: crimsonFrameHex, transparent: true, opacity: 0.5 })
+    );
+    crimsonInnerRing.rotation.x = Math.PI / 2;
+    crimsonInnerRing.position.y = 0.09;
 
-    const pylon = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.44, 2.5, 8), gunmetalMat);
-    pylon.position.y = 1.35;
+    // Faceted Hexagonal Obsidian Core Pylon + Glowing Wireframe Cage
+    const pylonGeo = new THREE.CylinderGeometry(0.28, 0.46, 2.48, 6);
+    const pylon = new THREE.Mesh(pylonGeo, obsidianTrimMat);
+    pylon.position.y = 1.42;
     pylon.castShadow = true;
-    const coil1 = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.08, 8, 16), new THREE.MeshBasicMaterial({ color: accentHex }));
+    const pylonEdge = new THREE.LineSegments(new THREE.EdgesGeometry(pylonGeo), getEdgeLineMat(crimsonFrameHex, 0.85));
+    pylonEdge.scale.setScalar(1.015);
+    pylon.add(pylonEdge);
+
+    // 4 Angled Obsidian Tactical Stabilizer Fins with Crimson-Vector Edges & Functional Emitter Strips
+    const finGeo = new THREE.BoxGeometry(0.14, 1.52, 0.56);
+    const finEdgeGeo = new THREE.EdgesGeometry(finGeo);
+    const finStripMat = new THREE.MeshBasicMaterial({ color: accentHex });
+    for (let fi = 0; fi < 4; fi++) {
+      const ang = (fi * Math.PI) / 2 + Math.PI / 4;
+      const fin = new THREE.Mesh(finGeo, obsidianTrimMat);
+      fin.position.set(Math.sin(ang) * 0.58, 0.96, Math.cos(ang) * 0.58);
+      fin.rotation.y = ang;
+      fin.rotation.x = -0.22;
+      fin.add(new THREE.LineSegments(finEdgeGeo, getEdgeLineMat(crimsonFrameHex, 0.85)));
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.15, 0.08), finStripMat);
+      strip.position.set(0, 0.04, 0.28);
+      fin.add(strip);
+      group.add(fin);
+    }
+
+    // Faceted Hexagonal Vector Emitter Coils (distinctive silhouette per trap kind)
+    const coilMat = new THREE.MeshBasicMaterial({ color: accentHex });
+    const crimsonWireCoilMat = new THREE.MeshBasicMaterial({ color: crimsonFrameHex, wireframe: true });
+    const coil1 = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.065, 6, 6), coilMat);
     coil1.rotation.x = Math.PI / 2;
-    coil1.position.y = 1.65;
-    const coil2 = coil1.clone();
-    coil2.scale.setScalar(0.76);
-    coil2.position.y = 2.25;
+    coil1.position.y = 1.68;
+    const coil1Cage = new THREE.Mesh(new THREE.TorusGeometry(0.66, 0.09, 4, 6), crimsonWireCoilMat);
+    coil1.add(coil1Cage);
+
+    const coil2 = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.055, 6, 6), coilMat);
+    coil2.rotation.x = Math.PI / 2;
+    coil2.rotation.z = Math.PI / 6;
+    coil2.position.y = 2.28;
+
+    // Overhead Obsidian Crown Shroud around the status prism
+    const crownGeo = new THREE.CylinderGeometry(0.36, 0.24, 0.28, 6);
+    const crown = new THREE.Mesh(crownGeo, gunmetalMat);
+    crown.position.y = 2.58;
+    crown.add(new THREE.LineSegments(new THREE.EdgesGeometry(crownGeo), getEdgeLineMat(crimsonFrameHex, 0.9)));
 
     const statusLedMat = new THREE.MeshBasicMaterial({ color: 0x34d399 });
-    const beacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), statusLedMat);
-    beacon.position.y = 2.95;
+    const beaconGeo = new THREE.OctahedronGeometry(0.32, 0);
+    const beacon = new THREE.Mesh(beaconGeo, statusLedMat);
+    beacon.position.y = 3.04;
+    beacon.add(new THREE.LineSegments(new THREE.EdgesGeometry(beaconGeo), getEdgeLineMat(0xfdeaea, 0.9)));
 
     const halo = createBloomHalo(bloomTex, 3.4, 0.52);
-    halo.position.y = 2.9;
+    halo.position.y = 3.02;
 
+    // Active Tactical Vector Field FX (Hexagonal Plasma Ring + Faceted Containment Barrier)
     const fxGroup = new THREE.Group();
     fxGroup.visible = false;
     const ringMesh = new THREE.Mesh(
-      new THREE.TorusGeometry(4.8, 0.14, 8, 32),
+      new THREE.TorusGeometry(4.85, 0.13, 6, 12),
       new THREE.MeshBasicMaterial({
         color: accentHex,
         transparent: true,
-        opacity: 0.78,
+        opacity: 0.84,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
     );
     ringMesh.rotation.x = Math.PI / 2;
-    ringMesh.position.y = 1.25;
+    ringMesh.position.y = 1.28;
+    const fxCrimsonRing = new THREE.Mesh(
+      new THREE.TorusGeometry(5.05, 0.06, 4, 6),
+      new THREE.MeshBasicMaterial({
+        color: crimsonFrameHex,
+        transparent: true,
+        opacity: 0.75,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    ringMesh.add(fxCrimsonRing);
+
+    const domeGeo = new THREE.CylinderGeometry(5.2, 5.2, 2.45, 12, 1, true);
     const domeMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(5.2, 5.2, 2.4, 20, 1, true),
+      domeGeo,
       new THREE.MeshBasicMaterial({
         color: accentHex,
         transparent: true,
@@ -2196,9 +3905,10 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       })
     );
     domeMesh.position.y = 1.25;
+    domeMesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(domeGeo), getEdgeLineMat(crimsonFrameHex, 0.45)));
     fxGroup.add(ringMesh, domeMesh);
 
-    group.add(base, hazardRing, pylon, coil1, coil2, beacon, halo, fxGroup);
+    group.add(base, collar, hazardRing, crimsonInnerRing, pylon, coil1, coil2, crown, beacon, halo, fxGroup);
     mapGroups[stage].add(group);
     obstacles.push({ minX: x - 0.72, maxX: x + 0.72, minZ: z - 0.72, maxZ: z + 0.72, minY: 0, maxY: 2.8, mapStage: stage });
 
@@ -2697,7 +4407,7 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     }
 
     applyDayNightLighting(currentDayPhase);
-    flowField.bake(obstacles, doors, houseZones, stage);
+    flowField.bake(obstacles, doors, houseZones, stage, walkableSurfaces[stage]);
   };
 
   const resetDoors = () => {
@@ -2742,6 +4452,7 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     mapGroups,
     obstacles,
     stageObstacles,
+    stageWindowOccluders,
     doors,
     houseSpots,
     houseZones,
@@ -2777,5 +4488,7 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     resetDoors,
     resetWorldInteractables,
     flowField,
+    walkableSurfaces,
+    getGroundHeight,
   };
 }

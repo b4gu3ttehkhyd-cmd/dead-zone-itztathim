@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { CamoId, MapStage, ZombieTypeKey } from './config';
-import { SECTOR_SIM_THEMES, SPECTER_VISUAL_SPECS } from './tacticalTheme';
+import { OPERATOR_VISUAL_SPECS, SECTOR_SIM_THEMES, SPECTER_VISUAL_SPECS, type OperatorRole } from './tacticalTheme';
 
 function makeCanvasTex(
   w: number,
@@ -44,6 +44,7 @@ export const BLOOM_TEXTURES = {
   cyan: createBloomSpriteTexture('rgba(56,189,248,1)', 'rgba(14,165,233,0)'),
   amber: createBloomSpriteTexture('rgba(251,191,36,1)', 'rgba(245,158,11,0)'),
   purple: createBloomSpriteTexture('rgba(217,70,239,1)', 'rgba(168,85,247,0)'),
+  chalk: createBloomSpriteTexture('rgba(253,234,234,1)', 'rgba(230,46,46,0)'),
 };
 
 export function createBloomHalo(tex: THREE.Texture, scale = 1.5, opacity = 0.72): THREE.Sprite {
@@ -1819,5 +1820,126 @@ export function createSimCrateTexture(baseCss: string, edgeCss: string): THREE.C
     1
   );
 }
+
+const operatorMaskCache = new Map<string, THREE.CanvasTexture>();
+
+export function getOperatorPixelMaskTexture(role: OperatorRole, accentHex?: number): THREE.CanvasTexture {
+  const accentCss = accentHex !== undefined ? `#${accentHex.toString(16).padStart(6, '0')}` : '';
+  const key = `${role}:${accentCss}`;
+  const cached = operatorMaskCache.get(key);
+  if (cached) return cached;
+
+  const spec = OPERATOR_VISUAL_SPECS[role];
+  const c = document.createElement('canvas');
+  c.width = 96;
+  c.height = 96;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = spec.visorBgHex;
+  ctx.fillRect(0, 0, 96, 96);
+
+  // Subtle CRT scanline texture across obsidian faceplate
+  ctx.fillStyle = 'rgba(253, 234, 234, 0.045)';
+  for (let y = 0; y < 96; y += 4) {
+    ctx.fillRect(0, y, 96, 1);
+  }
+
+  // Render crisp 12x12 LED pixel visor matrix
+  const cell = 8;
+  const resolvedAccent = role === 'admin' ? spec.visorAccentHex : accentCss || spec.visorAccentHex;
+  for (let r = 0; r < spec.pixelMask.length; r++) {
+    const row = spec.pixelMask[r];
+    for (let col = 0; col < row.length; col++) {
+      const ch = row[col];
+      if (ch === '.') continue;
+      if (ch === '#') {
+        ctx.fillStyle = spec.visorPrimaryHex;
+        ctx.fillRect(col * cell + 1, r * cell + 1, cell - 2, cell - 2);
+      } else if (ch === '+') {
+        ctx.fillStyle = resolvedAccent;
+        ctx.fillRect(col * cell + 1, r * cell + 1, cell - 2, cell - 2);
+      }
+    }
+  }
+
+  // Crisp crimson corner telemetry pips
+  ctx.fillStyle = role === 'admin' ? '#ff2438' : spec.visorAccentHex;
+  ctx.fillRect(2, 2, 4, 4);
+  ctx.fillRect(90, 2, 4, 4);
+  ctx.fillRect(2, 90, 4, 4);
+  ctx.fillRect(90, 90, 4, 4);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  operatorMaskCache.set(key, tex);
+  return tex;
+}
+
+const weaponHullCache = new Map<string, THREE.CanvasTexture>();
+
+export function getTacticalWeaponHullTexture(baseHex = 0x1a0b0e, accentHex = 0xe62e2e): THREE.CanvasTexture {
+  const key = `${baseHex.toString(16)}:${accentHex.toString(16)}`;
+  const cached = weaponHullCache.get(key);
+  if (cached) return cached;
+
+  const baseCss = `#${baseHex.toString(16).padStart(6, '0')}`;
+  const accentCss = `#${accentHex.toString(16).padStart(6, '0')}`;
+  const tex = makeCanvasTex(
+    128,
+    128,
+    (ctx, w, h) => {
+      ctx.fillStyle = baseCss;
+      ctx.fillRect(0, 0, w, h);
+
+      // Tactical micro-dot carbon-grid pattern
+      ctx.fillStyle = 'rgba(253, 234, 234, 0.05)';
+      for (let y = 4; y < h; y += 8) {
+        for (let x = 4; x < w; x += 8) {
+          ctx.fillRect(x, y, 1.5, 1.5);
+        }
+      }
+
+      // Machined bevel seam lines
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.62)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(3, 3, w - 6, h - 6);
+      ctx.beginPath();
+      ctx.moveTo(0, h * 0.5);
+      ctx.lineTo(w, h * 0.5);
+      ctx.moveTo(w * 0.5, 0);
+      ctx.lineTo(w * 0.5, h);
+      ctx.stroke();
+
+      // Diagonal vector precision stripe + crimson datum calibration ticks
+      ctx.strokeStyle = accentCss;
+      ctx.globalAlpha = 0.48;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(10, h - 10);
+      ctx.lineTo(36, h - 36);
+      ctx.moveTo(w - 36, 36);
+      ctx.lineTo(w - 10, 10);
+      ctx.stroke();
+
+      ctx.fillStyle = accentCss;
+      ctx.globalAlpha = 0.85;
+      ctx.fillRect(8, h * 0.5 - 1, 22, 2);
+      ctx.fillRect(w - 30, h * 0.5 - 1, 22, 2);
+      ctx.fillStyle = '#fdeaea';
+      ctx.globalAlpha = 0.55;
+      ctx.fillRect(w * 0.5 - 1, 10, 2, 12);
+      ctx.fillRect(w * 0.5 - 1, h - 22, 2, 12);
+      ctx.globalAlpha = 1;
+    },
+    1,
+    1
+  );
+  weaponHullCache.set(key, tex);
+  return tex;
+}
+
 
 

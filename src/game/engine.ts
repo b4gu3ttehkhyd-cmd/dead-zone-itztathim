@@ -1,6 +1,15 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { SECTOR_SIM_THEMES } from './tacticalTheme';
+import {
+  computeElevationRampWaypoint,
+  computePerimeterDoorWaypoint,
+  getConnectedRampGoals,
+  PROJECTILE_SIM_VFX,
+  RAILGUN_SIM_VFX,
+  SECTOR_SIM_THEMES,
+  segmentIntersectsAABB3D,
+  WEAPON_THEME_PROFILES,
+} from './tacticalTheme';
 import {
   ABILITIES,
   AbilityId,
@@ -158,7 +167,7 @@ interface DyingZombie {
 
 interface Projectile {
   kind: 'rocket' | 'grenade' | 'acid' | 'npc_rocket';
-  mesh: THREE.Mesh;
+  mesh: THREE.Object3D;
   vel: THREE.Vector3;
   damage: number;
   radius: number;
@@ -173,6 +182,9 @@ interface TransientFx {
   maxLife: number;
   grow?: number;
   shrink?: boolean;
+  beamShrink?: boolean;
+  baseScaleX?: number;
+  baseScaleZ?: number;
   fade?: boolean;
   easeOut?: boolean;
   vel?: THREE.Vector3;
@@ -274,7 +286,10 @@ export class DeadZoneEngine {
   private weaponHolder = new THREE.Group();
   private weaponRig: WeaponViewRig | null = null;
   private muzzleFlashGroup = new THREE.Group();
-  private muzzleLight = new THREE.PointLight(0xfacc15, 0, 16, 1.5);
+  private muzzleLight = new THREE.PointLight(0xff2438, 0, 18, 1.5);
+  private muzzleCoreMat!: THREE.MeshBasicMaterial;
+  private muzzleWireMat!: THREE.LineBasicMaterial;
+  private muzzleHaloSprite!: THREE.Sprite;
   private muzzleFlashTimer = 0;
   private flashlight: THREE.SpotLight;
   private flashlightFill: THREE.PointLight;
@@ -284,6 +299,7 @@ export class DeadZoneEngine {
   private sfx = new SoundEngine();
 
   private rafId = 0;
+  private swGlTimerId: number | null = null;
   private lastTime = 0;
   private hudSyncAccum = 0;
   private fpsFrames = 0;
@@ -596,65 +612,119 @@ export class DeadZoneEngine {
   private fxList: TransientFx[] = [];
   private pickups: PickupEntity[] = [];
 
-  // Shared VFX geometries/materials (zero-leak transient meshes, shells, projectiles & particles)
-  private readonly shellBrassGeo = new THREE.CylinderGeometry(0.008, 0.008, 0.032, 6);
-  private readonly shellShotgunGeo = new THREE.CylinderGeometry(0.013, 0.013, 0.048, 7);
-  private readonly shellBrassMat = new THREE.MeshStandardMaterial({ color: 0xeab308, metalness: 0.9, roughness: 0.25 });
-  private readonly shellRedMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, metalness: 0.25, roughness: 0.45 });
-  private readonly particleGeo = new THREE.BoxGeometry(0.11, 0.11, 0.11);
+  // Shared VFX geometries/materials (Tactical Crimson-Obsidian Simulation / Vector-Wireframe aesthetic)
+  private readonly shellBrassGeo = new THREE.BoxGeometry(0.013, 0.013, 0.036);
+  private readonly shellShotgunGeo = new THREE.CylinderGeometry(0.013, 0.013, 0.048, 6);
+  private readonly shellBrassMat = new THREE.MeshStandardMaterial({
+    color: 0x241013,
+    emissive: 0xe62e2e,
+    emissiveIntensity: 0.9,
+    metalness: 0.85,
+    roughness: 0.25,
+  });
+  private readonly shellRedMat = new THREE.MeshStandardMaterial({
+    color: 0xe62e2e,
+    emissive: 0x991b1b,
+    emissiveIntensity: 0.78,
+    metalness: 0.55,
+    roughness: 0.3,
+  });
+  private readonly particleGeo = new THREE.OctahedronGeometry(0.095, 0);
   private readonly beamUnitGeo = new THREE.CylinderGeometry(1, 1, 1, 6);
-  private readonly explosionCoreGeo = new THREE.SphereGeometry(0.55, 14, 14);
-  private readonly explosionOrbGeo = new THREE.SphereGeometry(0.85, 16, 14);
-  private readonly explosionRingGeo = new THREE.TorusGeometry(0.8, 0.12, 8, 28);
-  private readonly smokeGeo = new THREE.DodecahedronGeometry(0.45, 0);
-  private readonly acidOrbGeo = new THREE.SphereGeometry(0.22, 8, 8);
-  private readonly rocketGeo = new THREE.CylinderGeometry(0.06, 0.08, 0.42, 8);
-  private readonly npcRocketGeo = new THREE.SphereGeometry(0.14, 8, 8);
-  private readonly grenadeGeo = new THREE.SphereGeometry(0.14, 10, 10);
-  private readonly railVentGeo = new THREE.SphereGeometry(0.06, 6, 6);
-  private readonly railFlashGeo = new THREE.SphereGeometry(0.6, 16, 16);
-  private readonly railDomeGeo = new THREE.SphereGeometry(0.85, 18, 16);
-  private readonly railGroundTorusGeo = new THREE.TorusGeometry(0.9, 0.14, 10, 32);
-  private readonly railTiltedTorusGeo = new THREE.TorusGeometry(0.75, 0.09, 8, 28);
-  private readonly shoveArcGeo = new THREE.TorusGeometry(0.85, 0.06, 6, 18, Math.PI * 0.75);
-  private readonly bossRingGeo = new THREE.TorusGeometry(0.9, 0.14, 8, 28);
+  private readonly explosionCoreGeo = new THREE.OctahedronGeometry(0.62, 0);
+  private readonly explosionOrbGeo = new THREE.OctahedronGeometry(0.88, 1);
+  private readonly explosionOrbWireGeo = new THREE.EdgesGeometry(this.explosionOrbGeo);
+  private readonly explosionRingGeo = new THREE.TorusGeometry(0.8, 0.11, 6, 6);
+  private readonly impactRingGeo = new THREE.RingGeometry(0.08, 0.145, 4);
+  private readonly smokeGeo = new THREE.OctahedronGeometry(0.45, 0);
+  private readonly acidOrbGeo = new THREE.OctahedronGeometry(0.22, 0);
+  private readonly rocketGeo = new THREE.ConeGeometry(0.095, 0.42, 6);
+  private readonly rocketBodyGeo = new THREE.CylinderGeometry(0.072, 0.052, 0.26, 6);
+  private readonly rocketWireGeo = new THREE.EdgesGeometry(this.rocketGeo);
+  private readonly npcRocketGeo = new THREE.OctahedronGeometry(0.16, 0);
+  private readonly grenadeGeo = new THREE.OctahedronGeometry(0.15, 0);
+  private readonly grenadeWireGeo = new THREE.EdgesGeometry(this.grenadeGeo);
+  private readonly railVentGeo = new THREE.OctahedronGeometry(0.068, 0);
+  private readonly railFlashGeo = new THREE.OctahedronGeometry(0.68, 0);
+  private readonly railDomeGeo = new THREE.OctahedronGeometry(0.88, 1);
+  private readonly railDomeWireGeo = new THREE.EdgesGeometry(this.railDomeGeo);
+  private readonly railGroundTorusGeo = new THREE.TorusGeometry(0.92, 0.125, 6, 6);
+  private readonly railTiltedTorusGeo = new THREE.TorusGeometry(0.76, 0.085, 6, 6);
+  private readonly shoveArcGeo = new THREE.TorusGeometry(0.88, 0.065, 6, 12, Math.PI * 0.78);
+  private readonly bossRingGeo = new THREE.TorusGeometry(0.9, 0.13, 6, 6);
   private readonly railHelixGeo = DeadZoneEngine.createUnitHelixGeo();
-  private readonly acidOrbMat = new THREE.MeshBasicMaterial({ color: 0x84cc16 });
-  private readonly rocketMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
-  private readonly grenadeMat = new THREE.MeshStandardMaterial({ color: 0x365314, roughness: 0.6 });
+  private readonly acidOrbMat = new THREE.MeshBasicMaterial({ color: 0x84cc16, toneMapped: false });
+  private readonly rocketHullMat = new THREE.MeshStandardMaterial({
+    color: PROJECTILE_SIM_VFX.rocketHullHex,
+    emissive: 0x450a0a,
+    emissiveIntensity: 0.4,
+    metalness: 0.78,
+    roughness: 0.34,
+  });
+  private readonly rocketMat = new THREE.MeshStandardMaterial({
+    color: PROJECTILE_SIM_VFX.rocketWarheadHex,
+    emissive: 0x991b1b,
+    emissiveIntensity: 0.85,
+    metalness: 0.65,
+    roughness: 0.28,
+  });
+  private readonly rocketWireMat = new THREE.LineBasicMaterial({
+    color: PROJECTILE_SIM_VFX.rocketWireHex,
+    toneMapped: false,
+  });
+  private readonly grenadeMat = new THREE.MeshStandardMaterial({
+    color: PROJECTILE_SIM_VFX.grenadeHullHex,
+    emissive: 0x450a0a,
+    emissiveIntensity: 0.45,
+    metalness: 0.75,
+    roughness: 0.38,
+  });
+  private readonly grenadeWireMat = new THREE.LineBasicMaterial({
+    color: PROJECTILE_SIM_VFX.grenadeWireHex,
+    toneMapped: false,
+  });
+  private readonly projectileCoreMat = new THREE.MeshBasicMaterial({
+    color: PROJECTILE_SIM_VFX.rocketCoreHex,
+    toneMapped: false,
+  });
   private readonly railHotMat = new THREE.MeshBasicMaterial({
-    color: 0xfef08a,
-    transparent: true,
-    opacity: 0.95,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  private readonly railPrimaryMat = new THREE.MeshBasicMaterial({
-    color: 0x22d3ee,
-    transparent: true,
-    opacity: 0.75,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  private readonly railAuraMat = new THREE.MeshBasicMaterial({
-    color: 0x0284c7,
-    transparent: true,
-    opacity: 0.55,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  private readonly railFlashMat = new THREE.MeshBasicMaterial({
-    color: 0xffffff,
+    color: RAILGUN_SIM_VFX.beamCoreHex,
     transparent: true,
     opacity: 0.96,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
+    toneMapped: false,
+  });
+  private readonly railPrimaryMat = new THREE.MeshBasicMaterial({
+    color: RAILGUN_SIM_VFX.beamPrimaryHex,
+    transparent: true,
+    opacity: 0.8,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  private readonly railAuraMat = new THREE.MeshBasicMaterial({
+    color: RAILGUN_SIM_VFX.beamAuraHex,
+    transparent: true,
+    opacity: 0.58,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  private readonly railFlashMat = new THREE.MeshBasicMaterial({
+    color: 0xfdeaea,
+    transparent: true,
+    opacity: 0.96,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
   });
   private readonly railVentMat = new THREE.MeshBasicMaterial({
-    color: 0xbae6fd,
+    color: RAILGUN_SIM_VFX.ventHex,
     transparent: true,
-    opacity: 0.55,
+    opacity: 0.62,
     depthWrite: false,
+    toneMapped: false,
   });
   private readonly sharedEngineGeos = new Set<THREE.BufferGeometry>([
     this.shellBrassGeo,
@@ -664,15 +734,21 @@ export class DeadZoneEngine {
     this.railHelixGeo,
     this.explosionCoreGeo,
     this.explosionOrbGeo,
+    this.explosionOrbWireGeo,
     this.explosionRingGeo,
+    this.impactRingGeo,
     this.smokeGeo,
     this.acidOrbGeo,
     this.rocketGeo,
+    this.rocketBodyGeo,
+    this.rocketWireGeo,
     this.npcRocketGeo,
     this.grenadeGeo,
+    this.grenadeWireGeo,
     this.railVentGeo,
     this.railFlashGeo,
     this.railDomeGeo,
+    this.railDomeWireGeo,
     this.railGroundTorusGeo,
     this.railTiltedTorusGeo,
     this.shoveArcGeo,
@@ -682,8 +758,12 @@ export class DeadZoneEngine {
     this.shellBrassMat,
     this.shellRedMat,
     this.acidOrbMat,
+    this.rocketHullMat,
     this.rocketMat,
+    this.rocketWireMat,
     this.grenadeMat,
+    this.grenadeWireMat,
+    this.projectileCoreMat,
     this.railHotMat,
     this.railPrimaryMat,
     this.railAuraMat,
@@ -694,7 +774,7 @@ export class DeadZoneEngine {
   private readonly beamMatCache = new Map<number, THREE.MeshBasicMaterial>();
 
   // Pre-allocated non-allocating explosion PointLight to prevent runtime shader compilation lag
-  private readonly explosionLight = new THREE.PointLight(0x38bdf8, 0, 32, 1.35);
+  private readonly explosionLight = new THREE.PointLight(0xff2438, 0, 32, 1.35);
   private explosionLightTimer = 0;
   private explosionLightMax = 0;
   private explosionLightIntensity = 0;
@@ -774,6 +854,7 @@ export class DeadZoneEngine {
   private lastSyncedBossMusicState: boolean | null = null;
   private flowUpdateAccum = 99;
   private lastFlowX = 999;
+  private lastFlowY = 0;
   private lastFlowZ = 999;
   private teamGameOverSent = false;
 
@@ -817,7 +898,7 @@ export class DeadZoneEngine {
         const rendererStr = dbg
           ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '')
           : String(gl.getParameter(gl.RENDERER) || '');
-        this.isSoftwareGl = /SwiftShader|llvmpipe|Software Rasterizer|WARP/i.test(rendererStr);
+        this.isSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|WARP|Basic Render/i.test(rendererStr);
         gl.getExtension('WEBGL_lose_context')?.loseContext();
       }
     } catch {
@@ -866,24 +947,47 @@ export class DeadZoneEngine {
     this.weaponHolder.position.set(0.24, -0.22, -0.42);
     this.camera.add(this.weaponHolder);
 
-    // Volumetric cone muzzle flash + amber bloom halo + dynamic muzzle PointLight
-    const flashCone = new THREE.Mesh(
-      new THREE.ConeGeometry(0.085, 0.28, 7),
-      new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.92 })
-    );
+    // Faceted Vector-Wireframe Muzzle Flash (chalk spike + crimson wireframe prism + bloom halo + dynamic light)
+    this.muzzleCoreMat = new THREE.MeshBasicMaterial({
+      color: 0xfdeaea,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    this.muzzleWireMat = new THREE.LineBasicMaterial({
+      color: 0xff2438,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const flashConeGeo = new THREE.ConeGeometry(0.082, 0.3, 4);
+    const flashCone = new THREE.Mesh(flashConeGeo, this.muzzleCoreMat);
     flashCone.rotation.x = -Math.PI / 2;
-    flashCone.position.z = -0.11;
-    const flashHalo = createBloomHalo(BLOOM_TEXTURES.amber, 0.52, 0.92);
-    this.muzzleFlashGroup.add(flashCone, flashHalo, this.muzzleLight);
+    flashCone.position.z = -0.12;
+    const flashWire = new THREE.LineSegments(new THREE.EdgesGeometry(flashConeGeo), this.muzzleWireMat);
+    flashWire.scale.setScalar(1.32);
+    flashCone.add(flashWire);
+    const flashCross = new THREE.Mesh(new THREE.OctahedronGeometry(0.095, 0), this.muzzleCoreMat);
+    flashCross.scale.set(1.4, 0.38, 0.38);
+    flashCross.position.z = -0.04;
+    const flashCrossV = new THREE.Mesh(new THREE.OctahedronGeometry(0.095, 0), this.muzzleCoreMat);
+    flashCrossV.scale.set(0.38, 1.4, 0.38);
+    flashCrossV.position.z = -0.04;
+    this.muzzleHaloSprite = createBloomHalo(BLOOM_TEXTURES.red, 0.56, 0.92);
+    this.muzzleFlashGroup.add(flashCone, flashCross, flashCrossV, this.muzzleHaloSprite, this.muzzleLight);
     this.muzzleFlashGroup.visible = false;
     this.weaponHolder.add(this.muzzleFlashGroup);
 
-    // High-output directional tactical flashlight + close-range fill light tracking camera aim
-    this.flashlight = new THREE.SpotLight(0xfffbeb, 85, 92, Math.PI / 4.2, 0.52, 1.05);
-    this.flashlight.position.set(0.14, -0.1, -0.15);
+    // Tactical chalk-crimson directional flashlight positioned ahead of the weapon barrel so obsidian viewmodels & operators stay rich and high-contrast
+    this.flashlight = new THREE.SpotLight(0xffeef0, 46, 88, Math.PI / 4.4, 0.56, 1.15);
+    this.flashlight.position.set(0.14, -0.08, -0.82);
     this.flashlightTarget.position.set(0, -0.04, -18);
-    this.flashlightFill = new THREE.PointLight(0xf8fafc, 7.5, 16, 1.25);
-    this.flashlightFill.position.set(0, -0.05, -0.65);
+    this.flashlightFill = new THREE.PointLight(0xffdce0, 2.2, 14, 1.35);
+    this.flashlightFill.position.set(0, -0.05, -1.85);
     this.camera.add(this.flashlight, this.flashlightTarget, this.flashlightFill);
     this.flashlight.target = this.flashlightTarget;
 
@@ -964,11 +1068,71 @@ export class DeadZoneEngine {
         opacity: 0.92,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
+        toneMapped: false,
       });
       this.beamMatCache.set(colorHex, mat);
       this.sharedEngineMats.add(mat);
     }
     return mat;
+  }
+
+  private createVectorRocketMesh(scale = 1.0): THREE.Group {
+    const g = new THREE.Group();
+    const nose = new THREE.Mesh(this.rocketGeo, this.rocketMat);
+    nose.rotation.x = -Math.PI / 2;
+    nose.position.z = -0.16;
+    const noseWire = new THREE.LineSegments(this.rocketWireGeo, this.rocketWireMat);
+    noseWire.scale.setScalar(1.06);
+    nose.add(noseWire);
+    const body = new THREE.Mesh(this.rocketBodyGeo, this.rocketHullMat);
+    body.rotation.x = -Math.PI / 2;
+    body.position.z = 0.14;
+    const thrusterCore = new THREE.Mesh(this.particleGeo, this.projectileCoreMat);
+    thrusterCore.position.z = 0.29;
+    thrusterCore.scale.set(0.85, 0.85, 1.5);
+    g.add(nose, body, thrusterCore);
+    if (scale !== 1.0) g.scale.setScalar(scale);
+    return g;
+  }
+
+  private createVectorGrenadeMesh(): THREE.Group {
+    const g = new THREE.Group();
+    const hull = new THREE.Mesh(this.grenadeGeo, this.grenadeMat);
+    const wire = new THREE.LineSegments(this.grenadeWireGeo, this.grenadeWireMat);
+    wire.scale.setScalar(1.12);
+    const core = new THREE.Mesh(this.particleGeo, this.projectileCoreMat);
+    core.scale.setScalar(0.75);
+    g.add(hull, wire, core);
+    return g;
+  }
+
+  private spawnImpactRing(pos: THREE.Vector3, colorHex: number, scale = 0.35): void {
+    if (this.fxList.length >= 135) return;
+    const ring = new THREE.Mesh(
+      this.impactRingGeo,
+      new THREE.MeshBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0.92,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      })
+    );
+    ring.position.copy(pos);
+    ring.lookAt(this.camera.getWorldPosition(this.tmpV4));
+    ring.rotation.z += Math.random() * Math.PI;
+    ring.scale.setScalar(scale);
+    this.scene.add(ring);
+    this.fxList.push({
+      mesh: ring,
+      life: 0.16,
+      maxLife: 0.16,
+      grow: 2.2,
+      fade: true,
+      easeOut: true,
+    });
   }
 
   private triggerExplosionLight(pos: THREE.Vector3, colorHex: number, radius: number, intensity: number, duration = 0.38): void {
@@ -983,12 +1147,12 @@ export class DeadZoneEngine {
 
   private disposeTransientObject(obj: THREE.Object3D): void {
     obj.traverse((child) => {
-      const mesh = child as THREE.Mesh;
-      if (mesh.isMesh) {
-        if (mesh.geometry && !this.sharedEngineGeos.has(mesh.geometry)) {
-          mesh.geometry.dispose();
+      const drawable = child as THREE.Mesh | THREE.LineSegments;
+      if ((drawable as THREE.Mesh).isMesh || (drawable as THREE.LineSegments).isLineSegments) {
+        if (drawable.geometry && !this.sharedEngineGeos.has(drawable.geometry)) {
+          drawable.geometry.dispose();
         }
-        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        const mats = Array.isArray(drawable.material) ? drawable.material : [drawable.material];
         for (let i = 0; i < mats.length; i++) {
           const m = mats[i];
           if (m && !this.sharedEngineMats.has(m)) {
@@ -3090,7 +3254,9 @@ export class DeadZoneEngine {
         return;
       }
       if (fx.kind === 'turret') {
-        this.spawnBeam(start, end, fx.color || 0x38bdf8, 0.022, 0.06);
+        const beamHex = fx.color || PROJECTILE_SIM_VFX.turretBeamHex;
+        this.spawnBeam(start, end, beamHex, 0.024, 0.065);
+        this.spawnBeam(start, end, PROJECTILE_SIM_VFX.turretCoreHex, 0.01, 0.045);
         let turret: TurretEntity | undefined;
         if (fx.turretId) {
           turret = this.turrets.find((t) => t.id === fx.turretId);
@@ -3123,17 +3289,19 @@ export class DeadZoneEngine {
       if (fx.kind === 'railgun') {
         this.spawnRailgunBlastVfx(start, end, fx.charge ?? 0.65, fx.radius ?? 8);
       } else if (fx.kind === 'emp') {
-        this.spawnBeam(start, end, fx.color || 0x38bdf8, 0.9, 0.7);
-        this.triggerExplosionVisualsOnly(end, fx.radius ?? 24, fx.color || 0x38bdf8);
+        this.spawnBeam(start, end, fx.color || PROJECTILE_SIM_VFX.empBeamHex, 0.92, 0.72);
+        this.spawnBeam(start, end, PROJECTILE_SIM_VFX.empCoreHex, 0.34, 0.56);
+        this.triggerExplosionVisualsOnly(end, fx.radius ?? 24, fx.color || PROJECTILE_SIM_VFX.empBeamHex);
       } else if (fx.kind === 'shockwave') {
         const ring = new THREE.Mesh(
           this.bossRingGeo,
           new THREE.MeshBasicMaterial({
-            color: fx.color || 0xef4444,
+            color: fx.color || 0xff2438,
             transparent: true,
             opacity: 0.85,
             blending: THREE.AdditiveBlending,
             depthWrite: false,
+            toneMapped: false,
           })
         );
         ring.rotation.x = Math.PI / 2;
@@ -3144,11 +3312,13 @@ export class DeadZoneEngine {
           this.addCameraShake(0.32);
         }
       } else if (fx.kind === 'lightning') {
-        this.spawnBeam(start, end, fx.color || 0xa855f7, 0.03, 0.14);
+        this.spawnBeam(start, end, fx.color || 0xc084fc, 0.032, 0.14);
+        this.spawnBeam(start, end, 0xfdeaea, 0.012, 0.1);
       } else if (fx.kind === 'rpg' || fx.kind === 'grenade') {
-        this.triggerExplosionVisualsOnly(end, fx.radius ?? 8, fx.color);
+        this.triggerExplosionVisualsOnly(end, fx.radius ?? 8, fx.color || PROJECTILE_SIM_VFX.rocketBlastHex);
       } else if (fx.kind === 'bullet') {
-        this.spawnBeam(start, end, fx.color, 0.02, 0.07);
+        this.spawnBeam(start, end, fx.color || 0xff2438, 0.02, 0.075);
+        this.spawnBeam(start, end, 0xfdeaea, 0.0085, 0.052);
       }
       return;
     }
@@ -6152,13 +6322,18 @@ export class DeadZoneEngine {
       const zPos = z.rig.group.position;
       const toZx = zPos.x - camPos.x;
       const toZz = zPos.z - camPos.z;
-      const proj = horizLenSq > 1e-6 ? (toZx * camFwd.x + toZz * camFwd.z) / horizLenSq : 0;
+      const proj =
+        horizLenSq > 1e-6
+          ? (toZx * camFwd.x + toZz * camFwd.z) / horizLenSq
+          : Math.abs(camFwd.y) > 1e-6
+            ? (zPos.y + 1.0 * s - camPos.y) / camFwd.y
+            : 0;
       if (proj < minZombieDist || proj >= bestDist) continue;
       const hitX = camPos.x + camFwd.x * proj;
       const hitY = camPos.y + camFwd.y * proj;
       const hitZ = camPos.z + camFwd.z * proj;
       const radial = Math.hypot(hitX - zPos.x, hitZ - zPos.z);
-      if (radial < 0.55 * s && hitY >= 0 && hitY <= 2.1 * s) {
+      if (radial < 0.55 * s && hitY >= zPos.y - 0.08 && hitY <= zPos.y + 2.15 * s) {
         bestDist = proj;
       }
     }
@@ -6266,11 +6441,19 @@ export class DeadZoneEngine {
       this.pitch = Math.min(Math.PI / 2 - 0.05, this.pitch + stats.recoilPitch * (1 + this.sustainedRecoil * 0.65));
     }
 
+    const themeProfile = WEAPON_THEME_PROFILES[id];
+    const hasElementalMod = this.ammoMod !== 'none';
+    const primaryFlashHex = hasElementalMod ? AMMO_MODS[this.ammoMod].hex : themeProfile.muzzlePrimaryHex;
+    const coreFlashHex = hasElementalMod ? 0xfdeaea : themeProfile.muzzleCoreHex;
     this.muzzleFlashGroup.visible = true;
     this.muzzleFlashGroup.rotation.z = Math.random() * Math.PI * 2;
-    this.muzzleLight.color.setHex(this.ammoMod === 'cryo' ? 0x38bdf8 : this.ammoMod === 'lightning' ? 0xc084fc : 0xfacc15);
-    this.muzzleLight.intensity = 18;
-    this.muzzleFlashTimer = 0.05;
+    this.muzzleFlashGroup.scale.setScalar(themeProfile.muzzleScale);
+    this.muzzleCoreMat.color.setHex(coreFlashHex);
+    this.muzzleWireMat.color.setHex(primaryFlashHex);
+    (this.muzzleHaloSprite.material as THREE.SpriteMaterial).color.setHex(primaryFlashHex);
+    this.muzzleLight.color.setHex(primaryFlashHex);
+    this.muzzleLight.intensity = 20 * themeProfile.muzzleScale;
+    this.muzzleFlashTimer = 0.055;
     if (this.thirdPerson) {
       this.localSwatRig.muzzleFlash.visible = true;
       this.localSwatFlashTimer = 0.06;
@@ -6301,8 +6484,9 @@ export class DeadZoneEngine {
         rocketOrigin = this.tmpV8.copy(muzzleWorld);
         rocketDir = aimTarget.sub(rocketOrigin).normalize();
       }
-      const mesh = new THREE.Mesh(this.rocketGeo, this.rocketMat);
+      const mesh = this.createVectorRocketMesh(1.05);
       mesh.position.copy(rocketOrigin).addScaledVector(rocketDir, this.thirdPerson ? 0.25 : 0.9);
+      mesh.quaternion.setFromUnitVectors(this.tmpUnitFwd, rocketDir);
       this.scene.add(mesh);
       this.projectiles.push({
         kind: 'rocket',
@@ -6326,7 +6510,7 @@ export class DeadZoneEngine {
     const camFwd = this.tmpV7.copy(this.tmpUnitFwd).applyQuaternion(camQuat).normalize();
     const { minWallDist, minZombieDist } = this.getThirdPersonMinDists(camPos, camFwd);
     const spreadScale = this.isAds ? 0.42 : 1.0;
-    const tracerColor = AMMO_MODS[this.ammoMod].hex;
+    const tracerColor = hasElementalMod ? AMMO_MODS[this.ammoMod].hex : themeProfile.tracerOuterHex;
 
     for (let p = 0; p < stats.pellets; p++) {
       const dir = this.tmpV8
@@ -6402,7 +6586,12 @@ export class DeadZoneEngine {
       const zPos = z.rig.group.position;
       const toZx = zPos.x - origin.x;
       const toZz = zPos.z - origin.z;
-      const proj = horizLenSq > 1e-6 ? (toZx * dir.x + toZz * dir.z) / horizLenSq : 0;
+      const proj =
+        horizLenSq > 1e-6
+          ? (toZx * dir.x + toZz * dir.z) / horizLenSq
+          : Math.abs(dir.y) > 1e-6
+            ? (zPos.y + 1.0 * s - origin.y) / dir.y
+            : 0;
       if (proj < minZombieDist || proj > wallDist) continue;
 
       const hitX = origin.x + dir.x * proj;
@@ -6410,9 +6599,9 @@ export class DeadZoneEngine {
       const hitZ = origin.z + dir.z * proj;
       const radial = Math.hypot(hitX - zPos.x, hitZ - zPos.z);
       const bodyRadius = 0.55 * s;
-      const headY = 1.72 * s;
+      const headY = zPos.y + 1.72 * s;
       const isHead = radial < 0.36 * s && Math.abs(hitY - headY) < 0.36 * s;
-      const isBody = radial < bodyRadius && hitY >= 0 && hitY <= 2.1 * s;
+      const isBody = radial < bodyRadius && hitY >= zPos.y - 0.08 && hitY <= zPos.y + 2.15 * s;
       if (isHead || isBody) {
         hits.push({ z, dist: proj, isHead, pt: new THREE.Vector3(hitX, hitY, hitZ) });
       }
@@ -6457,14 +6646,61 @@ export class DeadZoneEngine {
         this.damageZombie(h.z, dmg, h.isHead, false, h.pt, true);
         this.applyElementalProc(h.z, dmg, h.pt);
       }
-      this.spawnParticles(h.pt, h.isHead ? 0xfacc15 : 0xdc2626, 5);
+      this.spawnParticles(h.pt, h.isHead ? 0xfbbf24 : 0xff2438, 5);
+      if (h.isHead || broadcastFx) {
+        this.spawnImpactRing(h.pt, h.isHead ? 0xfbbf24 : tracerColor, h.isHead ? 0.55 : 0.32);
+      }
     }
 
+    const themeProfile = WEAPON_THEME_PROFILES[stats.id];
     const endPt = this.tmpV9.copy(origin).addScaledVector(dir, Math.min(endDist, 75));
     if (hitLimit === 0 && wallDist < maxDist && broadcastFx) {
-      this.spawnParticles(endPt, 0xfef08a, 3);
+      this.spawnParticles(endPt, 0xfdeaea, 3);
+      this.spawnParticles(endPt, tracerColor, 2);
+      this.spawnImpactRing(endPt, tracerColor, themeProfile.impactRingScale);
     }
-    this.spawnBeam(muzzleWorld, endPt, tracerColor, 0.018, 0.06);
+    // Dual-layer tactical vector pulse beam (crimson/ammoMod sheath + blazing chalk inner core)
+    this.spawnBeam(muzzleWorld, endPt, tracerColor, themeProfile.tracerRadius, themeProfile.tracerLife);
+    this.spawnBeam(
+      muzzleWorld,
+      endPt,
+      themeProfile.tracerCoreHex,
+      Math.max(0.006, themeProfile.tracerRadius * 0.44),
+      themeProfile.tracerLife * 0.72
+    );
+    // Rail-Sniper fires extra miniature crimson hexagonal mach rings along trajectory
+    if (stats.id === 'sniper' && broadcastFx) {
+      const beamLen = muzzleWorld.distanceTo(endPt);
+      if (beamLen > 3) {
+        const qAlign = this.tmpQ.setFromUnitVectors(this.tmpUnitPosZ, dir);
+        for (let r = 1; r <= 2; r++) {
+          const mach = new THREE.Mesh(
+            this.explosionRingGeo,
+            new THREE.MeshBasicMaterial({
+              color: tracerColor,
+              transparent: true,
+              opacity: 0.85,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+              toneMapped: false,
+            })
+          );
+          mach.scale.setScalar(0.16);
+          mach.position.copy(muzzleWorld).addScaledVector(dir, (r / 3) * Math.min(beamLen, 36));
+          mach.quaternion.copy(qAlign);
+          this.scene.add(mach);
+          this.fxList.push({
+            mesh: mach,
+            life: 0.2,
+            maxLife: 0.2,
+            grow: 1.9,
+            fade: true,
+            easeOut: true,
+            spinVel: new THREE.Vector3(0, 0, 7),
+          });
+        }
+      }
+    }
     if (broadcastFx && this.isCoopActive()) {
       this.net.send({
         type: 'combat:shoot_fx',
@@ -6494,6 +6730,8 @@ export class DeadZoneEngine {
       return;
     }
     const power = 0.35 + chargeAmount * 1.15;
+    const isOver = chargeAmount > 0.82;
+    const blastColorHex = isOver ? RAILGUN_SIM_VFX.blastOverHex : RAILGUN_SIM_VFX.blastHex;
     this.camoFireImpulse = 1.0;
     if (!infAmmo) {
       this.weaponAmmo[id] -= 1;
@@ -6507,8 +6745,12 @@ export class DeadZoneEngine {
 
     this.muzzleFlashGroup.visible = true;
     this.muzzleFlashGroup.rotation.z = Math.random() * Math.PI * 2;
-    this.muzzleLight.color.setHex(chargeAmount > 0.8 ? 0xfef08a : 0x38bdf8);
-    this.muzzleLight.intensity = 38 + chargeAmount * 45;
+    this.muzzleFlashGroup.scale.setScalar(WEAPON_THEME_PROFILES.railgun.muzzleScale * (0.9 + chargeAmount * 0.55));
+    this.muzzleCoreMat.color.setHex(isOver ? RAILGUN_SIM_VFX.beamOverCoreHex : RAILGUN_SIM_VFX.beamCoreHex);
+    this.muzzleWireMat.color.setHex(blastColorHex);
+    (this.muzzleHaloSprite.material as THREE.SpriteMaterial).color.setHex(blastColorHex);
+    this.muzzleLight.color.setHex(blastColorHex);
+    this.muzzleLight.intensity = 42 + chargeAmount * 48;
     this.muzzleFlashTimer = 0.14;
     if (this.thirdPerson) {
       this.localSwatRig.muzzleFlash.visible = true;
@@ -6540,11 +6782,33 @@ export class DeadZoneEngine {
       if (groundD > minWallDist && groundD < stopDist) stopDist = groundD;
     }
 
+    // Also detonate directly on elevated or ground hostiles intersected along the Railgun beam
+    const railHorizSq = dir.x * dir.x + dir.z * dir.z;
+    for (let i = 0; i < this.zombies.length; i++) {
+      const z = this.zombies[i];
+      if (z.hp <= 0) continue;
+      const s = ZOMBIE_TYPES[z.typeKey].scale;
+      const zPos = z.rig.group.position;
+      const proj =
+        railHorizSq > 1e-6
+          ? ((zPos.x - origin.x) * dir.x + (zPos.z - origin.z) * dir.z) / railHorizSq
+          : Math.abs(dir.y) > 1e-6
+            ? (zPos.y + 1.0 * s - origin.y) / dir.y
+            : 0;
+      if (proj < minWallDist || proj >= stopDist) continue;
+      const hx = origin.x + dir.x * proj;
+      const hy = origin.y + dir.y * proj;
+      const hz = origin.z + dir.z * proj;
+      if (Math.hypot(hx - zPos.x, hz - zPos.z) < 0.62 * s && hy >= zPos.y - 0.08 && hy <= zPos.y + 2.15 * s) {
+        stopDist = proj;
+      }
+    }
+
     const impactPt = this.tmpV8.copy(origin).addScaledVector(dir, stopDist);
     const blastRadius = 4.25 + chargeAmount * 12.75;
     const blastDmg = Math.round(stats.damage * power * this.getActiveDamageMult());
 
-    // Spectacular multi-stage Railgun plasma beam, Mach shock rings, corkscrew helix & blast detonation
+    // Spectacular multi-stage Crimson-Obsidian Vector Railgun hyper-beam, hexagonal shock rings & singularity blast
     this.spawnRailgunBlastVfx(muzzleWorld, impactPt, chargeAmount, blastRadius);
     if (this.isCoopActive()) {
       this.net.send({
@@ -6553,7 +6817,7 @@ export class DeadZoneEngine {
           kind: 'railgun',
           start: [muzzleWorld.x, muzzleWorld.y, muzzleWorld.z],
           end: [impactPt.x, impactPt.y, impactPt.z],
-          color: 0x38bdf8,
+          color: blastColorHex,
           radius: blastRadius,
           charge: chargeAmount,
         },
@@ -6567,10 +6831,10 @@ export class DeadZoneEngine {
         pos: [impactPt.x, impactPt.y, impactPt.z],
         radius: blastRadius,
         maxDamage: blastDmg,
-        colorHex: 0x38bdf8,
+        colorHex: blastColorHex,
       });
     } else {
-      this.triggerExplosion(impactPt, blastRadius, blastDmg, 0x38bdf8, true, true, false, true);
+      this.triggerExplosion(impactPt, blastRadius, blastDmg, blastColorHex, true, true, false, true);
     }
 
     if (this.weaponAmmo[id] === 0) {
@@ -6584,39 +6848,54 @@ export class DeadZoneEngine {
     const len = diff.length();
     const dir = diff.normalize();
     const isOver = charge > 0.82;
-    const primaryHex = isOver ? 0x7dd3fc : 0x22d3ee;
-    const hotHex = isOver ? 0xfef08a : 0xe0f2fe;
+    const primaryHex = isOver ? RAILGUN_SIM_VFX.beamOverPrimaryHex : RAILGUN_SIM_VFX.beamPrimaryHex;
+    const hotHex = isOver ? RAILGUN_SIM_VFX.beamOverCoreHex : RAILGUN_SIM_VFX.beamCoreHex;
 
-    // 1. Multi-layer fading plasma beam (outer aura + cyan plasma sheath + white-hot hypercore)
-    this.spawnBeam(start, end, 0x0284c7, 0.14 + charge * 0.14, 0.42);
-    this.spawnBeam(start, end, primaryHex, 0.08 + charge * 0.08, 0.34);
-    this.spawnBeam(start, end, hotHex, 0.032 + charge * 0.035, 0.24);
+    // 1. Triple-layer Crimson-Chalk Hyper-Vector Beam (deep crimson aura + blazing scarlet sheath + chalk-gold core)
+    this.spawnBeam(start, end, RAILGUN_SIM_VFX.beamAuraHex, 0.14 + charge * 0.15, 0.44);
+    this.spawnBeam(start, end, primaryHex, 0.08 + charge * 0.085, 0.36);
+    this.spawnBeam(start, end, hotHex, 0.034 + charge * 0.036, 0.25);
 
-    // 2. Pre-compiled rotating energy helix spiraling along the Railgun shot (zero runtime spline allocation)
+    // 2. Rotating Crimson-Chalk Energy Helix spiraling along the Railgun shot
     if (len > 1.5) {
-      const helixMesh = new THREE.Mesh(this.railHelixGeo, this.railHotMat);
+      const helixMat = new THREE.MeshBasicMaterial({
+        color: isOver ? RAILGUN_SIM_VFX.overchargeGoldHex : hotHex,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      });
+      const helixMesh = new THREE.Mesh(this.railHelixGeo, helixMat);
       helixMesh.position.copy(start);
       helixMesh.quaternion.setFromUnitVectors(this.tmpUnitUp, dir);
-      const helixR = 0.2 + charge * 0.22;
+      const helixR = 0.2 + charge * 0.24;
       helixMesh.scale.set(helixR, len, helixR);
       this.scene.add(helixMesh);
       this.fxList.push({
         mesh: helixMesh,
-        life: 0.34,
-        maxLife: 0.34,
+        life: 0.36,
+        maxLife: 0.36,
         fade: true,
-        spinVel: new THREE.Vector3(0, 16, 0),
+        spinVel: new THREE.Vector3(0, 18, 0),
       });
 
-      // 3. Sonic Mach shock rings spaced along the beam trajectory
-      const ringCount = Math.min(3, Math.max(2, Math.floor(len / 8)));
+      // 3. Hexagonal Mach Vector Shock Rings spaced along the beam trajectory
+      const ringCount = Math.min(4, Math.max(2, Math.floor(len / 7)));
       const qAlign = this.tmpQ.setFromUnitVectors(this.tmpUnitPosZ, dir);
-      const ringScale = (0.28 + charge * 0.18) / 0.8;
+      const ringScale = (0.28 + charge * 0.2) / 0.8;
       for (let i = 1; i <= ringCount; i++) {
         const t = i / (ringCount + 0.5);
         const machRing = new THREE.Mesh(
           this.explosionRingGeo,
-          i % 2 === 0 ? this.railHotMat : this.railPrimaryMat
+          new THREE.MeshBasicMaterial({
+            color: i % 2 === 0 ? hotHex : primaryHex,
+            transparent: true,
+            opacity: 0.92,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            toneMapped: false,
+          })
         );
         machRing.scale.setScalar(ringScale);
         machRing.position.copy(start).addScaledVector(dir, t * len);
@@ -6624,86 +6903,166 @@ export class DeadZoneEngine {
         this.scene.add(machRing);
         this.fxList.push({
           mesh: machRing,
-          life: 0.28 + i * 0.04,
-          maxLife: 0.28 + i * 0.04,
-          grow: 2.4 + charge * 2.6,
+          life: 0.3 + i * 0.04,
+          maxLife: 0.3 + i * 0.04,
+          grow: 2.5 + charge * 2.8,
           fade: true,
           easeOut: true,
-          spinVel: new THREE.Vector3(0, 0, 5),
+          spinVel: new THREE.Vector3(0, 0, 6),
         });
       }
     }
 
-    // 4. Barrel cooling-vent plasma mist puffs at muzzle
-    for (let i = 0; i < 3; i++) {
-      const vent = new THREE.Mesh(this.railVentGeo, this.railVentMat);
+    // 4. Faceted crimson-chalk cooling-vent plasma crystals at muzzle
+    for (let i = 0; i < 4; i++) {
+      const vent = new THREE.Mesh(
+        this.railVentGeo,
+        new THREE.MeshBasicMaterial({
+          color: i % 2 === 0 ? RAILGUN_SIM_VFX.ventHex : primaryHex,
+          transparent: true,
+          opacity: 0.72,
+          depthWrite: false,
+          toneMapped: false,
+        })
+      );
       vent.position.copy(start);
       this.scene.add(vent);
       this.fxList.push({
         mesh: vent,
         life: 0.32,
         maxLife: 0.32,
-        grow: 3.0,
+        grow: 2.8,
         fade: true,
-        vel: new THREE.Vector3((Math.random() - 0.5) * 1.5, 0.7 + Math.random() * 1.0, (Math.random() - 0.5) * 1.5),
+        vel: new THREE.Vector3((Math.random() - 0.5) * 1.6, 0.75 + Math.random() * 1.1, (Math.random() - 0.5) * 1.6),
+        spinVel: new THREE.Vector3(6, 8, 5),
       });
     }
 
-    // 5. Plasma Detonation at Impact (reusing shared materials & preallocated scene lighting)
-    const flashCore = new THREE.Mesh(this.railFlashGeo, this.railFlashMat);
+    // 5. Vector Singularity Detonation at Impact (octahedron core + wireframe-caged plasma dome + hexagonal shock rings)
+    const flashCore = new THREE.Mesh(
+      this.railFlashGeo,
+      new THREE.MeshBasicMaterial({
+        color: hotHex,
+        transparent: true,
+        opacity: 0.96,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      })
+    );
     flashCore.position.copy(end);
     this.scene.add(flashCore);
-    this.fxList.push({ mesh: flashCore, life: 0.22, maxLife: 0.22, grow: radius * 0.8, fade: true, easeOut: true });
+    this.fxList.push({
+      mesh: flashCore,
+      life: 0.24,
+      maxLife: 0.24,
+      grow: radius * 0.82,
+      fade: true,
+      easeOut: true,
+      spinVel: new THREE.Vector3(4, 6, 3),
+    });
 
-    const plasmaDome = new THREE.Mesh(this.railDomeGeo, this.railPrimaryMat);
-    plasmaDome.position.copy(end);
-    this.scene.add(plasmaDome);
-    this.fxList.push({ mesh: plasmaDome, life: 0.42, maxLife: 0.42, grow: radius * 1.1, fade: true, easeOut: true });
+    const domeGroup = new THREE.Group();
+    domeGroup.position.copy(end);
+    const plasmaDome = new THREE.Mesh(
+      this.railDomeGeo,
+      new THREE.MeshBasicMaterial({
+        color: primaryHex,
+        transparent: true,
+        opacity: 0.55,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      })
+    );
+    const domeWire = new THREE.LineSegments(
+      this.railDomeWireGeo,
+      new THREE.LineBasicMaterial({
+        color: isOver ? RAILGUN_SIM_VFX.overchargeGoldHex : hotHex,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      })
+    );
+    domeWire.scale.setScalar(1.06);
+    domeGroup.add(plasmaDome, domeWire);
+    this.scene.add(domeGroup);
+    this.fxList.push({
+      mesh: domeGroup,
+      life: 0.44,
+      maxLife: 0.44,
+      grow: radius * 1.12,
+      fade: true,
+      easeOut: true,
+      spinVel: new THREE.Vector3(1.5, 2.8, 1.2),
+    });
 
-    const groundTorus = new THREE.Mesh(this.railGroundTorusGeo, this.railHotMat);
+    const groundTorus = new THREE.Mesh(
+      this.railGroundTorusGeo,
+      new THREE.MeshBasicMaterial({
+        color: isOver ? RAILGUN_SIM_VFX.overchargeGoldHex : hotHex,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      })
+    );
     groundTorus.rotation.x = Math.PI / 2;
     groundTorus.position.set(end.x, Math.max(0.22, end.y), end.z);
     this.scene.add(groundTorus);
-    this.fxList.push({ mesh: groundTorus, life: 0.46, maxLife: 0.46, grow: radius * 1.25, fade: true, easeOut: true });
+    this.fxList.push({ mesh: groundTorus, life: 0.48, maxLife: 0.48, grow: radius * 1.28, fade: true, easeOut: true });
 
-    const tiltedTorus = new THREE.Mesh(this.railTiltedTorusGeo, this.railPrimaryMat);
+    const tiltedTorus = new THREE.Mesh(
+      this.railTiltedTorusGeo,
+      new THREE.MeshBasicMaterial({
+        color: primaryHex,
+        transparent: true,
+        opacity: 0.88,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      })
+    );
     tiltedTorus.position.copy(end);
     tiltedTorus.rotation.set(Math.PI / 3, Math.random() * Math.PI, Math.PI / 5);
     this.scene.add(tiltedTorus);
     this.fxList.push({
       mesh: tiltedTorus,
-      life: 0.42,
-      maxLife: 0.42,
-      grow: radius * 1.15,
+      life: 0.44,
+      maxLife: 0.44,
+      grow: radius * 1.18,
       fade: true,
       easeOut: true,
-      spinVel: new THREE.Vector3(3.5, 4.2, 2.1),
+      spinVel: new THREE.Vector3(3.8, 4.6, 2.4),
     });
 
-    // 3 crackling plasma lightning arcs shooting out from impact epicenter
-    const arcCount = 3;
+    // 4 crackling crimson-chalk vector lightning arcs shooting out from impact epicenter
+    const arcCount = 4;
     for (let a = 0; a < arcCount; a++) {
-      const ang = (a / arcCount) * Math.PI * 2 + Math.random() * 0.4;
-      const arcLen = Math.min(radius * 0.9, 3.0 + charge * 6.0);
+      const ang = (a / arcCount) * Math.PI * 2 + Math.random() * 0.45;
+      const arcLen = Math.min(radius * 0.92, 3.2 + charge * 6.4);
       const mid = this.tmpV9.set(
         end.x + Math.cos(ang) * arcLen * 0.5,
-        end.y + 0.6 + Math.random() * 1.8,
+        end.y + 0.65 + Math.random() * 1.85,
         end.z + Math.sin(ang) * arcLen * 0.5
       );
       const tip = this.tmpV10.set(
         end.x + Math.cos(ang) * arcLen,
-        end.y + Math.max(0.15, end.y + (Math.random() - 0.3) * 1.5),
+        Math.max(0.15, end.y + (Math.random() - 0.3) * 1.5),
         end.z + Math.sin(ang) * arcLen
       );
-      this.spawnBeam(end, mid, hotHex, 0.038, 0.22);
-      this.spawnBeam(mid, tip, primaryHex, 0.026, 0.20);
+      this.spawnBeam(end, mid, hotHex, 0.04, 0.24);
+      this.spawnBeam(mid, tip, primaryHex, 0.028, 0.22);
     }
 
     // High-performance explosion flash using preallocated scene light (zero shader recompiles)
-    this.triggerExplosionLight(end, 0x38bdf8, radius, 95 + charge * 70, 0.42);
+    this.triggerExplosionLight(end, primaryHex, radius, 95 + charge * 75, 0.44);
 
     this.spawnParticles(end, hotHex, 8);
-    this.spawnParticles(end, 0x0ea5e9, 8);
+    this.spawnParticles(end, primaryHex, 10);
   }
 
   private spawnShellCasing(isShotgun: boolean): void {
@@ -6770,7 +7129,7 @@ export class DeadZoneEngine {
     this.throwAnim = 1.0;
     const origin = this.camera.getWorldPosition(this.tmpV6);
     const dir = this.tmpV7.copy(this.tmpUnitFwd).applyQuaternion(this.camera.getWorldQuaternion(this.tmpQ)).normalize();
-    const mesh = new THREE.Mesh(this.grenadeGeo, this.grenadeMat);
+    const mesh = this.createVectorGrenadeMesh();
     mesh.position.copy(origin).addScaledVector(dir, 0.8);
     this.scene.add(mesh);
     this.projectiles.push({
@@ -6798,16 +7157,37 @@ export class DeadZoneEngine {
     const pPos = this.playerPivot.position;
     const fwdX = -Math.sin(this.yaw);
     const fwdZ = -Math.cos(this.yaw);
-    // Kinetic shock arc VFX in front of player
-    const arc = new THREE.Mesh(
+    // Kinetic crimson-chalk vector shock arc VFX in front of player
+    const arcGroup = new THREE.Group();
+    arcGroup.position.set(pPos.x + fwdX * 1.4, pPos.y + 1.25, pPos.z + fwdZ * 1.4);
+    arcGroup.rotation.x = Math.PI / 2;
+    arcGroup.rotation.z = -this.yaw - Math.PI * 0.875;
+    const arcOuter = new THREE.Mesh(
       this.shoveArcGeo,
-      new THREE.MeshBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending, depthWrite: false })
+      new THREE.MeshBasicMaterial({
+        color: PROJECTILE_SIM_VFX.shoveArcHex,
+        transparent: true,
+        opacity: 0.82,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      })
     );
-    arc.position.set(pPos.x + fwdX * 1.4, pPos.y + 1.25, pPos.z + fwdZ * 1.4);
-    arc.rotation.x = Math.PI / 2;
-    arc.rotation.z = -this.yaw - Math.PI * 0.875;
-    this.scene.add(arc);
-    this.fxList.push({ mesh: arc, life: 0.22, maxLife: 0.22, grow: 2.2, fade: true, easeOut: true });
+    const arcInner = new THREE.Mesh(
+      this.shoveArcGeo,
+      new THREE.MeshBasicMaterial({
+        color: PROJECTILE_SIM_VFX.shoveCoreHex,
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      })
+    );
+    arcInner.scale.setScalar(0.84);
+    arcGroup.add(arcOuter, arcInner);
+    this.scene.add(arcGroup);
+    this.fxList.push({ mesh: arcGroup, life: 0.24, maxLife: 0.24, grow: 2.3, fade: true, easeOut: true });
 
     const dmg = Math.round((85 + this.wave * 10) * this.getActiveDamageMult());
     let hitAny = false;
@@ -6830,7 +7210,7 @@ export class DeadZoneEngine {
         for (let m = 0; m < z.rig.hitMaterials.length; m++) {
           z.rig.hitMaterials[m].emissive.setHex(0x991b1b);
         }
-        this.spawnParticles(hitPt, 0xdc2626, 4);
+        this.spawnParticles(hitPt, 0xff2438, 4);
         this.net.send({
           type: 'combat:hit_zombie',
           zombieId: z.id,
@@ -6857,7 +7237,8 @@ export class DeadZoneEngine {
     this.empCharge = zeroCd ? this.empMax : 0;
     const pPos = this.playerPivot.position.clone();
     const sky = pPos.clone().add(new THREE.Vector3(0, 55, 0));
-    this.spawnBeam(sky, pPos, 0x38bdf8, 0.9, 0.7);
+    this.spawnBeam(sky, pPos, PROJECTILE_SIM_VFX.empBeamHex, 0.95, 0.72);
+    this.spawnBeam(sky, pPos, PROJECTILE_SIM_VFX.empCoreHex, 0.36, 0.56);
     const dmg = Math.round((520 + this.wave * 55) * (this.hasOneHitKill() ? 10000 : 1));
     if (this.isCoopActive()) {
       this.net.send({
@@ -6866,24 +7247,24 @@ export class DeadZoneEngine {
           kind: 'emp',
           start: [sky.x, sky.y, sky.z],
           end: [pPos.x, pPos.y, pPos.z],
-          color: 0x38bdf8,
+          color: PROJECTILE_SIM_VFX.empBeamHex,
           radius: 24,
         },
       });
     }
     if (this.isCoopClient()) {
-      this.triggerExplosionVisualsOnly(pPos, 24, 0x38bdf8);
+      this.triggerExplosionVisualsOnly(pPos, 24, PROJECTILE_SIM_VFX.empBeamHex);
       this.applyClientExplosionHitVisuals(pPos, 24);
       this.net.send({
         type: 'combat:explosion_req',
         pos: [pPos.x, pPos.y, pPos.z],
         radius: 24,
         maxDamage: dmg,
-        colorHex: 0x38bdf8,
+        colorHex: PROJECTILE_SIM_VFX.empBeamHex,
         empStun: true,
       });
     } else {
-      this.triggerExplosion(pPos, 24, dmg, 0x38bdf8, true, true);
+      this.triggerExplosion(pPos, 24, dmg, PROJECTILE_SIM_VFX.empBeamHex, true, true);
       for (const z of this.zombies) {
         if (z.rig.group.position.distanceTo(pPos) <= 24) {
           z.empStunTimer = z.isBoss ? 2.5 : 5.0;
@@ -8268,33 +8649,84 @@ export class DeadZoneEngine {
     }
     const core = new THREE.Mesh(
       this.explosionCoreGeo,
-      new THREE.MeshBasicMaterial({ color: 0xfef9c3, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false })
+      new THREE.MeshBasicMaterial({
+        color: 0xfdeaea,
+        transparent: true,
+        opacity: 0.96,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      })
     );
     core.position.copy(pos);
     this.scene.add(core);
-    this.fxList.push({ mesh: core, life: 0.2, maxLife: 0.2, grow: radius * 0.72, fade: true, easeOut: true });
+    this.fxList.push({
+      mesh: core,
+      life: 0.22,
+      maxLife: 0.22,
+      grow: radius * 0.74,
+      fade: true,
+      easeOut: true,
+      spinVel: new THREE.Vector3(4, 5, 3),
+    });
 
+    const orbGroup = new THREE.Group();
+    orbGroup.position.copy(pos);
     const orb = new THREE.Mesh(
       this.explosionOrbGeo,
-      new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false })
+      new THREE.MeshBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0.56,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      })
     );
-    orb.position.copy(pos);
-    this.scene.add(orb);
-    this.fxList.push({ mesh: orb, life: 0.42, maxLife: 0.42, grow: radius * 1.05, fade: true, easeOut: true });
+    const orbWire = new THREE.LineSegments(
+      this.explosionOrbWireGeo,
+      new THREE.LineBasicMaterial({
+        color: 0xfdeaea,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      })
+    );
+    orbWire.scale.setScalar(1.05);
+    orbGroup.add(orb, orbWire);
+    this.scene.add(orbGroup);
+    this.fxList.push({
+      mesh: orbGroup,
+      life: 0.44,
+      maxLife: 0.44,
+      grow: radius * 1.08,
+      fade: true,
+      easeOut: true,
+      spinVel: new THREE.Vector3(1.8, 2.4, 1.4),
+    });
 
     const ring = new THREE.Mesh(
       this.explosionRingGeo,
-      new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.88, blending: THREE.AdditiveBlending, depthWrite: false })
+      new THREE.MeshBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      })
     );
     ring.rotation.x = Math.PI / 2;
     ring.position.set(pos.x, Math.max(0.2, pos.y), pos.z);
     this.scene.add(ring);
-    this.fxList.push({ mesh: ring, life: 0.44, maxLife: 0.44, grow: radius * 1.25, fade: true, easeOut: true });
+    this.fxList.push({ mesh: ring, life: 0.46, maxLife: 0.46, grow: radius * 1.28, fade: true, easeOut: true });
 
     for (let s = 0; s < 4; s++) {
       const smoke = new THREE.Mesh(
         this.smokeGeo,
-        new THREE.MeshBasicMaterial({ color: 0x1e293b, transparent: true, opacity: 0.45, depthWrite: false })
+        new THREE.MeshBasicMaterial({ color: 0x180a0c, transparent: true, opacity: 0.55, depthWrite: false })
       );
       smoke.position.set(
         pos.x + (Math.random() - 0.5) * 1.4,
@@ -8304,19 +8736,19 @@ export class DeadZoneEngine {
       this.scene.add(smoke);
       this.fxList.push({
         mesh: smoke,
-        life: 0.75,
-        maxLife: 0.75,
-        grow: 3.2,
+        life: 0.72,
+        maxLife: 0.72,
+        grow: 3.1,
         fade: true,
         vel: new THREE.Vector3((Math.random() - 0.5) * 2.2, 2.8 + Math.random() * 2.2, (Math.random() - 0.5) * 2.2),
-        spinVel: new THREE.Vector3(1.5, 2.1, 1.2),
+        spinVel: new THREE.Vector3(1.8, 2.4, 1.5),
       });
     }
 
-    this.triggerExplosionLight(pos, colorHex, radius, 75, 0.38);
+    this.triggerExplosionLight(pos, colorHex, radius, 78, 0.4);
 
-    this.spawnParticles(pos, colorHex, 18);
-    this.spawnParticles(pos, 0xfef08a, 8);
+    this.spawnParticles(pos, colorHex, 16);
+    this.spawnParticles(pos, 0xfdeaea, 8);
   }
 
   private triggerExplosion(
@@ -8548,7 +8980,6 @@ export class DeadZoneEngine {
   // =========================================================================
   private loop = (now: number): void => {
     if (this.disposed) return;
-    this.rafId = requestAnimationFrame(this.loop);
 
     const dt = Math.min(0.05, (now - this.lastTime) / 1000);
     this.lastTime = now;
@@ -8772,7 +9203,45 @@ export class DeadZoneEngine {
       this.hudDirty = false;
       this.emitHud();
     }
+
+    if (this.disposed) return;
+    if (this.isSoftwareGl) {
+      this.scheduleAfterSoftwareDraw();
+    } else {
+      this.rafId = requestAnimationFrame(this.loop);
+    }
   };
+
+  private scheduleAfterSoftwareDraw(): void {
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    if (gl && typeof gl.fenceSync === 'function') {
+      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl.flush();
+      const poll = () => {
+        this.swGlTimerId = null;
+        if (this.disposed) {
+          if (sync) gl.deleteSync(sync);
+          return;
+        }
+        const state = sync ? gl.getSyncParameter(sync, gl.SYNC_STATUS) : gl.SIGNALED;
+        if (state === gl.UNSIGNALED) {
+          this.swGlTimerId = window.setTimeout(poll, 5);
+        } else {
+          if (sync) gl.deleteSync(sync);
+          this.swGlTimerId = window.setTimeout(() => {
+            this.swGlTimerId = null;
+            if (!this.disposed) this.rafId = requestAnimationFrame(this.loop);
+          }, 80);
+        }
+      };
+      this.swGlTimerId = window.setTimeout(poll, 5);
+    } else {
+      this.swGlTimerId = window.setTimeout(() => {
+        this.swGlTimerId = null;
+        if (!this.disposed) this.rafId = requestAnimationFrame(this.loop);
+      }, 80);
+    }
+  }
 
   private stepPlaying(dt: number, elapsed: number): void {
     const admin = this.canUseDevTools();
@@ -9042,15 +9511,42 @@ export class DeadZoneEngine {
         const speedScale = keyMoving ? 1 : Math.min(1, stickMag);
         this.playerPivot.position.x += (mx / mLen) * baseSpeed * speedScale * dt;
         this.playerPivot.position.z += (mz / mLen) * baseSpeed * speedScale * dt;
-        if (devNoclip || (permFlight && this.playerPivot.position.y > 4.2)) {
+        if (devNoclip || (permFlight && this.playerPivot.position.y > 10.5)) {
           const flyClamp = halfExtent + 70;
           this.playerPivot.position.x = THREE.MathUtils.clamp(this.playerPivot.position.x, -flyClamp, flyClamp);
           this.playerPivot.position.z = THREE.MathUtils.clamp(this.playerPivot.position.z, -flyClamp, flyClamp);
-        } else if (devFlight && this.playerPivot.position.y > 4.2) {
+        } else if (devFlight && this.playerPivot.position.y > 10.5) {
           this.playerPivot.position.x = THREE.MathUtils.clamp(this.playerPivot.position.x, -halfExtent, halfExtent);
           this.playerPivot.position.z = THREE.MathUtils.clamp(this.playerPivot.position.z, -halfExtent, halfExtent);
         } else {
+          // Pre-step elevation BEFORE horizontal collision so walking off the top of any ramp onto a deck/roof never snags
+          if (!devFlight && this.onGround) {
+            const preGroundY = this.world.getGroundHeight(
+              this.mapStage,
+              this.playerPivot.position.x,
+              this.playerPivot.position.z,
+              this.playerPivot.position.y,
+              1.05
+            );
+            if (preGroundY > this.playerPivot.position.y) {
+              this.playerPivot.position.y = preGroundY;
+            }
+          }
           this.resolveCollision(this.playerPivot.position, 0.55);
+        }
+        if (!devFlight && this.onGround) {
+          const nextGroundY = this.world.getGroundHeight(
+            this.mapStage,
+            this.playerPivot.position.x,
+            this.playerPivot.position.z,
+            this.playerPivot.position.y,
+            1.05
+          );
+          if (nextGroundY >= this.playerPivot.position.y - 0.55) {
+            this.playerPivot.position.y = nextGroundY;
+          } else {
+            this.onGround = false;
+          }
         }
         if (!this.localDowned) {
           this.stepAccum += dt * (wantsSprint ? 1.5 : 1) * speedScale;
@@ -9068,7 +9564,7 @@ export class DeadZoneEngine {
         const drag = Math.exp(-(this.onGround ? 10.5 : 1.05) * dt);
         this.padVelX *= drag;
         this.padVelZ *= drag;
-        if (!devNoclip && this.playerPivot.position.y <= 4.2) {
+        if (!devNoclip) {
           this.resolveCollision(this.playerPivot.position, 0.55);
         } else {
           this.playerPivot.position.x = THREE.MathUtils.clamp(this.playerPivot.position.x, -halfExtent, halfExtent);
@@ -9078,6 +9574,14 @@ export class DeadZoneEngine {
         this.padVelX = 0;
         this.padVelZ = 0;
       }
+
+      const groundY = this.world.getGroundHeight(
+        this.mapStage,
+        this.playerPivot.position.x,
+        this.playerPivot.position.z,
+        this.playerPivot.position.y,
+        0.95
+      );
 
       if (devFlight && !this.localDowned) {
         const flyUp = allowLocalControl && (this.keys.has('Space') || this.mobileFlyDir > 0);
@@ -9094,13 +9598,13 @@ export class DeadZoneEngine {
         } else {
           this.velY = THREE.MathUtils.damp(this.velY, 0, 14, dt);
         }
-        this.playerPivot.position.y = THREE.MathUtils.clamp(this.playerPivot.position.y + this.velY * dt, 0, 75);
-        this.onGround = this.playerPivot.position.y <= 0.02;
+        this.playerPivot.position.y = THREE.MathUtils.clamp(this.playerPivot.position.y + this.velY * dt, groundY, 75);
+        this.onGround = this.playerPivot.position.y <= groundY + 0.02;
         if (this.onGround && this.velY < 0) {
-          this.playerPivot.position.y = 0;
+          this.playerPivot.position.y = groundY;
           this.velY = 0;
         }
-        if (!devNoclip && this.playerPivot.position.y <= 4.2) {
+        if (!devNoclip && this.playerPivot.position.y <= 14.0) {
           this.resolveCollision(this.playerPivot.position, 0.55);
         }
         this.wasOnGround = this.onGround;
@@ -9112,15 +9616,24 @@ export class DeadZoneEngine {
         }
         this.velY -= (lowGrav ? 7.6 : 20) * dt;
         this.playerPivot.position.y += this.velY * dt;
-        if (this.playerPivot.position.y <= 0) {
+        const landY = this.world.getGroundHeight(
+          this.mapStage,
+          this.playerPivot.position.x,
+          this.playerPivot.position.z,
+          this.playerPivot.position.y,
+          0.95
+        );
+        if (this.playerPivot.position.y <= landY && this.velY <= 0) {
           if (!this.wasOnGround && this.velY < -3.5) {
             this.landingDip = Math.min(0.11, Math.abs(this.velY) * (lowGrav ? 0.006 : 0.011));
           }
-          this.playerPivot.position.y = 0;
+          this.playerPivot.position.y = landY;
           this.velY = 0;
           this.onGround = true;
+        } else if (this.onGround && this.playerPivot.position.y > landY + 0.55) {
+          this.onGround = false;
         }
-        if (!devNoclip && this.playerPivot.position.y <= 4.2 && (!this.wasOnGround || !this.onGround)) {
+        if (!devNoclip && (!this.wasOnGround || !this.onGround)) {
           this.resolveCollision(this.playerPivot.position, 0.55);
         }
         this.wasOnGround = this.onGround;
@@ -9389,24 +9902,36 @@ export class DeadZoneEngine {
       if (rp) {
         const ch = this.railgunCharge;
         const overcharged = ch > 0.85;
-        rp.topRail.position.y = THREE.MathUtils.lerp(rp.topRail.position.y, 0.042 + ch * 0.026, Math.min(1, dt * 18));
-        rp.bottomRail.position.y = THREE.MathUtils.lerp(rp.bottomRail.position.y, -0.032 - ch * 0.026, Math.min(1, dt * 18));
+        rp.topRail.position.y = THREE.MathUtils.lerp(rp.topRail.position.y, 0.042 + ch * 0.028, Math.min(1, dt * 18));
+        rp.bottomRail.position.y = THREE.MathUtils.lerp(rp.bottomRail.position.y, -0.032 - ch * 0.028, Math.min(1, dt * 18));
         const beamMat = rp.coreBeam.material as THREE.MeshBasicMaterial;
-        beamMat.color.setHex(overcharged ? 0xfef08a : ch > 0.3 ? 0x7dd3fc : 0x38bdf8);
-        rp.coreBeam.scale.set(1 + ch * 0.85, 1 + ch * 0.85, 1);
+        beamMat.color.setHex(
+          overcharged
+            ? RAILGUN_SIM_VFX.beamOverCoreHex
+            : ch > 0.35
+              ? RAILGUN_SIM_VFX.chargeMidHex
+              : RAILGUN_SIM_VFX.chargeBaseHex
+        );
+        rp.coreBeam.scale.set(1 + ch * 0.9, 1 + ch * 0.9, 1);
         rp.coils.forEach((coil, idx) => {
           const mat = coil.material as THREE.MeshStandardMaterial;
           const active = ch >= idx * 0.23;
-          mat.emissive.setHex(overcharged ? 0xfacc15 : 0x0ea5e9);
-          mat.emissiveIntensity = active ? 1.2 + ch * 2.8 + Math.sin(elapsed * 14 + idx) * 0.35 : 0.25;
+          mat.emissive.setHex(overcharged ? RAILGUN_SIM_VFX.overchargeGoldHex : RAILGUN_SIM_VFX.chargeMidHex);
+          mat.emissiveIntensity = active ? 1.4 + ch * 3.0 + Math.sin(elapsed * 14 + idx) * 0.38 : 0.38;
         });
-        rp.muzzleRing.rotation.z += dt * (1.2 + ch * 18);
-        (rp.muzzleRing.material as THREE.MeshBasicMaterial).color.setHex(overcharged ? 0xfacc15 : 0x38bdf8);
+        rp.muzzleRing.rotation.z += dt * (1.4 + ch * 20);
+        (rp.muzzleRing.material as THREE.MeshBasicMaterial).color.setHex(
+          overcharged ? RAILGUN_SIM_VFX.overchargeGoldHex : RAILGUN_SIM_VFX.chargeMidHex
+        );
         rp.muzzleOrb.visible = ch > 0.04;
         if (rp.muzzleOrb.visible) {
-          const orbScale = 0.15 + ch * 1.35 + Math.sin(elapsed * 26) * 0.08 * ch;
+          const orbScale = 0.16 + ch * 1.4 + Math.sin(elapsed * 28) * 0.09 * ch;
           rp.muzzleOrb.scale.setScalar(orbScale);
-          (rp.muzzleOrb.material as THREE.MeshBasicMaterial).color.setHex(overcharged ? 0xfef08a : 0x7dd3fc);
+          rp.muzzleOrb.rotation.x += dt * (4 + ch * 12);
+          rp.muzzleOrb.rotation.y += dt * (6 + ch * 16);
+          (rp.muzzleOrb.material as THREE.MeshBasicMaterial).color.setHex(
+            overcharged ? RAILGUN_SIM_VFX.beamOverCoreHex : RAILGUN_SIM_VFX.chargeOverHex
+          );
         }
       }
     } else if (allowLocalControl && isFiring && !this.deployPreview) {
@@ -9424,8 +9949,9 @@ export class DeadZoneEngine {
     if (this.deployPreview && this.previewMesh) {
       const px = this.playerPivot.position.x + fwdX * 3.0;
       const pz = this.playerPivot.position.z + fwdZ * 3.0;
-      this.previewMesh.position.set(px, 0.06, pz);
-      this.previewValid = !this.isPointBlocked(px, pz, 0.7);
+      const py = this.world.getGroundHeight(this.mapStage, px, pz, this.playerPivot.position.y, 1.4);
+      this.previewMesh.position.set(px, py + 0.06, pz);
+      this.previewValid = !this.isPointBlocked(px, pz, 0.7, py);
       this.previewMesh.traverse((o) => {
         if ((o as THREE.Mesh).isMesh) {
           const m = (o as THREE.Mesh).material as THREE.MeshBasicMaterial;
@@ -9463,6 +9989,7 @@ export class DeadZoneEngine {
       }
       this.flowUpdateAccum += dt;
       let flowGoalX = this.playerPivot.position.x;
+      let flowGoalY = this.playerPivot.position.y;
       let flowGoalZ = this.playerPivot.position.z;
       if (this.localDowned && this.isCoopHost()) {
         let bestSq = Infinity;
@@ -9472,17 +9999,40 @@ export class DeadZoneEngine {
           if (dSq < bestSq) {
             bestSq = dSq;
             flowGoalX = rp.rig.group.position.x;
+            flowGoalY = rp.rig.group.position.y;
             flowGoalZ = rp.rig.group.position.z;
           }
         }
       }
       const fDx = flowGoalX - this.lastFlowX;
+      const fDy = flowGoalY - this.lastFlowY;
       const fDz = flowGoalZ - this.lastFlowZ;
-      if (this.flowUpdateAccum >= 0.18 && (fDx * fDx + fDz * fDz > 0.56 || this.flowUpdateAccum > 1.0)) {
+      if (
+        this.flowUpdateAccum >= 0.18 &&
+        (fDx * fDx + fDz * fDz > 0.56 || Math.abs(fDy) > 0.7 || this.flowUpdateAccum > 1.0)
+      ) {
         this.flowUpdateAccum = 0;
         this.lastFlowX = flowGoalX;
+        this.lastFlowY = flowGoalY;
         this.lastFlowZ = flowGoalZ;
-        this.world.flowField.update(this.lastFlowX, this.lastFlowZ);
+        if (flowGoalY > 1.25) {
+          // Target is upstairs: seed multi-goal BFS at all ground-level ramp mouths connected to their rooftop/catwalk network
+          const connectedGroundRamps = getConnectedRampGoals(
+            this.world.walkableSurfaces[this.mapStage],
+            flowGoalX,
+            flowGoalZ,
+            flowGoalY
+          ).filter((g) => g.yLow <= 0.75);
+          if (connectedGroundRamps.length > 0) {
+            this.world.flowField.updateMultiGoal(
+              connectedGroundRamps.map((g) => ({ x: g.entryX, z: g.entryZ, cost: g.cost }))
+            );
+          } else {
+            this.world.flowField.update(flowGoalX, flowGoalZ, false, true);
+          }
+        } else {
+          this.world.flowField.update(flowGoalX, flowGoalZ, false, false);
+        }
       }
       this.updateZombies(dt, timeFrozen);
       this.updateDeployables(dt, timeFrozen);
@@ -10087,32 +10637,39 @@ export class DeadZoneEngine {
         this.resolveCollision(zPos, 0.55 * ZOMBIE_TYPES[z.typeKey].scale);
       }
 
+      const zGroundY = this.world.getGroundHeight(this.mapStage, zPos.x, zPos.z, zPos.y, 0.95);
       // 3D Parabolic jump arc for Leapers & Boss Shockwave Slam
       if (z.leapDur > 0) {
         z.leapTime += dt;
         const t = Math.min(1, z.leapTime / z.leapDur);
-        zPos.y = Math.sin(t * Math.PI) * (z.isBoss ? 1.85 : 2.3) * (this.isLowGravityActive() ? 1.55 : 1);
+        zPos.y = zGroundY + Math.sin(t * Math.PI) * (z.isBoss ? 1.85 : 2.3) * (this.isLowGravityActive() ? 1.55 : 1);
         if (t >= 1) {
-          zPos.y = 0;
+          zPos.y = zGroundY;
           z.leapDur = 0;
           z.leapTime = 0;
         }
       } else {
-        zPos.y = 0;
+        zPos.y = zGroundY >= zPos.y ? zGroundY : Math.max(zGroundY, zPos.y - 16 * dt);
       }
 
-      // Target nearest alive SWAT player (Host, remote SWAT teammates, or AI Squad Mate)
+      // Target nearest alive SWAT player (Host, remote SWAT teammates, or AI Squad Mate) using 3D-weighted distance
       let targetX = pPos.x;
       let targetZ = pPos.z;
       let targetVec: THREE.Vector3 = pPos;
       let targetingNpc = false;
       let targetRemoteId: string | null = null;
-      let distPlayer = this.localDowned ? 9999 : Math.hypot(pPos.x - zPos.x, pPos.z - zPos.z);
+      let distPlayer = this.localDowned
+        ? 9999
+        : Math.hypot(pPos.x - zPos.x, (pPos.y - zPos.y) * 1.35, pPos.z - zPos.z);
 
       if (this.isCoopHost()) {
         for (const rp of this.remotePlayers.values()) {
           if (rp.state.downed || rp.state.hp <= 0) continue;
-          const dR = Math.hypot(rp.rig.group.position.x - zPos.x, rp.rig.group.position.z - zPos.z);
+          const dR = Math.hypot(
+            rp.rig.group.position.x - zPos.x,
+            (rp.rig.group.position.y - zPos.y) * 1.35,
+            rp.rig.group.position.z - zPos.z
+          );
           if (dR < distPlayer) {
             distPlayer = dR;
             targetX = rp.rig.group.position.x;
@@ -10124,8 +10681,12 @@ export class DeadZoneEngine {
       }
 
       if (this.npc.unlocked && !this.npc.downed) {
-        const dNpc = Math.hypot(this.npcRig.group.position.x - zPos.x, this.npcRig.group.position.z - zPos.z);
-        if (dNpc < distPlayer * 0.78 && (dNpc < 6 || this.hasLineOfSight(zPos, this.npcRig.group.position))) {
+        const dNpc = Math.hypot(
+          this.npcRig.group.position.x - zPos.x,
+          (this.npcRig.group.position.y - zPos.y) * 1.35,
+          this.npcRig.group.position.z - zPos.z
+        );
+        if (dNpc < distPlayer * 0.78 && (dNpc < 6 || this.hasLineOfSight(zPos, this.npcRig.group.position, 0, true))) {
           targetX = this.npcRig.group.position.x;
           targetZ = this.npcRig.group.position.z;
           targetVec = this.npcRig.group.position;
@@ -10138,9 +10699,9 @@ export class DeadZoneEngine {
       for (let hi = 0; hi < this.healingTurrets.length; hi++) {
         const ht = this.healingTurrets[hi];
         if (ht.mapStage !== this.mapStage || ht.hp <= 0 || ht.disabled) continue;
-        const dHt = Math.hypot(ht.pos.x - zPos.x, ht.pos.z - zPos.z);
+        const dHt = Math.hypot(ht.pos.x - zPos.x, (ht.pos.y - zPos.y) * 1.35, ht.pos.z - zPos.z);
         if (dHt < 8.5 || dHt < distPlayer * 0.9) {
-          if (dHt < Math.hypot(targetX - zPos.x, targetZ - zPos.z)) {
+          if (dHt < Math.hypot(targetX - zPos.x, (targetVec.y - zPos.y) * 1.35, targetZ - zPos.z)) {
             targetX = ht.pos.x;
             targetZ = ht.pos.z;
             targetVec = ht.pos;
@@ -10175,12 +10736,31 @@ export class DeadZoneEngine {
       const dx = targetX - zPos.x;
       const dz = targetZ - zPos.z;
       const dist = Math.hypot(dx, dz) || 0.001;
-      const hasLOS = dist < 24 && this.hasLineOfSight(zPos, targetVec);
+      const dyTarget = Math.abs(targetVec.y - zPos.y);
+      const dyGround = Math.abs(targetVec.y - zGroundY);
+      const hasLOS = dist < 24 && this.hasLineOfSight(zPos, targetVec, 0, true);
+
+      // Bidirectional 3D Ramp & Elevated Catwalk/Skybridge AI:
+      // - Climbs UP ramps (staging 1.35m in front of ramp mouth first!) when target is upstairs
+      // - Walks back DOWN ramps (crossing any catwalks first!) when target goes downstairs
+      // - Routes cleanly across connecting skybridges/catwalks when BOTH are upstairs on different roofs!
+      const rampWp =
+        !targetingActiveTrap && (Math.abs(targetVec.y - zPos.y) > 1.15 || (zPos.y >= 1.15 && targetVec.y >= 1.15))
+          ? computeElevationRampWaypoint(
+              this.world.walkableSurfaces[this.mapStage],
+              zPos.x,
+              zPos.z,
+              zPos.y,
+              targetX,
+              targetZ,
+              targetVec.y
+            )
+          : null;
 
       // Doorway-aware Flow-Field & House-Exit Pathfinding:
       // NEVER let zombies press against house windows or walls when on the opposite side of a house from their target!
-      const zombieHouse = this.getHouseZoneAt(zPos.x, zPos.z);
-      const targetHouse = this.getHouseZoneAt(targetX, targetZ);
+      const zombieHouse = zPos.y < 1.8 ? this.getHouseZoneAt(zPos.x, zPos.z) : null;
+      const targetHouse = targetVec.y < 1.8 ? this.getHouseZoneAt(targetX, targetZ) : null;
       const differentHouseSide = zombieHouse !== targetHouse;
 
       let moveX = dx / dist;
@@ -10192,24 +10772,63 @@ export class DeadZoneEngine {
         !targetingActiveTrap &&
         (!targetRemoteId ||
           (this.localDowned && Math.hypot(targetX - this.lastFlowX, targetZ - this.lastFlowZ) < 2.2));
-      const mustPathfind = !hasLOS || dist > 2.4 || differentHouseSide;
-      if (mustPathfind) {
-        if (targetIsFlowGoal && this.world.flowField.sample(zPos.x, zPos.z, this.flowScratch)) {
+
+      if (rampWp) {
+        const rdx = rampWp.x - zPos.x;
+        const rdz = rampWp.z - zPos.z;
+        const rDist = Math.hypot(rdx, rdz) || 0.001;
+        if (rampWp.climbing) {
+          // March straight up or down the ramp center cleanly onto the target elevation
+          moveX = rdx / rDist;
+          moveZ = rdz / rDist;
+          usingFlowField = true;
+          z.flankTimer = 0;
+        } else if (
+          targetIsFlowGoal &&
+          zPos.y < 1.8 &&
+          targetVec.y > zPos.y + 1.15 &&
+          this.world.flowField.sample(zPos.x, zPos.z, this.flowScratch)
+        ) {
+          // Follow the multi-goal ramp FlowField cleanly around all buildings, walls, and out of doorways straight to the ramp mouth
           moveX = this.flowScratch.x;
           moveZ = this.flowScratch.z;
           usingFlowField = true;
-        } else if (differentHouseSide) {
-          // Explicit doorway staging/exit routing when flow field is unavailable or target is NPC/turret/remote player/trap
-          const exitHouse = zombieHouse ?? targetHouse;
-          if (exitHouse && this.computeHouseDoorWayVector(exitHouse, zPos.x, zPos.z, targetX, targetZ, zombieHouse !== null, this.flowScratch)) {
+        } else if (
+          zombieHouse &&
+          this.computeHouseDoorWayVector(zombieHouse, zPos.x, zPos.z, rampWp.x, rampWp.z, true, this.flowScratch)
+        ) {
+          moveX = this.flowScratch.x;
+          moveZ = this.flowScratch.z;
+          usingFlowField = true;
+        } else {
+          moveX = rdx / rDist;
+          moveZ = rdz / rDist;
+          usingFlowField = true;
+        }
+      } else {
+        const mustPathfind = !hasLOS || dist > 2.4 || differentHouseSide;
+        if (mustPathfind) {
+          if (targetIsFlowGoal && zPos.y < 1.8 && this.world.flowField.sample(zPos.x, zPos.z, this.flowScratch)) {
             moveX = this.flowScratch.x;
             moveZ = this.flowScratch.z;
             usingFlowField = true;
+          } else if (differentHouseSide) {
+            // Explicit perimeter-around-wall doorway staging/exit routing when flow field is unavailable or target is NPC/turret/remote player/trap
+            const exitHouse = zombieHouse ?? targetHouse;
+            if (exitHouse && this.computeHouseDoorWayVector(exitHouse, zPos.x, zPos.z, targetX, targetZ, zombieHouse !== null, this.flowScratch)) {
+              moveX = this.flowScratch.x;
+              moveZ = this.flowScratch.z;
+              usingFlowField = true;
+            }
           }
         }
       }
 
-      if (z.flankTimer > 0) {
+      // Never allow random flank timers to derail strict doorway routing or ramp ascent/descent
+      if (differentHouseSide && !usingFlowField) {
+        z.flankTimer = 0;
+      }
+      if (z.flankTimer > 0 && !(rampWp && rampWp.climbing)) {
         z.flankTimer -= dt;
         moveX = z.flankDir.x;
         moveZ = z.flankDir.y;
@@ -10219,14 +10838,53 @@ export class DeadZoneEngine {
       const spd = z.speed * slowFactor;
       const stopDist = targetingActiveTrap
         ? 2.25
-        : z.typeKey === 'spitter' && hasLOS
+        : z.typeKey === 'spitter' && hasLOS && dyGround <= 2.2
           ? 11.5
           : 1.45 * ZOMBIE_TYPES[z.typeKey].scale;
       let bashingDoor = false;
 
-      if (dist > stopDist || !hasLOS) {
-        zPos.x += moveX * spd * dt;
-        zPos.z += moveZ * spd * dt;
+      if (dist > stopDist || !hasLOS || dyTarget > 1.35 || dyGround > 1.35) {
+        let stepX = moveX * spd * dt;
+        let stepZ = moveZ * spd * dt;
+        // 100% Outdoor Room Guard: when both zombie and player are outside, NEVER step inside any room/hangar!
+        if (zombieHouse === null && targetHouse === null && zPos.y < 1.8 && !(rampWp && rampWp.climbing)) {
+          const enteredHouse = this.getHouseZoneAt(zPos.x + stepX, zPos.z + stepZ);
+          if (enteredHouse !== null) {
+            if (this.world.flowField.sample(zPos.x, zPos.z, this.flowScratch)) {
+              moveX = this.flowScratch.x;
+              moveZ = this.flowScratch.z;
+              stepX = moveX * spd * dt;
+              stepZ = moveZ * spd * dt;
+            }
+            if (this.getHouseZoneAt(zPos.x + stepX, zPos.z + stepZ) !== null) {
+              const hcx = (enteredHouse.minX + enteredHouse.maxX) * 0.5;
+              const hcz = (enteredHouse.minZ + enteredHouse.maxZ) * 0.5;
+              const outDx = zPos.x - hcx;
+              const outDz = zPos.z - hcz;
+              const outLen = Math.hypot(outDx, outDz) || 1;
+              // Deflect tangentially outward around the building perimeter
+              const nx = outDx / outLen;
+              const nz = outDz / outLen;
+              const dot = moveX * nx + moveZ * nz;
+              if (dot < 0) {
+                moveX -= nx * (dot - 0.15);
+                moveZ -= nz * (dot - 0.15);
+                const mLen = Math.hypot(moveX, moveZ) || 1;
+                moveX /= mLen;
+                moveZ /= mLen;
+                stepX = moveX * spd * dt;
+                stepZ = moveZ * spd * dt;
+              }
+            }
+          }
+        }
+        zPos.x += stepX;
+        zPos.z += stepZ;
+        // Pre-step zombie elevation before horizontal collision so Specters climb smoothly onto rooftops without snagging
+        if (z.leapDur <= 0) {
+          const preZGroundY = this.world.getGroundHeight(this.mapStage, zPos.x, zPos.z, zPos.y, 1.05);
+          if (preZGroundY > zPos.y) zPos.y = preZGroundY;
+        }
         const hitDoor = this.resolveCollision(zPos, 0.52 * ZOMBIE_TYPES[z.typeKey].scale);
 
         // Door bashing by zombies (door shudders on each hit, swings violently open when broken!)
@@ -10264,7 +10922,7 @@ export class DeadZoneEngine {
           }
         }
 
-        // Stuck detection -> route out house doorway if stuck inside/outside a house, else short corner flank
+        // Stuck detection -> route strictly via doorway if on opposite house side, else short corner flank
         if (!bashingDoor) {
           z.stuckTimer += dt;
           if (z.stuckTimer >= 0.65) {
@@ -10273,7 +10931,7 @@ export class DeadZoneEngine {
               if (exitHouse && this.computeHouseDoorWayVector(exitHouse, zPos.x, zPos.z, targetX, targetZ, zombieHouse !== null, this.flowScratch)) {
                 z.flankDir.set(this.flowScratch.x, this.flowScratch.z);
                 z.flankTimer = 0.9;
-              } else {
+              } else if (!differentHouseSide) {
                 const sign = Math.random() < 0.5 ? 1 : -1;
                 z.flankDir.set(-moveZ * sign, moveX * sign);
                 z.flankTimer = 0.55;
@@ -10285,8 +10943,8 @@ export class DeadZoneEngine {
         }
       }
 
-      // Smoothly face movement direction when pathing around houses, or face player directly in sight
-      const desiredYaw = usingFlowField && !hasLOS ? Math.atan2(moveX, moveZ) : Math.atan2(dx, dz);
+      // Smoothly face movement direction when pathing around houses or climbing ramps, or face player directly in sight
+      const desiredYaw = rampWp || (usingFlowField && !hasLOS) ? Math.atan2(moveX, moveZ) : Math.atan2(dx, dz);
       let yawDiff = desiredYaw - z.rig.group.rotation.y;
       while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
       while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
@@ -10331,10 +10989,18 @@ export class DeadZoneEngine {
         }
       }
 
-      // Melee attack (requires line of sight so zombies can't hit through closed doors/walls)
+      // Melee attack (requires true 3D ground & body vertical reach + unobstructed 3D LOS so downstairs zombies can NEVER hit upstairs/flying players)
       z.attackCd -= dt;
       const meleeRange = 1.95 * ZOMBIE_TYPES[z.typeKey].scale;
-      if (!targetingActiveTrap && dist <= meleeRange && hasLOS && z.attackCd <= 0) {
+      const maxMeleeDy = z.isBoss ? 1.8 : 1.35;
+      if (
+        !targetingActiveTrap &&
+        dist <= meleeRange &&
+        dyTarget <= maxMeleeDy &&
+        dyGround <= maxMeleeDy + 0.35 &&
+        hasLOS &&
+        z.attackCd <= 0
+      ) {
         z.attackCd = z.enraged ? 0.75 : 1.05;
         z.attackAnim = 1.0;
         if (targetingHealingTurret) this.damageHealingTurret(targetingHealingTurret, z.damage);
@@ -10346,7 +11012,13 @@ export class DeadZoneEngine {
       // Special zombie & boss abilities
       z.abilityCd -= dt;
       if (!targetingActiveTrap && z.abilityCd <= 0) {
-        if (z.typeKey === 'spitter' && dist < 24 && hasLOS) {
+        if (
+          z.typeKey === 'spitter' &&
+          dist < 24 &&
+          dyGround <= 2.2 &&
+          hasLOS &&
+          this.hasLineOfSight(zPos, targetVec, 0.18, true)
+        ) {
           z.abilityCd = 3.2;
           z.attackAnim = 0.85;
           this.launchAcidOrb(zPos, targetVec, z.damage);
@@ -10362,7 +11034,7 @@ export class DeadZoneEngine {
               this.spawnParticles(this.tmpV6.set(aPos.x, aPos.y + 1.4, aPos.z), 0x10b981, 4);
             }
           }
-        } else if (z.typeKey === 'leaper' && dist > 4.5 && dist < 13 && hasLOS) {
+        } else if (z.typeKey === 'leaper' && dist > 4.5 && dist < 13 && dyTarget <= 1.8 && dyGround <= 1.8 && hasLOS) {
           z.abilityCd = 4.2;
           z.knockVel.set((dx / dist) * 16, 0, (dz / dist) * 16);
           z.leapTime = 0;
@@ -10371,20 +11043,24 @@ export class DeadZoneEngine {
           z.abilityCd = z.enraged ? 4.2 : 6.0;
           const phase = z.abilityIdx++ % 3;
           if (phase === 0) {
-            // Shockwave Slam with jump-slam animation + bright ring
+            // Shockwave Slam with jump-slam animation + bright ground ring at boss's elevation (strict vertical ground-wave check <= 2.0m)
             z.leapTime = 0;
             z.leapDur = 0.42;
             z.attackAnim = 1.0;
+            const slamY = zPos.y + 0.2;
             const ring = new THREE.Mesh(
               this.bossRingGeo,
               new THREE.MeshBasicMaterial({ color: ZOMBIE_TYPES[z.typeKey].eyeColor, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false })
             );
             ring.rotation.x = Math.PI / 2;
-            ring.position.set(zPos.x, 0.2, zPos.z);
+            ring.position.set(zPos.x, slamY, zPos.z);
             this.scene.add(ring);
             this.fxList.push({ mesh: ring, life: 0.55, maxLife: 0.55, grow: 9.5, fade: true, easeOut: true });
-            if (distPlayer < 12) this.addCameraShake(0.32);
-            if (!this.localDowned && pPos.distanceToSquared(zPos) < 72.25 && this.hasLineOfSight(zPos, pPos)) {
+            const pDy = Math.abs(pPos.y - zPos.y);
+            const pDyGround = Math.abs(pPos.y - zGroundY);
+            const pHorizDist = Math.hypot(pPos.x - zPos.x, pPos.z - zPos.z);
+            if (pHorizDist < 12 && pDy <= 3.5) this.addCameraShake(0.32);
+            if (!this.localDowned && pDy <= 2.0 && pDyGround <= 2.0 && pHorizDist < 8.5 && this.hasLineOfSight(zPos, pPos, 0, true)) {
               this.damagePlayer(z.damage * 0.9, zPos.x, zPos.z);
             }
             if (this.isCoopHost()) {
@@ -10392,20 +11068,24 @@ export class DeadZoneEngine {
                 type: 'combat:shoot_fx',
                 fx: {
                   kind: 'shockwave',
-                  start: [zPos.x, 0.2, zPos.z],
-                  end: [zPos.x, 0.2, zPos.z],
+                  start: [zPos.x, slamY, zPos.z],
+                  end: [zPos.x, slamY, zPos.z],
                   color: ZOMBIE_TYPES[z.typeKey].eyeColor,
                   radius: 9.5,
                 },
               });
               for (const rp of this.remotePlayers.values()) {
-                if (!rp.state.downed && rp.rig.group.position.distanceToSquared(zPos) < 72.25 && this.hasLineOfSight(zPos, rp.rig.group.position)) {
+                const rpPos = rp.rig.group.position;
+                const rpDy = Math.abs(rpPos.y - zPos.y);
+                const rpDyGround = Math.abs(rpPos.y - zGroundY);
+                const rpHoriz = Math.hypot(rpPos.x - zPos.x, rpPos.z - zPos.z);
+                if (!rp.state.downed && rpDy <= 2.0 && rpDyGround <= 2.0 && rpHoriz < 8.5 && this.hasLineOfSight(zPos, rpPos, 0, true)) {
                   this.net.send({ type: 'player:damage', targetId: rp.id, dmg: Math.round(z.damage * 0.9), sx: zPos.x, sz: zPos.z });
                 }
               }
             }
-          } else if (phase === 1 && hasLOS) {
-            // Triple projectile barrage
+          } else if (phase === 1 && hasLOS && this.hasLineOfSight(zPos, targetVec, 0.18, true)) {
+            // Triple projectile barrage (only when unobstructed 3D shot exists)
             z.attackAnim = 0.9;
             for (let k = -1; k <= 1; k++) {
               this.tmpV6.set(targetVec.x + k * 2.2, targetVec.y, targetVec.z + k * 1.4);
@@ -10417,7 +11097,7 @@ export class DeadZoneEngine {
               z.attackAnim = 1.0;
               this.spawnZombie('sprinter');
               this.spawnZombie('shambler');
-            } else if (hasLOS) {
+            } else if (hasLOS && dyTarget <= 2.0 && dyGround <= 2.0) {
               z.knockVel.set((dx / dist) * 18, 0, (dz / dist) * 18);
               z.leapTime = 0;
               z.leapDur = 0.48;
@@ -10598,7 +11278,8 @@ export class DeadZoneEngine {
           t.flashTimer = 0.04;
           const start = this.tmpV6.set(t.pos.x, t.pos.y + 0.9, t.pos.z);
           const end = this.tmpV7.set(bzPos.x, bzPos.y + 1.2, bzPos.z);
-          this.spawnBeam(start, end, 0x38bdf8, 0.02, 0.05);
+          this.spawnBeam(start, end, PROJECTILE_SIM_VFX.turretBeamHex, 0.024, 0.06);
+          this.spawnBeam(start, end, PROJECTILE_SIM_VFX.turretCoreHex, 0.01, 0.042);
           if (this.isCoopHost()) {
             this.net.send({
               type: 'combat:shoot_fx',
@@ -10607,7 +11288,7 @@ export class DeadZoneEngine {
                 turretId: t.id,
                 start: [start.x, start.y, start.z],
                 end: [end.x, end.y, end.z],
-                color: 0x38bdf8,
+                color: PROJECTILE_SIM_VFX.turretBeamHex,
               },
             });
           }
@@ -10747,16 +11428,49 @@ export class DeadZoneEngine {
       if (this.npc.flashTimer <= 0) this.npcRig.muzzleFlash.visible = false;
     }
 
-    // Follow player unless Hold Position is toggled
+    // Follow player (climbing UP/DOWN ramps AND crossing elevated catwalks/skybridges cleanly) unless Hold Position is toggled
     if (!this.npc.holdPosition) {
+      const npcRampWp =
+        Math.abs(pPos.y - nPos.y) > 1.15 || (nPos.y >= 1.15 && pPos.y >= 1.15)
+          ? computeElevationRampWaypoint(
+              this.world.walkableSurfaces[this.mapStage],
+              nPos.x,
+              nPos.z,
+              nPos.y,
+              pPos.x,
+              pPos.z,
+              pPos.y
+            )
+          : null;
       const distPSq = nPos.distanceToSquared(pPos);
-      if (distPSq > 17.64) {
-        const distP = Math.sqrt(distPSq);
-        const dx = pPos.x - nPos.x;
-        const dz = pPos.z - nPos.z;
-        nPos.x += (dx / distP) * 6.4 * dt;
-        nPos.z += (dz / distP) * 6.4 * dt;
+      if (npcRampWp || distPSq > 17.64) {
+        let dirX = 0;
+        let dirZ = 0;
+        if (
+          npcRampWp &&
+          !npcRampWp.climbing &&
+          nPos.y < 1.8 &&
+          pPos.y > nPos.y + 1.15 &&
+          this.world.flowField.sample(nPos.x, nPos.z, this.flowScratch)
+        ) {
+          dirX = this.flowScratch.x;
+          dirZ = this.flowScratch.z;
+        } else {
+          const goalX = npcRampWp ? npcRampWp.x : pPos.x;
+          const goalZ = npcRampWp ? npcRampWp.z : pPos.z;
+          const dx = goalX - nPos.x;
+          const dz = goalZ - nPos.z;
+          const distG = Math.hypot(dx, dz) || 0.001;
+          dirX = dx / distG;
+          dirZ = dz / distG;
+        }
+        nPos.x += dirX * 6.6 * dt;
+        nPos.z += dirZ * 6.6 * dt;
+        const preNGroundY = this.world.getGroundHeight(this.mapStage, nPos.x, nPos.z, nPos.y, 1.05);
+        if (preNGroundY > nPos.y) nPos.y = preNGroundY;
         this.resolveCollision(nPos, 0.52);
+        const nGroundY = this.world.getGroundHeight(this.mapStage, nPos.x, nPos.z, nPos.y, 1.05);
+        nPos.y = nGroundY >= nPos.y ? nGroundY : Math.max(nGroundY, nPos.y - 16 * dt);
         this.npc.walkPhase += dt * 10;
         this.npcRig.leftLeg.rotation.x = Math.sin(this.npc.walkPhase) * 0.55;
         this.npcRig.rightLeg.rotation.x = -Math.sin(this.npc.walkPhase) * 0.55;
@@ -10820,13 +11534,15 @@ export class DeadZoneEngine {
       const start = this.tmpV6.set(nPos.x, nPos.y + 1.35, nPos.z);
       const end = this.tmpV7.set(bzPos.x, bzPos.y + 1.25, bzPos.z);
       if (st.isLauncher) {
-        const mesh = new THREE.Mesh(this.npcRocketGeo, this.rocketMat);
+        const dir = this.tmpV8.copy(end).sub(start).normalize();
+        const mesh = this.createVectorRocketMesh(0.85);
         mesh.position.copy(start);
+        mesh.quaternion.setFromUnitVectors(this.tmpUnitFwd, dir);
         this.scene.add(mesh);
         this.projectiles.push({
           kind: 'npc_rocket',
           mesh,
-          vel: this.tmpV8.copy(end).sub(start).normalize().multiplyScalar(28).clone(),
+          vel: dir.clone().multiplyScalar(28),
           damage: st.dmg,
           radius: 6.0,
           life: 3,
@@ -10834,9 +11550,10 @@ export class DeadZoneEngine {
         });
       } else if (st.isRailgun) {
         this.spawnRailgunBlastVfx(start, end, 0.42, 4.2);
-        this.triggerExplosion(end, 4.2, st.dmg, 0x38bdf8, false, true, false, true);
+        this.triggerExplosion(end, 4.2, st.dmg, RAILGUN_SIM_VFX.blastHex, false, true, false, true);
       } else {
-        this.spawnBeam(start, end, 0xfef08a, 0.02, 0.06);
+        this.spawnBeam(start, end, PROJECTILE_SIM_VFX.npcBeamHex, 0.022, 0.065);
+        this.spawnBeam(start, end, PROJECTILE_SIM_VFX.npcCoreHex, 0.009, 0.045);
         this.damageZombie(bestZ, st.dmg, false, false, end, false, false);
       }
 
@@ -10854,13 +11571,36 @@ export class DeadZoneEngine {
       const p = this.projectiles[i];
       if (timeFrozen && p.kind === 'acid') continue;
       p.life -= dt;
-      if (p.kind === 'grenade') p.vel.y -= (this.isLowGravityActive() ? 7.2 : 18) * dt;
+      if (p.kind === 'grenade') {
+        p.vel.y -= (this.isLowGravityActive() ? 7.2 : 18) * dt;
+        p.mesh.rotation.x += dt * 7.5;
+        p.mesh.rotation.y += dt * 5.2;
+      } else if ((p.kind === 'rocket' || p.kind === 'npc_rocket') && this.fxList.length < 110 && Math.random() < 0.65) {
+        this.spawnParticles(p.mesh.position, Math.random() < 0.4 ? PROJECTILE_SIM_VFX.rocketCoreHex : PROJECTILE_SIM_VFX.rocketWireHex, 1);
+      }
+      const prevX = p.mesh.position.x;
+      const prevY = p.mesh.position.y;
+      const prevZ = p.mesh.position.z;
       p.mesh.position.addScaledVector(p.vel, dt);
 
       const mPos = p.mesh.position;
-      let hit = p.life <= 0 || mPos.y <= 0.15;
-      if (!hit && this.isPointBlocked(mPos.x, mPos.z, 0.25)) {
+      const projGroundY = this.world.getGroundHeight(this.mapStage, mPos.x, mPos.z, mPos.y, 0.45);
+      let hit = p.life <= 0 || mPos.y <= projGroundY + 0.15;
+      if (
+        !hit &&
+        this.segmentHitsObstacle3D(
+          prevX,
+          prevY,
+          prevZ,
+          mPos.x,
+          mPos.y,
+          mPos.z,
+          p.kind === 'acid' ? 0.18 : 0.1,
+          p.kind === 'acid'
+        )
+      ) {
         if (p.kind === 'grenade') {
+          p.mesh.position.set(prevX, prevY, prevZ);
           p.vel.x *= -0.45;
           p.vel.z *= -0.45;
         } else {
@@ -10897,8 +11637,13 @@ export class DeadZoneEngine {
         for (let zi = 0; zi < this.zombies.length; zi++) {
           const z = this.zombies[zi];
           if (z.hp <= 0) continue;
-          const hitR = 1.35 * ZOMBIE_TYPES[z.typeKey].scale;
-          if (z.rig.group.position.distanceToSquared(mPos) < hitR * hitR) {
+          const s = ZOMBIE_TYPES[z.typeKey].scale;
+          const hitR = 1.35 * s;
+          const zp = z.rig.group.position;
+          const dx = zp.x - mPos.x;
+          const dy = zp.y + 1.0 * s - mPos.y;
+          const dz = zp.z - mPos.z;
+          if (dx * dx + dy * dy + dz * dz < hitR * hitR) {
             hit = true;
             break;
           }
@@ -10907,8 +11652,9 @@ export class DeadZoneEngine {
 
       if (hit) {
         if (p.kind === 'rocket' || p.kind === 'grenade' || p.kind === 'npc_rocket') {
+          const blastHex = p.kind === 'grenade' ? PROJECTILE_SIM_VFX.grenadeBlastHex : PROJECTILE_SIM_VFX.rocketBlastHex;
           if (this.isCoopClient() && p.isPlayer) {
-            this.triggerExplosionVisualsOnly(mPos, p.radius, 0xf97316);
+            this.triggerExplosionVisualsOnly(mPos, p.radius, blastHex);
             this.applyClientExplosionHitVisuals(mPos, p.radius);
             this.net.send({
               type: 'combat:shoot_fx',
@@ -10916,7 +11662,7 @@ export class DeadZoneEngine {
                 kind: p.kind === 'grenade' ? 'grenade' : 'rpg',
                 start: [mPos.x, mPos.y, mPos.z],
                 end: [mPos.x, mPos.y, mPos.z],
-                color: 0xf97316,
+                color: blastHex,
                 radius: p.radius,
               },
             });
@@ -10925,10 +11671,10 @@ export class DeadZoneEngine {
               pos: [mPos.x, mPos.y, mPos.z],
               radius: p.radius,
               maxDamage: Math.round(p.damage),
-              colorHex: 0xf97316,
+              colorHex: blastHex,
             });
           } else {
-            this.triggerExplosion(mPos, p.radius, p.damage, 0xf97316, p.isPlayer, true, false);
+            this.triggerExplosion(mPos, p.radius, p.damage, blastHex, p.isPlayer, true, false);
             if (this.isCoopHost()) {
               this.net.send({
                 type: 'combat:shoot_fx',
@@ -10936,7 +11682,7 @@ export class DeadZoneEngine {
                   kind: p.kind === 'grenade' ? 'grenade' : 'rpg',
                   start: [mPos.x, mPos.y, mPos.z],
                   end: [mPos.x, mPos.y, mPos.z],
-                  color: 0xf97316,
+                  color: blastHex,
                   radius: p.radius,
                 },
               });
@@ -10992,15 +11738,26 @@ export class DeadZoneEngine {
       const t = 1 - ratio;
       const curveT = fx.easeOut ? 1 - (1 - t) * (1 - t) : t;
 
-      if (fx.grow) {
+      if (fx.beamShrink && fx.baseScaleX !== undefined && fx.baseScaleZ !== undefined) {
+        const w = Math.max(0.08, ratio);
+        fx.mesh.scale.x = fx.baseScaleX * w;
+        fx.mesh.scale.z = fx.baseScaleZ * w;
+      } else if (fx.grow) {
         const s = 1 + curveT * fx.grow;
         fx.mesh.scale.setScalar(s);
       } else if (fx.shrink) {
         fx.mesh.scale.setScalar(Math.max(0.05, ratio));
       }
-      if (fx.fade && (fx.mesh as THREE.Mesh).isMesh) {
-        const mat = (fx.mesh as THREE.Mesh).material as THREE.MeshBasicMaterial;
-        if (mat && 'opacity' in mat) mat.opacity = ratio * 0.92;
+      if (fx.fade) {
+        fx.mesh.traverse((child) => {
+          const drawable = child as THREE.Mesh | THREE.LineSegments;
+          if ((drawable as THREE.Mesh).isMesh || (drawable as THREE.LineSegments).isLineSegments) {
+            const mat = drawable.material as THREE.Material;
+            if (mat && !this.sharedEngineMats.has(mat) && 'opacity' in mat) {
+              (mat as THREE.MeshBasicMaterial).opacity = ratio * 0.92;
+            }
+          }
+        });
       }
       if (fx.light && fx.initialLightIntensity) {
         fx.light.intensity = fx.initialLightIntensity * ratio * ratio;
@@ -11051,7 +11808,7 @@ export class DeadZoneEngine {
   private spawnParticles(pos: THREE.Vector3, colorHex: number, count: number): void {
     let mat = this.particleMatCache.get(colorHex);
     if (!mat) {
-      mat = new THREE.MeshBasicMaterial({ color: colorHex });
+      mat = new THREE.MeshBasicMaterial({ color: colorHex, toneMapped: false });
       this.particleMatCache.set(colorHex, mat);
       this.sharedEngineMats.add(mat);
     }
@@ -11079,7 +11836,14 @@ export class DeadZoneEngine {
     mesh.position.copy(start).addScaledVector(diff, 0.5);
     mesh.quaternion.setFromUnitVectors(this.tmpUnitUp, diff.divideScalar(len));
     this.scene.add(mesh);
-    this.fxList.push({ mesh, life, maxLife: life, fade: true });
+    this.fxList.push({
+      mesh,
+      life,
+      maxLife: life,
+      beamShrink: true,
+      baseScaleX: radius,
+      baseScaleZ: radius,
+    });
   }
 
   // =========================================================================
@@ -11091,10 +11855,16 @@ export class DeadZoneEngine {
     pos.z = THREE.MathUtils.clamp(pos.z, -halfExtent, halfExtent);
     let touchedDoor: InteractiveDoor | null = null;
     const obsList = this.world.stageObstacles[this.mapStage];
+    const footY = pos.y + 0.78;
+    const headY = pos.y + 1.72;
 
     for (let i = 0; i < obsList.length; i++) {
       const ob = obsList[i];
       if (ob.isDoor && ob.doorRef && (ob.doorRef.isOpen || ob.doorRef.isBroken)) continue;
+      // Never snag feet against walkable rooftop/catwalk deck slabs when stepping off a ramp onto them
+      if (ob.isDeckSlab && pos.y + 0.95 >= ob.minY) continue;
+      // 3D vertical overlap: skip obstacles completely below feet (walkable roofs/decks) or above head (skybridges)
+      if (ob.maxY <= footY || ob.minY >= headY) continue;
 
       const cx = THREE.MathUtils.clamp(pos.x, ob.minX, ob.maxX);
       const cz = THREE.MathUtils.clamp(pos.z, ob.minZ, ob.maxZ);
@@ -11118,11 +11888,14 @@ export class DeadZoneEngine {
     return touchedDoor;
   }
 
-  private isPointBlocked(x: number, z: number, radius: number): boolean {
+  private isPointBlocked(x: number, z: number, radius: number, y = 0): boolean {
     const obsList = this.world.stageObstacles[this.mapStage];
+    const footY = y + 0.35;
+    const headY = y + 1.7;
     for (let i = 0; i < obsList.length; i++) {
       const ob = obsList[i];
       if (ob.isDoor && ob.doorRef && (ob.doorRef.isOpen || ob.doorRef.isBroken)) continue;
+      if (ob.maxY <= footY || ob.minY >= headY) continue;
       if (x + radius > ob.minX && x - radius < ob.maxX && z + radius > ob.minZ && z - radius < ob.maxZ) return true;
     }
     return false;
@@ -11193,41 +11966,9 @@ export class DeadZoneEngine {
     }
     if (!bestDoor) return false;
 
-    const hcx = (house.minX + house.maxX) * 0.5;
-    const hcz = (house.minZ + house.maxZ) * 0.5;
-    const outX = bestDoor.isNS ? 0 : bestDoor.cx >= hcx ? 1 : -1;
-    const outZ = bestDoor.isNS ? (bestDoor.cz >= hcz ? 1 : -1) : 0;
-
-    // Staging point just inside the door & exit point just outside the door
-    const inX = bestDoor.cx - outX * 1.45;
-    const inZ = bestDoor.cz - outZ * 1.45;
-    const extX = bestDoor.cx + outX * 2.15;
-    const extZ = bestDoor.cz + outZ * 2.15;
-
-    const latOffset = bestDoor.isNS ? Math.abs(fromX - bestDoor.cx) : Math.abs(fromZ - bestDoor.cz);
-    const alongOut = (fromX - bestDoor.cx) * outX + (fromZ - bestDoor.cz) * outZ;
-    let wpX: number;
-    let wpZ: number;
-    if (exiting) {
-      if (latOffset > bestDoor.doorW * 0.34 && alongOut < -0.5) {
-        wpX = inX;
-        wpZ = inZ;
-      } else {
-        wpX = extX;
-        wpZ = extZ;
-      }
-    } else {
-      if (latOffset > bestDoor.doorW * 0.34 && alongOut > 0.5) {
-        wpX = extX;
-        wpZ = extZ;
-      } else {
-        wpX = inX;
-        wpZ = inZ;
-      }
-    }
-
-    const vx = wpX - fromX;
-    const vz = wpZ - fromZ;
+    const wp = computePerimeterDoorWaypoint(house, bestDoor, fromX, fromZ, exiting);
+    const vx = wp.x - fromX;
+    const vz = wp.z - fromZ;
     const len = Math.hypot(vx, vz);
     if (len < 0.01) return false;
     out.x = vx / len;
@@ -11235,37 +11976,39 @@ export class DeadZoneEngine {
     return true;
   }
 
-  private hasLineOfSight(a: THREE.Vector3, b: THREE.Vector3): boolean {
-    const dx = b.x - a.x;
-    const dz = b.z - a.z;
-    const dist = Math.hypot(dx, dz);
-    if (dist < 0.2) return true;
-    const dirX = dx / dist;
-    const dirZ = dz / dist;
-    const invX = dirX !== 0 ? 1 / dirX : 1e9;
-    const invZ = dirZ !== 0 ? 1 / dirZ : 1e9;
+  private segmentHitsObstacle3D(
+    ax: number,
+    ay: number,
+    az: number,
+    bx: number,
+    by: number,
+    bz: number,
+    pad = 0,
+    blockWindows = false
+  ): boolean {
     const obsList = this.world.stageObstacles[this.mapStage];
     for (let i = 0; i < obsList.length; i++) {
       const ob = obsList[i];
       if (ob.isDoor && ob.doorRef && (ob.doorRef.isOpen || ob.doorRef.isBroken)) continue;
-      // Block walkable/combat LOS if obstacle covers EITHER waist/window-sill height (0.65m) OR chest height (1.55m)
-      const hitsLow = ob.minY <= 0.65 && ob.maxY >= 0.65;
-      const hitsHigh = ob.minY <= 1.55 && ob.maxY >= 1.55;
-      if (!hitsLow && !hitsHigh) continue;
-
-      let t1 = (ob.minX - a.x) * invX;
-      let t2 = (ob.maxX - a.x) * invX;
-      let tmin = Math.min(t1, t2);
-      let tmax = Math.max(t1, t2);
-
-      t1 = (ob.minZ - a.z) * invZ;
-      t2 = (ob.maxZ - a.z) * invZ;
-      tmin = Math.max(tmin, Math.min(t1, t2));
-      tmax = Math.min(tmax, Math.max(t1, t2));
-
-      if (tmax >= Math.max(0, tmin) && tmin <= dist) return false;
+      if (segmentIntersectsAABB3D(ax, ay, az, bx, by, bz, ob, pad)) return true;
     }
-    return true;
+    if (blockWindows) {
+      const winList = this.world.stageWindowOccluders[this.mapStage];
+      for (let i = 0; i < winList.length; i++) {
+        if (segmentIntersectsAABB3D(ax, ay, az, bx, by, bz, winList[i], pad)) return true;
+      }
+    }
+    return false;
+  }
+
+  private hasLineOfSight(a: THREE.Vector3, b: THREE.Vector3, pad = 0, blockWindows = false): boolean {
+    const ay = a.y + 1.45;
+    const by = b.y + 1.25;
+    const dx = b.x - a.x;
+    const dy = by - ay;
+    const dz = b.z - a.z;
+    if (dx * dx + dy * dy + dz * dz < 0.04) return true;
+    return !this.segmentHitsObstacle3D(a.x, ay, a.z, b.x, by, b.z, pad, blockWindows);
   }
 
   // =========================================================================
@@ -11494,13 +12237,25 @@ export class DeadZoneEngine {
       ctx.fillRect(-3.1 * scale, (-4 - 3.1) * scale, 6.2 * scale, 6.2 * scale);
       ctx.strokeRect(-3.1 * scale, (-4 - 3.1) * scale, 6.2 * scale, 6.2 * scale);
     } else {
-      ctx.fillStyle = 'rgba(230, 46, 46, 0.2)';
-      ctx.fillRect(-4.3 * scale, -halfExtent * scale, 8.6 * scale, arenaSpan);
-      ctx.fillRect(-halfExtent * scale, -4.3 * scale, arenaSpan, 8.6 * scale);
+      // Unique map-specific ground landmarks on minimap (no more generic identical cross-roads!)
+      if (this.mapStage === 1) {
+        // Map 1: Offset asphalt convoy road
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.16)';
+        ctx.fillRect(-8.6 * scale, -halfExtent * scale, 9.2 * scale, arenaSpan);
+      } else if (this.mapStage === 4) {
+        // Map 4: Molten magma fissure trench
+        ctx.fillStyle = 'rgba(249, 115, 22, 0.34)';
+        ctx.fillRect(-14.1 * scale, -halfExtent * scale, 5.2 * scale, arenaSpan);
+      } else if (this.mapStage === 5) {
+        // Map 5: Frozen drydock ice sheet in SW
+        ctx.fillStyle = 'rgba(125, 211, 252, 0.18)';
+        ctx.fillRect(-39 * scale, 16 * scale, 38 * scale, 22 * scale);
+      }
       ctx.strokeStyle = simTheme.accentCss;
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.arc(0, 0, (this.mapStage === 2 || this.mapStage === 6 ? 18 : 6.0) * scale, 0, Math.PI * 2);
+      const ringR = this.mapStage === 2 ? 14.0 : this.mapStage === 3 ? 10.6 : this.mapStage === 6 ? 18.0 : 5.6;
+      ctx.arc(0, 0, ringR * scale, 0, Math.PI * 2);
       ctx.stroke();
     }
 
@@ -11511,19 +12266,19 @@ export class DeadZoneEngine {
     ctx.strokeRect(-halfExtent * scale, -halfExtent * scale, arenaSpan, arenaSpan);
     ctx.setLineDash([]);
 
-    // Solid cover blocks & structures
+    // Solid cover blocks & structures (skip thin rooftop parapet rails so roofs look clean on minimap)
     const obsList = this.world.stageObstacles[this.mapStage];
     ctx.fillStyle = 'rgba(253, 234, 234, 0.22)';
     for (let i = 0; i < obsList.length; i++) {
       const ob = obsList[i];
-      if (ob.isDoor) continue;
+      if (ob.isDoor || ob.minY > 3.2) continue;
       const ow = ob.maxX - ob.minX;
       const od = ob.maxZ - ob.minZ;
       if (ow > 45 || od > 45 || (ow < 0.7 && od < 0.7)) continue;
       ctx.fillRect(ob.minX * scale, ob.minZ * scale, ow * scale, od * scale);
     }
 
-    // Enterable Tactical Simulation Bunkers
+    // Enterable Tactical Structures
     ctx.fillStyle = 'rgba(230, 46, 46, 0.26)';
     ctx.strokeStyle = 'rgba(253, 234, 234, 0.78)';
     ctx.lineWidth = detailed ? 1.4 : 1;
@@ -11534,6 +12289,27 @@ export class DeadZoneEngine {
       const bd = (hz.maxZ - hz.minZ) * scale;
       ctx.fillRect(hz.minX * scale, hz.minZ * scale, bw, bd);
       ctx.strokeRect(hz.minX * scale, hz.minZ * scale, bw, bd);
+    }
+
+    // Walkable Elevated Catwalks, Skybridges & Sloped Ramps
+    const wSurfaces = this.world.walkableSurfaces[this.mapStage];
+    for (let i = 0; i < wSurfaces.length; i++) {
+      const ws = wSurfaces[i];
+      const sw = (ws.maxX - ws.minX) * scale;
+      const sd = (ws.maxZ - ws.minZ) * scale;
+      if (ws.kind === 'ramp') {
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.44)';
+        ctx.strokeStyle = 'rgba(250, 204, 21, 0.92)';
+        ctx.lineWidth = detailed ? 1.2 : 0.9;
+        ctx.fillRect(ws.minX * scale, ws.minZ * scale, sw, sd);
+        ctx.strokeRect(ws.minX * scale, ws.minZ * scale, sw, sd);
+      } else {
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+        ctx.strokeStyle = 'rgba(186, 230, 253, 0.52)';
+        ctx.lineWidth = detailed ? 1.0 : 0.75;
+        ctx.fillRect(ws.minX * scale, ws.minZ * scale, sw, sd);
+        ctx.strokeRect(ws.minX * scale, ws.minZ * scale, sw, sd);
+      }
     }
 
     ctx.restore(); // End world-space transform
@@ -11548,7 +12324,7 @@ export class DeadZoneEngine {
         if (hz.mapStage !== this.mapStage) continue;
         const lx = toScreenX((hz.minX + hz.maxX) * 0.5, (hz.minZ + hz.maxZ) * 0.5);
         const ly = toScreenY((hz.minX + hz.maxX) * 0.5, (hz.minZ + hz.maxZ) * 0.5);
-        const shortName = hz.name.replace(/^(Sector \d+ |Old |Hillcrest |Lakeside |Crossroads |Roadside |Watchman |Ranger |Canyon |Rusty |Timber |Botanical |Blacksmith )/i, '').toUpperCase().slice(0, 12);
+        const shortName = hz.name.replace(/^(Sector \d+ |Old |Hillcrest |Lakeside |Crossroads |Roadside |Watchman |Ranger |Canyon |Rusty |Timber |Botanical |Blacksmith )/i, '').toUpperCase().slice(0, 18);
         const tw = ctx.measureText(shortName).width;
         ctx.fillStyle = 'rgba(2, 6, 23, 0.76)';
         ctx.fillRect(lx - tw / 2 - 3, ly - 5.5, tw + 6, 11);
@@ -12719,6 +13495,10 @@ export class DeadZoneEngine {
   public dispose(): void {
     this.disposed = true;
     cancelAnimationFrame(this.rafId);
+    if (this.swGlTimerId !== null) {
+      window.clearTimeout(this.swGlTimerId);
+      this.swGlTimerId = null;
+    }
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('pointerdown', this.onPointerDetect, true);
