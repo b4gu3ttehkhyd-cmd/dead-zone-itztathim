@@ -34,7 +34,8 @@ export const SaveFeedbackToast: React.FC<SaveFeedbackToastProps> = ({
       <div
         aria-live="polite"
         aria-atomic="true"
-        className="pointer-events-none fixed top-14 left-1/2 -translate-x-1/2 sm:top-3 sm:right-56 sm:left-auto sm:translate-x-0 z-[85] select-none"
+        className="pointer-events-none fixed left-1/2 -translate-x-1/2 sm:right-56 sm:left-auto sm:translate-x-0 z-[85] select-none"
+        style={{ top: 'max(3.25rem, calc(env(safe-area-inset-top) + 3rem))' }}
       >
         <AnimatePresence mode="wait">
           <motion.div
@@ -109,7 +110,8 @@ export const SaveFeedbackToast: React.FC<SaveFeedbackToastProps> = ({
     <div
       aria-live="polite"
       aria-atomic="true"
-      className="pointer-events-none fixed inset-x-0 top-14 z-[85] flex justify-center px-3 sm:top-16"
+      className="pointer-events-none fixed inset-x-0 z-[85] flex justify-center px-3"
+      style={{ top: 'max(3.25rem, calc(env(safe-area-inset-top) + 3rem))' }}
     >
       <AnimatePresence mode="wait">
         <motion.div
@@ -229,9 +231,9 @@ export const SaveFeedbackToast: React.FC<SaveFeedbackToastProps> = ({
                   type="button"
                   onClick={onDismiss}
                   aria-label="Dismiss save notification"
-                  className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-slate-700/80 bg-slate-900/80 text-slate-400 transition hover:border-slate-500 hover:text-white"
+                  className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-slate-700/80 bg-slate-900/80 text-slate-400 transition hover:border-slate-500 hover:text-white"
                 >
-                  <X className="h-3.5 w-3.5" />
+                  <X className="h-4 w-4" />
                 </button>
               )}
             </div>

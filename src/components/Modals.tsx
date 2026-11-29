@@ -65,6 +65,12 @@ import {
   CoopLeaderboardEntry,
   CoopLeaderboardSortKey,
   DEFAULT_UI_SCALE,
+  FLIGHT_COOLDOWN_MAX_LV,
+  FLIGHT_COOLDOWN_REDUCTION_PER_LV,
+  GAME_UPDATE_NUMBER,
+  GameVersionRecord,
+  getAbilityCooldown,
+  getFlightCooldownUpgradeCost,
   getPlayerTitleDef,
   getUnlockedPlayerTitles,
   getWeaponMasteryProgress,
@@ -107,6 +113,7 @@ import { isEmbeddedIframe, launchFullScreenGame, preloadStandaloneBundle, getLas
 import { AdminDevBadge } from './AdminDevBadge';
 import { AdminDevMenu } from './AdminDevMenu';
 import { PlayerTitleBadge, PlayerTitleBadges } from './PlayerTitleBadge';
+import { PWAInstallButton } from './PWAInstallButton';
 import { TesterBadge } from './TesterBadge';
 import { BugFixesModal, UpdateBanner, UpdateNotesModal } from './UpdateNotes';
 
@@ -137,6 +144,9 @@ interface ModalsProps {
   onRemoveLeaderboardScore: (targetUid: string) => Promise<void>;
   onRemoveCoopLeaderboardEntry: (runId: string) => Promise<void>;
   onEquipTitles: (titleIds: PlayerTitleId[]) => Promise<boolean>;
+  cloudVersion?: GameVersionRecord | null;
+  onPublishCloudVersion?: (targetUpdate: number, headline?: string) => Promise<GameVersionRecord>;
+  onPreviewWrongUpdate?: () => void;
 }
 
 
@@ -578,6 +588,9 @@ export const Modals: React.FC<ModalsProps> = ({
   onRemoveLeaderboardScore,
   onRemoveCoopLeaderboardEntry,
   onEquipTitles,
+  cloudVersion,
+  onPublishCloudVersion,
+  onPreviewWrongUpdate,
 }) => {
   const embedded = useMemo(() => isEmbeddedIframe(), []);
   const [launchStatus, setLaunchStatus] = useState<'idle' | 'opened' | 'blocked'>('idle');
@@ -869,7 +882,7 @@ export const Modals: React.FC<ModalsProps> = ({
           transform: `scale(${uiScale.menuScale})`,
           transformOrigin: 'center center',
           maxWidth: `calc(96vw / ${uiScale.menuScale})`,
-          maxHeight: `calc(92vh / ${uiScale.menuScale})`,
+          maxHeight: `calc(92dvh / ${uiScale.menuScale})`,
         };
 
   const handleOpenFullScreen = (forceNewTab = false) => {
@@ -885,18 +898,18 @@ export const Modals: React.FC<ModalsProps> = ({
     <>
       {/* MAIN MENU — HORIZONTAL COMMAND TERMINAL */}
       {hud.screen === 'menu' && (
-        <div className="dz-dot-grid fixed inset-0 z-30 flex items-center justify-center bg-[#140808]/92 p-2.5 sm:p-4">
+        <div className="dz-dot-grid safe-pad fixed inset-0 z-30 flex items-center justify-center bg-[#140808]/92 sm:p-4">
           <div
             style={menuCardStyle}
-            className="flex max-h-[95vh] w-full max-w-[1420px] flex-col overflow-hidden border border-[rgba(230,46,46,0.38)] bg-[#140808]/98 shadow-[0_24px_80px_rgba(0,0,0,0.9)] lg:h-[92vh]"
+            className="flex max-h-[96dvh] w-full max-w-[1420px] flex-col overflow-hidden border border-[rgba(230,46,46,0.38)] bg-[#140808]/98 shadow-[0_24px_80px_rgba(0,0,0,0.9)] lg:h-[92dvh]"
           >
             {/* Horizontal Command Top Bar */}
-            <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[rgba(230,46,46,0.24)] bg-[#140808] px-4 py-3 sm:px-5">
-              <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-                <h1 className="dz-hero-shadow-sm font-display text-2xl tracking-wider text-[#fdeaea] sm:text-3xl whitespace-nowrap">
+            <header className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-[rgba(230,46,46,0.24)] bg-[#140808] px-3 py-2.5 sm:gap-3 sm:px-5 sm:py-3">
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 sm:gap-x-4">
+                <h1 className="dz-hero-shadow-sm font-display text-xl tracking-wider text-[#fdeaea] sm:text-3xl whitespace-nowrap">
                   DEAD ZONE 3D
                 </h1>
-                <span className="font-mono text-[10px] font-bold tracking-[0.16em] text-[#e62e2e] uppercase whitespace-nowrap">
+                <span className="font-mono text-[10px] font-bold tracking-[0.14em] text-[#e62e2e] uppercase whitespace-nowrap sm:tracking-[0.16em]">
                   [ CONNECTION: ACTIVE ]
                 </span>
                 <span className="hidden font-mono text-[11px] text-[#fdeaea]/55 xl:inline whitespace-nowrap">
@@ -904,11 +917,11 @@ export const Modals: React.FC<ModalsProps> = ({
                 </span>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="touch-scroll-x flex w-full flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 sm:w-auto sm:flex-wrap sm:overflow-visible sm:pb-0">
                 <button
                   type="button"
                   onClick={() => engine.setMusicEnabled(!hud.musicEnabled)}
-                  className={`cursor-pointer border px-3 py-1.5 font-mono text-[11px] font-bold uppercase whitespace-nowrap transition ${
+                  className={`min-h-[40px] shrink-0 cursor-pointer border px-3 py-1.5 font-mono text-[11px] font-bold uppercase whitespace-nowrap transition sm:min-h-0 ${
                     hud.musicEnabled
                       ? 'border-[#66bb6a]/70 bg-[#66bb6a]/15 text-[#a5d6a7]'
                       : 'border-[rgba(230,46,46,0.24)] bg-[#1b0a0a] text-[#fdeaea]/55'
@@ -919,7 +932,7 @@ export const Modals: React.FC<ModalsProps> = ({
                 <button
                   type="button"
                   onClick={() => engine.setSfxEnabled(!hud.sfxEnabled)}
-                  className={`cursor-pointer border px-3 py-1.5 font-mono text-[11px] font-bold uppercase whitespace-nowrap transition ${
+                  className={`min-h-[40px] shrink-0 cursor-pointer border px-3 py-1.5 font-mono text-[11px] font-bold uppercase whitespace-nowrap transition sm:min-h-0 ${
                     hud.sfxEnabled
                       ? 'border-[#66bb6a]/70 bg-[#66bb6a]/15 text-[#a5d6a7]'
                       : 'border-[rgba(230,46,46,0.24)] bg-[#1b0a0a] text-[#fdeaea]/55'
@@ -930,14 +943,14 @@ export const Modals: React.FC<ModalsProps> = ({
                 <button
                   type="button"
                   onClick={() => setUpdateModalOpen(true)}
-                  className="cursor-pointer border border-[rgba(230,46,46,0.5)] bg-[#e62e2e]/15 px-3 py-1.5 font-mono text-[11px] font-bold text-[#fdeaea] uppercase whitespace-nowrap transition hover:bg-[#e62e2e] hover:text-[#140808]"
+                  className="min-h-[40px] shrink-0 cursor-pointer border border-[rgba(230,46,46,0.5)] bg-[#e62e2e]/15 px-3 py-1.5 font-mono text-[11px] font-bold text-[#fdeaea] uppercase whitespace-nowrap transition hover:bg-[#e62e2e] hover:text-[#140808] sm:min-h-0"
                 >
                   UPDATES
                 </button>
                 <button
                   type="button"
                   onClick={() => setSettingsModalOpen(true)}
-                  className="inline-flex cursor-pointer items-center gap-1.5 border border-[rgba(230,46,46,0.32)] bg-[#1b0a0a] px-3 py-1.5 font-mono text-[11px] font-bold text-[#fdeaea]/85 uppercase whitespace-nowrap transition hover:border-[#e62e2e] hover:text-[#fdeaea]"
+                  className="inline-flex min-h-[40px] shrink-0 cursor-pointer items-center gap-1.5 border border-[rgba(230,46,46,0.32)] bg-[#1b0a0a] px-3 py-1.5 font-mono text-[11px] font-bold text-[#fdeaea]/85 uppercase whitespace-nowrap transition hover:border-[#e62e2e] hover:text-[#fdeaea] sm:min-h-0"
                 >
                   <Settings className="h-3.5 w-3.5 text-[#e62e2e]" />
                   <span>SETTINGS</span>
@@ -945,10 +958,11 @@ export const Modals: React.FC<ModalsProps> = ({
                 <button
                   type="button"
                   onClick={onToggleDocsCover}
-                  className="cursor-pointer border border-[rgba(230,46,46,0.28)] bg-[#1b0a0a] px-3 py-1.5 font-mono text-[11px] font-bold text-[#fdeaea]/75 uppercase whitespace-nowrap transition hover:border-[#e62e2e] hover:text-[#fdeaea]"
+                  className="min-h-[40px] shrink-0 cursor-pointer border border-[rgba(230,46,46,0.28)] bg-[#1b0a0a] px-3 py-1.5 font-mono text-[11px] font-bold text-[#fdeaea]/75 uppercase whitespace-nowrap transition hover:border-[#e62e2e] hover:text-[#fdeaea] sm:min-h-0"
                 >
                   DOCS COVER
                 </button>
+                <PWAInstallButton variant="header" />
               </div>
             </header>
 
@@ -2111,7 +2125,7 @@ export const Modals: React.FC<ModalsProps> = ({
             {/* Bottom Terminal Bar */}
             <footer className="hidden shrink-0 items-center justify-between border-t border-[rgba(230,46,46,0.24)] bg-[#140808] px-5 py-2 font-mono text-[10px] tracking-[0.14em] text-[#fdeaea]/45 uppercase lg:flex">
               <span className="text-[#e62e2e]">SYSTEM_ROOT: /DZ3D/COMMAND</span>
-              <span>UPDATE #65 · TACTICAL COMMAND TERMINAL</span>
+              <span>UPDATE #{GAME_UPDATE_NUMBER} · TACTICAL COMMAND TERMINAL</span>
             </footer>
           </div>
         </div>
@@ -2119,10 +2133,10 @@ export const Modals: React.FC<ModalsProps> = ({
 
       {/* PAUSE MODAL */}
       {hud.screen === 'paused' && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#140808]/82 p-4">
+        <div className="safe-pad fixed inset-0 z-30 flex items-center justify-center bg-[#140808]/82 sm:p-4">
           <div
             style={menuCardStyle}
-            className="custom-scroll max-h-[92vh] w-full max-w-md overflow-y-auto border border-[rgba(230,46,46,0.42)] bg-[#140808]/96 p-5 text-center shadow-2xl backdrop-blur-sm sm:p-6"
+            className="custom-scroll max-h-[92dvh] w-full max-w-md overflow-y-auto border border-[rgba(230,46,46,0.42)] bg-[#140808]/96 p-4 text-center shadow-2xl backdrop-blur-sm sm:p-6"
           >
             <div className="font-mono text-[10px] font-bold tracking-[0.16em] text-[#e62e2e] uppercase">
               [ SIMULATION HALTED ]
@@ -2506,10 +2520,10 @@ export const Modals: React.FC<ModalsProps> = ({
         hud.screen !== 'paused' &&
         hud.screen !== 'gameover' &&
         hud.screen !== 'menu' && (
-          <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#140808]/92 p-4">
+          <div className="safe-pad fixed inset-0 z-40 flex items-center justify-center bg-[#140808]/92 sm:p-4">
             <div
               style={menuCardStyle}
-              className="w-full max-w-sm border-2 border-[#e62e2e]/75 bg-[#140808] p-6 text-center shadow-2xl"
+              className="custom-scroll max-h-[92dvh] w-full max-w-sm overflow-y-auto border-2 border-[#e62e2e]/75 bg-[#140808] p-5 text-center shadow-2xl sm:p-6"
             >
               <div className="mx-auto inline-flex items-center gap-2 border border-[rgba(230,46,46,0.45)] bg-[#1b0a0a] px-3 py-0.5 font-mono text-[10px] font-bold tracking-[0.14em] text-[#e62e2e] uppercase">
                 CO-OP ROOM {hud.coop.roomCode} · WAVE {hud.wave}
@@ -2641,20 +2655,20 @@ export const Modals: React.FC<ModalsProps> = ({
 
       {/* ARMORY SHOP MODAL [B] */}
       {hud.screen === 'shop' && (
-        <div className="dz-dot-grid fixed inset-0 z-30 flex items-center justify-center bg-[#140808]/92 p-3 sm:p-4">
+        <div className="dz-dot-grid safe-pad fixed inset-0 z-30 flex items-center justify-center bg-[#140808]/92 sm:p-4">
           <div
             style={menuCardStyle}
-            className="flex max-h-[92vh] w-full max-w-6xl flex-col border border-[rgba(230,46,46,0.42)] bg-[#140808]/98 p-4 shadow-2xl sm:p-5"
+            className="flex max-h-[94dvh] w-full max-w-6xl flex-col border border-[rgba(230,46,46,0.42)] bg-[#140808]/98 p-3 shadow-2xl sm:p-5"
           >
             {/* Armory Header */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[rgba(230,46,46,0.25)] pb-3">
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center border border-[#e62e2e]/60 bg-[#1b0a0a] text-[#e62e2e]">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[rgba(230,46,46,0.25)] pb-2.5 sm:gap-3 sm:pb-3">
+              <div className="flex items-center gap-2.5 sm:gap-3">
+                <div className="hidden h-10 w-10 items-center justify-center border border-[#e62e2e]/60 bg-[#1b0a0a] text-[#e62e2e] sm:flex">
                   <Wrench className="h-5 w-5" />
                 </div>
                 <div>
-                  <h2 className="dz-hero-shadow-sm font-display text-2xl tracking-wider text-[#fdeaea]">TACTICAL ARMORY</h2>
-                  <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-[#fdeaea]/60">
+                  <h2 className="dz-hero-shadow-sm font-display text-xl tracking-wider text-[#fdeaea] sm:text-2xl">TACTICAL ARMORY</h2>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] text-[#fdeaea]/60 sm:text-[11px]">
                     <span>WAVE {hud.wave}</span>
                     <span>·</span>
                     <span>ARMOR: <strong className="text-[#fdeaea]">{ARMOR_TIERS[hud.armorId].name}</strong></span>
@@ -2673,16 +2687,18 @@ export const Modals: React.FC<ModalsProps> = ({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 {hud.toast && (
-                  <div className="border border-[#e62e2e]/60 bg-[#e62e2e]/15 px-3 py-1.5 font-mono text-xs font-bold text-[#fdeaea]">
+                  <div className="border border-[#e62e2e]/60 bg-[#e62e2e]/15 px-2.5 py-1 font-mono text-[11px] font-bold text-[#fdeaea] sm:px-3 sm:py-1.5 sm:text-xs">
                     {hud.toast}
                   </div>
                 )}
-                <MenuSizeStepper uiScale={uiScale} onUpdateUiScale={onUpdateUiScale} />
-                <div className="flex items-center gap-1.5 border border-[rgba(230,46,46,0.45)] bg-[#1b0a0a] px-3.5 py-1.5">
+                <div className="hidden sm:block">
+                  <MenuSizeStepper uiScale={uiScale} onUpdateUiScale={onUpdateUiScale} />
+                </div>
+                <div className="flex min-h-[40px] items-center gap-1.5 border border-[rgba(230,46,46,0.45)] bg-[#1b0a0a] px-3 py-1.5 sm:min-h-0 sm:px-3.5">
                   <Coins className="h-4 w-4 text-amber-400" />
-                  <span className="font-mono text-base font-black tabular-nums text-[#fdeaea]">
+                  <span className="font-mono text-sm font-black tabular-nums text-[#fdeaea] sm:text-base">
                     ${hud.credits.toLocaleString()}
                   </span>
                   {hud.coop?.roomCode && (
@@ -2693,7 +2709,7 @@ export const Modals: React.FC<ModalsProps> = ({
                 </div>
                 <button
                   onClick={() => engine.resumeGame()}
-                  className="cursor-pointer border border-[#66bb6a] bg-[#66bb6a] px-4 py-2 font-mono text-xs font-bold tracking-[0.1em] text-[#140808] uppercase transition hover:bg-[#7cc980]"
+                  className="min-h-[44px] cursor-pointer border border-[#66bb6a] bg-[#66bb6a] px-4 py-2 font-mono text-xs font-bold tracking-[0.1em] text-[#140808] uppercase transition hover:bg-[#7cc980] sm:min-h-0"
                 >
                   CLOSE {hud.isMobile ? '' : '[B]'}
                 </button>
@@ -2795,7 +2811,7 @@ export const Modals: React.FC<ModalsProps> = ({
             </div>
 
             {/* Shop Tabs */}
-            <div className="mt-3 grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-7">
+            <div className="touch-scroll-x mt-2.5 flex flex-nowrap gap-1.5 overflow-x-auto pb-0.5 sm:mt-3 sm:grid sm:grid-cols-4 sm:overflow-visible sm:pb-0 lg:grid-cols-7">
               {(
                 [
                   ['weapons', 'WEAPONS', Crosshair],
@@ -2810,7 +2826,7 @@ export const Modals: React.FC<ModalsProps> = ({
                 <button
                   key={tab}
                   onClick={() => engine.setShopTab(tab)}
-                  className={`flex cursor-pointer items-center justify-center gap-1.5 border px-2.5 py-2.5 font-mono text-[10px] font-bold tracking-[0.08em] uppercase transition sm:text-[11px] ${
+                  className={`flex min-h-[42px] shrink-0 cursor-pointer items-center justify-center gap-1.5 border px-3 py-2 font-mono text-[10px] font-bold tracking-[0.08em] uppercase whitespace-nowrap transition sm:min-h-0 sm:px-2.5 sm:py-2.5 sm:text-[11px] ${
                     hud.shopTab === tab
                       ? 'border-[#e62e2e] bg-[#e62e2e] text-[#140808]'
                       : 'border-[rgba(230,46,46,0.26)] bg-[#1b0a0a] text-[#fdeaea]/75 hover:border-[#e62e2e] hover:text-[#fdeaea]'
@@ -3442,8 +3458,12 @@ export const Modals: React.FC<ModalsProps> = ({
                     const lv = hud.abilityUpgrades[id];
                     const upgCost = 3500 + lv * 2800;
                     const dur = ab.baseDuration + lv * ab.durationPerLv;
+                    const cd = getAbilityCooldown(id, hud.flightCooldownLv);
+                    const cdLv = id === 'flight' ? hud.flightCooldownLv : 0;
+                    const cdCost = getFlightCooldownUpgradeCost(cdLv);
                     const canAffordBuy = hud.credits >= ab.cost;
                     const canAffordUpg = hud.credits >= upgCost;
+                    const canAffordCdUpg = hud.credits >= cdCost;
                     return (
                       <div
                         key={id}
@@ -3457,7 +3477,12 @@ export const Modals: React.FC<ModalsProps> = ({
                             <p className="mt-1 text-xs text-[#fdeaea]/65">{ab.desc}</p>
                             <div className="mt-2 flex gap-3 font-mono text-[11px] font-bold text-[#fdeaea]/70">
                               <span>DURATION: <strong className="text-[#a5d6a7]">{dur.toFixed(1)}s</strong></span>
-                              <span>COOLDOWN: <strong className="text-[#fdeaea]">{ab.cooldown}s</strong></span>
+                              <span>
+                                COOLDOWN:{' '}
+                                <strong className={id === 'flight' && cdLv > 0 ? 'text-[#a5d6a7]' : 'text-[#fdeaea]'}>
+                                  {cd}s
+                                </strong>
+                              </span>
                             </div>
                           </div>
                           <button
@@ -3476,27 +3501,53 @@ export const Modals: React.FC<ModalsProps> = ({
                           </button>
                         </div>
                         {owned && (
-                          <div className="mt-3 border-t border-[rgba(230,46,46,0.2)] pt-2.5">
-                            <div className="mb-2 flex gap-1">
-                              {[0, 1, 2, 3, 4].map((pip) => (
-                                <div key={pip} className={`h-1.5 flex-1 ${pip < lv ? 'bg-[#e62e2e]' : 'bg-[#2a1212]'}`} />
-                              ))}
+                          <div className="mt-3 space-y-2.5 border-t border-[rgba(230,46,46,0.2)] pt-2.5">
+                            <div>
+                              <div className="mb-2 flex gap-1">
+                                {[0, 1, 2, 3, 4].map((pip) => (
+                                  <div key={pip} className={`h-1.5 flex-1 ${pip < lv ? 'bg-[#e62e2e]' : 'bg-[#2a1212]'}`} />
+                                ))}
+                              </div>
+                              <button
+                                disabled={lv >= 5}
+                                onClick={() => engine.upgradeAbility(id)}
+                                className={`w-full border py-1.5 font-mono text-[11px] font-bold tracking-[0.08em] uppercase transition ${
+                                  lv >= 5
+                                    ? 'cursor-default border-[#66bb6a]/50 bg-[#66bb6a]/15 text-[#a5d6a7]'
+                                    : canAffordUpg
+                                      ? 'cursor-pointer border-[rgba(230,46,46,0.45)] bg-[#140808] text-[#fdeaea] hover:border-[#e62e2e] hover:bg-[#e62e2e]/15'
+                                      : 'cursor-pointer border-[rgba(230,46,46,0.25)] bg-[#140808] text-[#e62e2e]/80'
+                                }`}
+                              >
+                                {lv >= 5
+                                  ? 'DURATION MAXED (LV.5)'
+                                  : `UPGRADE DURATION LV.${lv + 1}/5 — $${upgCost.toLocaleString()}`}
+                              </button>
                             </div>
-                            <button
-                              disabled={lv >= 5}
-                              onClick={() => engine.upgradeAbility(id)}
-                              className={`w-full border py-1.5 font-mono text-[11px] font-bold tracking-[0.08em] uppercase transition ${
-                                lv >= 5
-                                  ? 'cursor-default border-[#66bb6a]/50 bg-[#66bb6a]/15 text-[#a5d6a7]'
-                                  : canAffordUpg
-                                    ? 'cursor-pointer border-[rgba(230,46,46,0.45)] bg-[#140808] text-[#fdeaea] hover:border-[#e62e2e] hover:bg-[#e62e2e]/15'
-                                    : 'cursor-pointer border-[rgba(230,46,46,0.25)] bg-[#140808] text-[#e62e2e]/80'
-                              }`}
-                            >
-                              {lv >= 5
-                                ? 'DURATION MAXED (LV.5)'
-                                : `UPGRADE DURATION LV.${lv + 1}/5 — $${upgCost.toLocaleString()}`}
-                            </button>
+                            {id === 'flight' && (
+                              <div>
+                                <div className="mb-2 flex gap-1">
+                                  {[0, 1, 2, 3, 4].map((pip) => (
+                                    <div key={pip} className={`h-1.5 flex-1 ${pip < cdLv ? 'bg-[#818cf8]' : 'bg-[#2a1212]'}`} />
+                                  ))}
+                                </div>
+                                <button
+                                  disabled={cdLv >= FLIGHT_COOLDOWN_MAX_LV}
+                                  onClick={() => engine.upgradeFlightCooldown()}
+                                  className={`w-full border py-1.5 font-mono text-[11px] font-bold tracking-[0.08em] uppercase transition ${
+                                    cdLv >= FLIGHT_COOLDOWN_MAX_LV
+                                      ? 'cursor-default border-[#66bb6a]/50 bg-[#66bb6a]/15 text-[#a5d6a7]'
+                                      : canAffordCdUpg
+                                        ? 'cursor-pointer border-[rgba(129,140,248,0.55)] bg-[#140808] text-[#fdeaea] hover:border-[#818cf8] hover:bg-[#818cf8]/15'
+                                        : 'cursor-pointer border-[rgba(230,46,46,0.25)] bg-[#140808] text-[#e62e2e]/80'
+                                  }`}
+                                >
+                                  {cdLv >= FLIGHT_COOLDOWN_MAX_LV
+                                    ? `COOLDOWN MAXED (${cd}s)`
+                                    : `UPGRADE COOLDOWN LV.${cdLv + 1}/${FLIGHT_COOLDOWN_MAX_LV} (-${FLIGHT_COOLDOWN_REDUCTION_PER_LV}s) — $${cdCost.toLocaleString()}`}
+                                </button>
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>
@@ -3861,10 +3912,10 @@ export const Modals: React.FC<ModalsProps> = ({
 
       {/* AI SQUAD MATE MODAL [N] (Solo only) */}
       {hud.screen === 'npc' && !hud.coop.roomCode && (
-        <div className="dz-dot-grid fixed inset-0 z-30 flex items-center justify-center bg-[#140808]/92 p-3 sm:p-4">
+        <div className="dz-dot-grid safe-pad fixed inset-0 z-30 flex items-center justify-center bg-[#140808]/92 sm:p-4">
           <div
             style={menuCardStyle}
-            className="flex max-h-[92vh] w-full max-w-4xl flex-col border border-[rgba(230,46,46,0.42)] bg-[#140808]/98 p-4 shadow-2xl sm:p-5"
+            className="flex max-h-[94dvh] w-full max-w-4xl flex-col border border-[rgba(230,46,46,0.42)] bg-[#140808]/98 p-3.5 shadow-2xl sm:p-5"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[rgba(230,46,46,0.24)] pb-3">
               <div>
@@ -3892,11 +3943,13 @@ export const Modals: React.FC<ModalsProps> = ({
                     {hud.toast}
                   </div>
                 )}
-                <MenuSizeStepper uiScale={uiScale} onUpdateUiScale={onUpdateUiScale} />
+                <div className="hidden sm:block">
+                  <MenuSizeStepper uiScale={uiScale} onUpdateUiScale={onUpdateUiScale} />
+                </div>
                 {hud.npc.unlocked && (
                   <button
                     onClick={() => engine.toggleNpcHold()}
-                    className={`cursor-pointer border px-3 py-1.5 font-mono text-[11px] font-bold tracking-[0.08em] uppercase transition ${
+                    className={`min-h-[42px] cursor-pointer border px-3 py-1.5 font-mono text-[11px] font-bold tracking-[0.08em] uppercase transition sm:min-h-0 ${
                       hud.npc.holdPosition
                         ? 'border-[#e62e2e] bg-[#e62e2e]/20 text-[#fdeaea]'
                         : 'border-[rgba(230,46,46,0.38)] bg-[#1b0a0a] text-[#fdeaea] hover:border-[#e62e2e]'
@@ -3907,7 +3960,7 @@ export const Modals: React.FC<ModalsProps> = ({
                 )}
                 <button
                   onClick={() => engine.resumeGame()}
-                  className="cursor-pointer border border-[#66bb6a] bg-[#66bb6a] px-4 py-1.5 font-mono text-xs font-bold tracking-[0.1em] text-[#140808] uppercase transition hover:bg-[#7cc980]"
+                  className="min-h-[44px] cursor-pointer border border-[#66bb6a] bg-[#66bb6a] px-4 py-1.5 font-mono text-xs font-bold tracking-[0.1em] text-[#140808] uppercase transition hover:bg-[#7cc980] sm:min-h-0"
                 >
                   CLOSE {hud.isMobile ? '' : '[N]'}
                 </button>
@@ -4014,15 +4067,15 @@ export const Modals: React.FC<ModalsProps> = ({
 
       {/* GAME OVER SCREEN */}
       {hud.screen === 'gameover' && (
-        <div className="dz-dot-grid fixed inset-0 z-30 flex items-center justify-center bg-[#140808]/92 p-4">
+        <div className="dz-dot-grid safe-pad fixed inset-0 z-30 flex items-center justify-center bg-[#140808]/92 sm:p-4">
           <div
             style={menuCardStyle}
-            className="w-full max-w-md border-2 border-[#e62e2e]/75 bg-[#140808] p-6 text-center shadow-2xl"
+            className="custom-scroll max-h-[92dvh] w-full max-w-md overflow-y-auto border-2 border-[#e62e2e]/75 bg-[#140808] p-5 text-center shadow-2xl sm:p-6"
           >
             <div className="font-mono text-[10px] font-bold tracking-[0.16em] text-[#e62e2e] uppercase">
               [ SQUAD ELIMINATED ]
             </div>
-            <h2 className="dz-hero-shadow-sm mt-1 font-display text-4xl tracking-wider text-[#fdeaea]">MISSION FAILED</h2>
+            <h2 className="dz-hero-shadow-sm mt-1 font-display text-3xl tracking-wider text-[#fdeaea] sm:text-4xl">MISSION FAILED</h2>
             <p className="mt-1.5 font-mono text-xs text-[#fdeaea]/65">
               {hud.coop.roomCode
                 ? `All SWAT officers are down on Wave ${hud.wave}`
@@ -4105,12 +4158,12 @@ export const Modals: React.FC<ModalsProps> = ({
       {/* SQUAD ROOM CODE ENTRY MODAL FOR REGULAR OPERATORS */}
       {selectedSquadForCodeEntry && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#140808]/88 p-4 backdrop-blur-sm"
+          className="safe-pad fixed inset-0 z-50 flex items-center justify-center bg-[#140808]/88 backdrop-blur-sm sm:p-4"
           onClick={() => setSelectedSquadForCodeEntry(null)}
         >
           <div
             style={menuCardStyle}
-            className="w-full max-w-sm border border-[rgba(230,46,46,0.45)] bg-[#140808] p-5 shadow-2xl"
+            className="custom-scroll max-h-[92dvh] w-full max-w-sm overflow-y-auto border border-[rgba(230,46,46,0.45)] bg-[#140808] p-4 shadow-2xl sm:p-5"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-[rgba(230,46,46,0.22)] pb-3">
@@ -4123,7 +4176,7 @@ export const Modals: React.FC<ModalsProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedSquadForCodeEntry(null)}
-                className="cursor-pointer border border-[rgba(230,46,46,0.3)] bg-[#1b0a0a] p-1 text-[#fdeaea]/70 transition hover:border-[#e62e2e] hover:text-[#fdeaea]"
+                className="flex h-10 w-10 cursor-pointer items-center justify-center border border-[rgba(230,46,46,0.3)] bg-[#1b0a0a] text-[#fdeaea]/70 transition hover:border-[#e62e2e] hover:text-[#fdeaea] sm:h-8 sm:w-8"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -4206,12 +4259,12 @@ export const Modals: React.FC<ModalsProps> = ({
 
         return (
           <div
-            className="pointer-events-auto fixed inset-0 z-[75] flex items-center justify-center bg-[#140808]/90 p-3 backdrop-blur-sm sm:p-5"
+            className="safe-pad pointer-events-auto fixed inset-0 z-[75] flex items-center justify-center bg-[#140808]/90 backdrop-blur-sm sm:p-5"
             onClick={() => setTitlePickerOpen(false)}
           >
             <div
-              className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden border border-[rgba(230,46,46,0.45)] bg-[#140808] shadow-2xl"
-              style={{ transform: `scale(${uiScale.menuScale})` }}
+              className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden border border-[rgba(230,46,46,0.45)] bg-[#140808] shadow-2xl"
+              style={menuCardStyle}
               onClick={(e) => e.stopPropagation()}
             >
               {/* Header */}
@@ -4239,7 +4292,7 @@ export const Modals: React.FC<ModalsProps> = ({
                   <button
                     type="button"
                     onClick={() => setTitlePickerOpen(false)}
-                    className="flex h-8 w-8 cursor-pointer items-center justify-center border border-[rgba(230,46,46,0.34)] bg-[#140808] text-[#fdeaea]/75 transition hover:border-[#e62e2e] hover:text-[#fdeaea]"
+                    className="flex h-10 w-10 cursor-pointer items-center justify-center border border-[rgba(230,46,46,0.34)] bg-[#140808] text-[#fdeaea]/75 transition hover:border-[#e62e2e] hover:text-[#fdeaea] sm:h-8 sm:w-8"
                     aria-label="Close Titles Modal"
                   >
                     <X className="h-4 w-4" />
@@ -4526,7 +4579,7 @@ export const Modals: React.FC<ModalsProps> = ({
       {/* SETTINGS MODAL (Audio, Controls, Keybinds, Lighting & Display — Main Menu & Pause Menu) */}
       {(hud.screen === 'menu' || hud.screen === 'paused') && settingsModalOpen && (
         <div
-          className={`fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-5 ${
+          className={`safe-pad fixed inset-0 z-[70] flex items-center justify-center sm:p-5 ${
             hud.screen === 'paused' ? 'bg-[#140808]/78' : 'bg-[#140808]/92'
           }`}
           onClick={() => setSettingsModalOpen(false)}
@@ -4537,7 +4590,7 @@ export const Modals: React.FC<ModalsProps> = ({
           <div
             style={menuCardStyle}
             onClick={(e) => e.stopPropagation()}
-            className="custom-scroll max-h-[88vh] w-full max-w-2xl overflow-y-auto border border-[rgba(230,46,46,0.42)] bg-[#140808]/98 p-4 text-left shadow-2xl backdrop-blur-sm sm:p-6"
+            className="custom-scroll max-h-[92dvh] w-full max-w-2xl overflow-y-auto border border-[rgba(230,46,46,0.42)] bg-[#140808]/98 p-4 text-left shadow-2xl backdrop-blur-sm sm:p-6"
           >
             <div className="flex items-start justify-between gap-4 border-b border-[rgba(230,46,46,0.24)] pb-4">
               <div>
@@ -4563,7 +4616,7 @@ export const Modals: React.FC<ModalsProps> = ({
                 type="button"
                 onClick={() => setSettingsModalOpen(false)}
                 aria-label="Close settings"
-                className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center border border-[rgba(230,46,46,0.34)] bg-[#1b0a0a] text-[#fdeaea]/75 transition hover:border-[#e62e2e] hover:text-[#fdeaea]"
+                className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center border border-[rgba(230,46,46,0.34)] bg-[#1b0a0a] text-[#fdeaea]/75 transition hover:border-[#e62e2e] hover:text-[#fdeaea] sm:h-8 sm:w-8"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -4580,7 +4633,7 @@ export const Modals: React.FC<ModalsProps> = ({
                   <button
                     type="button"
                     onClick={() => engine.setMusicEnabled(!hud.musicEnabled)}
-                    className={`cursor-pointer border px-3.5 py-1.5 font-mono text-[11px] font-bold tracking-[0.08em] uppercase transition ${
+                    className={`min-h-[40px] cursor-pointer border px-3.5 py-1.5 font-mono text-[11px] font-bold tracking-[0.08em] uppercase transition sm:min-h-0 ${
                       hud.musicEnabled
                         ? 'border-[#66bb6a] bg-[#66bb6a]/15 text-[#a5d6a7]'
                         : 'border-[rgba(230,46,46,0.28)] bg-[#140808] text-[#fdeaea]/55 hover:border-[#e62e2e] hover:text-[#fdeaea]'
@@ -4591,7 +4644,7 @@ export const Modals: React.FC<ModalsProps> = ({
                   <button
                     type="button"
                     onClick={() => engine.setSfxEnabled(!hud.sfxEnabled)}
-                    className={`cursor-pointer border px-3.5 py-1.5 font-mono text-[11px] font-bold tracking-[0.08em] uppercase transition ${
+                    className={`min-h-[40px] cursor-pointer border px-3.5 py-1.5 font-mono text-[11px] font-bold tracking-[0.08em] uppercase transition sm:min-h-0 ${
                       hud.sfxEnabled
                         ? 'border-[#66bb6a] bg-[#66bb6a]/15 text-[#a5d6a7]'
                         : 'border-[rgba(230,46,46,0.28)] bg-[#140808] text-[#fdeaea]/55 hover:border-[#e62e2e] hover:text-[#fdeaea]'
@@ -4645,7 +4698,7 @@ export const Modals: React.FC<ModalsProps> = ({
                         type="button"
                         data-keep-mobile={mode === 'mobile' ? 'true' : undefined}
                         onClick={() => engine.setControlMode(mode)}
-                        className={`cursor-pointer border px-2.5 py-1.5 font-mono text-[10px] font-bold tracking-[0.08em] uppercase transition ${
+                        className={`min-h-[40px] cursor-pointer border px-3 py-1.5 font-mono text-[10px] font-bold tracking-[0.08em] uppercase transition sm:min-h-0 sm:px-2.5 ${
                           hud.controlMode === mode
                             ? 'border-[#e62e2e] bg-[#e62e2e] text-[#140808]'
                             : 'border-[rgba(230,46,46,0.28)] bg-[#140808] text-[#fdeaea]/75 hover:border-[#e62e2e] hover:text-[#fdeaea]'
@@ -4659,7 +4712,7 @@ export const Modals: React.FC<ModalsProps> = ({
                       type="button"
                       data-keep-mobile="true"
                       onClick={() => engine.setAimAssist(!hud.aimAssist)}
-                      className={`cursor-pointer border px-2.5 py-1.5 font-mono text-[10px] font-bold tracking-[0.08em] uppercase transition ${
+                      className={`min-h-[40px] cursor-pointer border px-3 py-1.5 font-mono text-[10px] font-bold tracking-[0.08em] uppercase transition sm:min-h-0 sm:px-2.5 ${
                         hud.aimAssist
                           ? 'border-[#66bb6a] bg-[#66bb6a]/15 text-[#a5d6a7]'
                           : 'border-[rgba(230,46,46,0.28)] bg-[#140808] text-[#fdeaea]/55'
@@ -4673,7 +4726,7 @@ export const Modals: React.FC<ModalsProps> = ({
                         type="button"
                         data-keep-mobile="true"
                         onClick={() => engine.setAutoFire(!hud.autoFire)}
-                        className={`cursor-pointer border px-2.5 py-1.5 font-mono text-[10px] font-bold tracking-[0.08em] uppercase transition ${
+                        className={`min-h-[40px] cursor-pointer border px-3 py-1.5 font-mono text-[10px] font-bold tracking-[0.08em] uppercase transition sm:min-h-0 sm:px-2.5 ${
                           hud.autoFire
                             ? 'border-[#66bb6a] bg-[#66bb6a]/15 text-[#a5d6a7]'
                             : 'border-[rgba(230,46,46,0.28)] bg-[#140808] text-[#fdeaea]/55'
@@ -4690,11 +4743,12 @@ export const Modals: React.FC<ModalsProps> = ({
                         setSettingsModalOpen(false);
                         onOpenCustomizer();
                       }}
-                      className="flex cursor-pointer items-center gap-1 border border-[rgba(230,46,46,0.45)] bg-[#140808] px-2.5 py-1.5 font-mono text-[10px] font-bold tracking-[0.08em] text-[#fdeaea] uppercase transition hover:border-[#e62e2e] hover:bg-[#e62e2e]/15"
+                      className="flex min-h-[40px] cursor-pointer items-center gap-1 border border-[rgba(230,46,46,0.45)] bg-[#140808] px-3 py-1.5 font-mono text-[10px] font-bold tracking-[0.08em] text-[#fdeaea] uppercase transition hover:border-[#e62e2e] hover:bg-[#e62e2e]/15 sm:min-h-0 sm:px-2.5"
                     >
                       <SlidersHorizontal className="h-3 w-3 text-[#e62e2e]" />
                       <span>CUSTOMIZE HUD</span>
                     </button>
+                    <PWAInstallButton variant="compact" />
                   </div>
                 </div>
 
@@ -4818,6 +4872,9 @@ export const Modals: React.FC<ModalsProps> = ({
         profileUid={profile?.uid ?? null}
         leaderboard={leaderboard}
         onRemoveLeaderboardScore={onRemoveLeaderboardScore}
+        cloudVersion={cloudVersion}
+        onPublishCloudVersion={onPublishCloudVersion}
+        onPreviewWrongUpdate={onPreviewWrongUpdate}
         menuScale={uiScale.menuScale}
       />
     </>

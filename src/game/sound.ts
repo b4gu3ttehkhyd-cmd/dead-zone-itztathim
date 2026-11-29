@@ -539,6 +539,18 @@ export class SoundEngine {
     }
   }
 
+  public playPrepTick(urgent = false): void {
+    if (!this.sfxEnabled) return;
+    const freq = urgent ? 960 : 680;
+    this.playTone(freq, freq * 0.92, 0.08, urgent ? 0.16 : 0.1, 'triangle');
+  }
+
+  public playPrepComplete(): void {
+    if (!this.sfxEnabled) return;
+    this.playTone(580, 880, 0.14, 0.18, 'triangle');
+    setTimeout(() => this.playTone(880, 1180, 0.2, 0.2, 'sine'), 110);
+  }
+
   public dispose(): void {
     this.stopAmbientMusic();
     this.hatBuffer = null;

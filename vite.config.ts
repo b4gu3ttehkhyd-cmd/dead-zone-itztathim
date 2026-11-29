@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
 import {build, defineConfig} from 'vite';
+import {VitePWA} from 'vite-plugin-pwa';
 import {viteSingleFile} from 'vite-plugin-singlefile';
 
 const rootDir = import.meta.dirname ?? process.cwd();
@@ -20,6 +21,12 @@ function getLatestMtimeMs(targetPath: string): number {
   return newest;
 }
 
+function stripPwaExternalLinksForSingleFile(html: string): string {
+  return html
+    .replace(/<link\b[^>]*rel=["']manifest["'][^>]*>\s*/gi, '')
+    .replace(/<script\b[^>]*id=["']vite-plugin-pwa:register-sw["'][^>]*><\/script>\s*/gi, '');
+}
+
 export default defineConfig(({command}) => {
   const isBuild = command === 'build';
   let devStandaloneBuildPromise: Promise<void> | null = null;
@@ -35,6 +42,84 @@ export default defineConfig(({command}) => {
       react(),
       tailwindcss(),
       viteSingleFile(),
+      VitePWA({
+        registerType: 'autoUpdate',
+        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
+        manifest: {
+          id: '/',
+          name: 'Dead Zone 3D',
+          short_name: 'Dead Zone',
+          description:
+            '3D first-person tactical specter survival shooter with upgradeable weapons, bosses, co-op squads, and mobile touch controls.',
+          theme_color: '#140808',
+          background_color: '#140808',
+          display: 'standalone',
+          orientation: 'any',
+          start_url: '/',
+          scope: '/',
+          categories: ['games', 'action'],
+          icons: [
+            {
+              src: '/pwa-192x192.png',
+              sizes: '192x192',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: '/pwa-512x512.png',
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: '/pwa-maskable-512x512.png',
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'maskable',
+            },
+          ],
+        },
+        workbox: {
+          maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          globIgnores: ['**/assets/aistudio/**'],
+          navigateFallbackDenylist: [/^\/api\//, /^\/__dz_standalone\.html/],
+          runtimeCaching: [
+            {
+              urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'google-fonts-cache',
+                expiration: {
+                  maxEntries: 10,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'gstatic-fonts-cache',
+                expiration: {
+                  maxEntries: 10,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+          ],
+        },
+        devOptions: {
+          enabled: true,
+          type: 'module',
+        },
+      }),
       // Serves the standalone single-file HTML bundle during dev preview so
       // clicking FULL SCREEN or copying Google Sites HTML always gets the
       // latest compiled build (never a stale cached file).
@@ -68,20 +153,13 @@ export default defineConfig(({command}) => {
                 await devStandaloneBuildPromise;
               }
 
-              const chosen = fs.existsSync(distIndexPath)
-                ? distIndexPath
-                : fs.existsSync(singleFilePath)
-                  ? singleFilePath
+              const chosen = fs.existsSync(singleFilePath)
+                ? singleFilePath
+                : fs.existsSync(distIndexPath)
+                  ? distIndexPath
                   : null;
 
               if (chosen) {
-                if (chosen === distIndexPath) {
-                  const distSize = fs.statSync(distIndexPath).size;
-                  const singleSize = fs.existsSync(singleFilePath) ? fs.statSync(singleFilePath).size : -1;
-                  if (singleSize !== distSize) {
-                    fs.copyFileSync(distIndexPath, singleFilePath);
-                  }
-                }
                 res.statusCode = 200;
                 res.setHeader('Content-Type', 'text/html; charset=utf-8');
                 res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
@@ -100,7 +178,8 @@ export default defineConfig(({command}) => {
       },
       // Copies src/assets into dist/ and encodes the built single-file bundle
       // safely so Google Sites / sandbox loop-protectors cannot corrupt it,
-      // writing it to both dist/index.html and dead-zone-3d-singlefile.html.
+      // writing PWA-ready HTML to dist/index.html and self-contained HTML to
+      // dead-zone-3d-singlefile.html.
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
@@ -144,16 +223,20 @@ export default defineConfig(({command}) => {
                 `})();`,
                 `</script>`,
               ].join('');
-              const finalHtml = stripped
+              const finalHostedHtml = stripped
                 .replace(
                   '<!doctype html>',
-                  '<!doctype html>\n<!-- Dead Zone 3D Standalone HTML Bundle — Paste Directly Into Google Sites -->'
+                  '<!doctype html>\n<!-- Dead Zone 3D PWA & Standalone Bundle -->'
                 )
                 .replace('</body>', `${bootBlock}\n  </body>`);
-              fs.writeFileSync(builtHtml, finalHtml, 'utf8');
-              fs.writeFileSync(exportHtml, finalHtml, 'utf8');
+              const finalSingleFileHtml = stripPwaExternalLinksForSingleFile(finalHostedHtml).replace(
+                '<!-- Dead Zone 3D PWA & Standalone Bundle -->',
+                '<!-- Dead Zone 3D Standalone HTML Bundle — Paste Directly Into Google Sites -->'
+              );
+              fs.writeFileSync(builtHtml, finalHostedHtml, 'utf8');
+              fs.writeFileSync(exportHtml, finalSingleFileHtml, 'utf8');
             } else {
-              fs.copyFileSync(builtHtml, exportHtml);
+              fs.writeFileSync(exportHtml, stripPwaExternalLinksForSingleFile(rawHtml), 'utf8');
             }
           }
         },

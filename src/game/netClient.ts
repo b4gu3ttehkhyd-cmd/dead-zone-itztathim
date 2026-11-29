@@ -1,5 +1,7 @@
 import Peer, { type DataConnection } from 'peerjs';
 import {
+  GAME_UPDATE_NUMBER,
+  GAME_VERSION_LABEL,
   isAdminDeveloper,
   RANDOM_EVENTS,
   sanitizePlayerTitles,
@@ -10,6 +12,7 @@ import {
   type WeaponId,
   type ZombieTypeKey,
 } from './config';
+import { reportVersionMismatchHint } from './versionService';
 import {
   SWAT_BADGE_COLORS,
   type AdminPlayerGiftPayload,
@@ -545,6 +548,7 @@ export class CoopNetClient {
       inGame: room.inGame,
       pausedBy: room.pausedBy,
       players,
+      hostUpdate: GAME_UPDATE_NUMBER,
     });
     // Send tailored room:state to each guest with their own selfId
     for (const guest of room.guests.values()) {
@@ -555,6 +559,7 @@ export class CoopNetClient {
         inGame: room.inGame,
         pausedBy: room.pausedBy,
         players,
+        hostUpdate: GAME_UPDATE_NUMBER,
       });
     }
   }
@@ -1310,12 +1315,33 @@ export class CoopNetClient {
     }
 
     if (msg.type === 'room:error') {
+      if (
+        msg.reasonCode === 'version_mismatch' &&
+        typeof msg.requiredUpdate === 'number' &&
+        msg.requiredUpdate > GAME_UPDATE_NUMBER
+      ) {
+        reportVersionMismatchHint({
+          requiredUpdate: msg.requiredUpdate,
+          source: 'coop_host',
+          customMessage: msg.message,
+        });
+      }
       this.state = { ...this.state, connecting: false, error: msg.message };
       this.emitLobby();
       return;
     }
 
     if (msg.type === 'room:state') {
+      if (
+        !this.hostRoom &&
+        typeof msg.hostUpdate === 'number' &&
+        msg.hostUpdate > GAME_UPDATE_NUMBER
+      ) {
+        reportVersionMismatchHint({
+          requiredUpdate: msg.hostUpdate,
+          source: 'coop_host',
+        });
+      }
       const me = msg.players.find((p) => p.id === msg.selfId);
       this.state = {
         ...this.state,
@@ -1678,6 +1704,40 @@ export class CoopNetClient {
             return;
           }
 
+          const guestUpdate =
+            typeof msg.gameUpdate === 'number' && Number.isFinite(msg.gameUpdate)
+              ? Math.floor(msg.gameUpdate)
+              : 0;
+          if (guestUpdate !== GAME_UPDATE_NUMBER) {
+            const guestLabel = guestUpdate > 0 ? `v.${guestUpdate}` : 'older build';
+            const guestIsNewer = guestUpdate > GAME_UPDATE_NUMBER;
+            const mismatchMessage = guestIsNewer
+              ? `WRONG UPDATE — Host is on older Update #${GAME_UPDATE_NUMBER} (${GAME_VERSION_LABEL}), while you are on v.${guestUpdate}. Ask the Host to update their game.`
+              : `WRONG UPDATE — You are not on the right update (${guestLabel}). This squad is running Update #${GAME_UPDATE_NUMBER} (${GAME_VERSION_LABEL}). Update or reload your game to join.`;
+            this.sendToConn(conn, {
+              type: 'room:error',
+              reasonCode: 'version_mismatch',
+              requiredUpdate: GAME_UPDATE_NUMBER,
+              hostUpdate: GAME_UPDATE_NUMBER,
+              message: mismatchMessage,
+            });
+            if (guestIsNewer) {
+              reportVersionMismatchHint({
+                requiredUpdate: guestUpdate,
+                source: 'coop_guest',
+                customMessage: `${sanitizeName(msg.name, 1)} tried to join on Update #${guestUpdate} (v.${guestUpdate}), which is newer than your Update #${GAME_UPDATE_NUMBER} (${GAME_VERSION_LABEL}). Update or reload your game so squadmates can join.`,
+              });
+            }
+            window.setTimeout(() => {
+              try {
+                conn.close();
+              } catch {
+                // ignore
+              }
+            }, 250);
+            return;
+          }
+
           const existing = room.guests.get(guestId);
           const slot = existing ? existing.player.slotIndex : this.assignNextHostSlot(room);
           const guestName = sanitizeName(msg.name, slot);
@@ -1711,6 +1771,7 @@ export class CoopNetClient {
               inGame: true,
               pausedBy: room.pausedBy,
               players,
+              hostUpdate: GAME_UPDATE_NUMBER,
             });
             this.sendToConn(conn, {
               type: 'match:started',
@@ -1952,6 +2013,7 @@ export class CoopNetClient {
           name: cleanName,
           titleId: this.selfTitleIds[0] ?? null,
           titleIds: [...this.selfTitleIds],
+          gameUpdate: GAME_UPDATE_NUMBER,
         });
         openGuestFastConnection();
       });

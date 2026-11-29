@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, ChevronDown, ChevronUp, Megaphone, Wrench, X } from 'lucide-react';
+import { GAME_UPDATE_TITLE, GAME_VERSION_LABEL } from '../game/config';
 
 export interface GameUpdateSection {
   id: string;
@@ -9,13 +10,12 @@ export interface GameUpdateSection {
   changes: string[];
 }
 
-export const LATEST_UPDATE_HEADLINE =
-  'Update #66: Tactical Glitch Specters, 7 Renamed Simulation Sectors & Flight Keybind [T]';
+export const LATEST_UPDATE_HEADLINE = GAME_UPDATE_TITLE;
 
 export const LATEST_UPDATE_HIGHLIGHTS: string[] = [
-  'Tactical Glitch Specter Enemy Remake & Renaming: Reimagined and renamed all 9 hostiles (Glitch Stalker, Vector Dasher, Corrosive Node, Triage Daemon, Phase Hunter, Siege Monolith, Overlord-01 Specter, Daemon Architect, and Titan Sentinel) across HUD, Armory, Admin Dev Menu, and Titles.',
-  '7 Renamed Tactical Grid Simulation Sectors: Rebuilt and renamed every arena (Crimson Grid Command, Containment Ring Grid, Helix Telemetry Matrix, Obsidian Fault Matrix, Zero-Kelvin Vector, Astrolabe Crucible, and Macro-Grid Horizon).',
-  'Safe Flight Down Keybind ([T] / ↓) & Crimson-Obsidian UI: Moved Flight Descent off Ctrl onto [T] (and Down Arrow) so Ctrl+W never closes tabs, reworked left-hand keybinds, added `/` Co-op Chat, and synced dead-zone-3d-singlefile.html.',
+  'Wrong-Update Version Guard: Automatically alerts players running an outdated browser tab, standalone HTML file, or mismatched Co-op build so everyone stays synced on the latest update.',
+  '10-Second New Sector Prep Countdown: Gives squads 10 seconds to orient and position whenever entering a new map (skippable early with [K]).',
+  'Aero Flight Cooldown Upgrades, 30s Traps & Healbot Balance: Added a 5-level Aero Flight cooldown upgrade (60s → 30s), cut Sector Trap cooldowns to 30s, and slightly tuned down Healing Turret rate.',
 ];
 
 export const LATEST_BUG_FIXES: string[] = [
@@ -92,6 +92,19 @@ export const BUG_FIX_SECTIONS: GameUpdateSection[] = [
 ];
 
 export const GAME_UPDATE_SECTIONS: GameUpdateSection[] = [
+  {
+    id: 'update-67-prep-flight-traps-version-guard',
+    category: 'UPDATE #67 · BALANCE, PREP COUNTDOWN & VERSION GUARD',
+    title: 'Wrong-Update Version Guard, 10s Sector Prep, Flight CD Upgrade & 30s Traps',
+    summary:
+      'Added real-time outdated-build detection across web, standalone HTML, and Co-op lobbies, plus a 10-second sector arrival countdown and combat balance upgrades.',
+    changes: [
+      'Wrong-Update Detection & Alert: Checks live server, Firestore cloud registry, and Co-op room handshakes to immediately notify players if they are on an older update or mismatched build.',
+      '10-Second Map Arrival Countdown: Deploying into any new Sector starts a synced 10-second tactical prep window before Specters spawn (skippable via Rush Wave [K]).',
+      'Aero Flight Cooldown Upgrade: Added a 5-level cooldown upgrade path in the Armory Abilities tab reducing Flight recharge from 60s down to 30s (-6s per level).',
+      'Sector Traps & Healbot Tuning: Cut per-trap cooldowns from 60s to 30s and gently trimmed Healing Turret recovery rate for fairer late-wave balance.',
+    ],
+  },
   {
     id: 'update-66-glitch-specters-tactical-grid',
     category: 'UPDATE #66 · VISUAL, MAP & NOMENCLATURE REMAKE',
@@ -311,7 +324,7 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           <Megaphone className="h-3.5 w-3.5 shrink-0 text-[#e62e2e]" />
           <span className="font-mono text-[11px] font-bold tracking-[0.14em] text-[#e62e2e] uppercase">
-            COMMUNICATIONS / v.65
+            COMMUNICATIONS / {GAME_VERSION_LABEL}
           </span>
           <span className="text-xs text-[#fdeaea]/30" aria-hidden="true">
             ·
@@ -429,12 +442,12 @@ export const UpdateNotesModal: React.FC<UpdateNotesModalProps> = ({ open, onClos
           transform: `scale(${menuScale})`,
           transformOrigin: 'center center',
           maxWidth: `calc(96vw / ${menuScale})`,
-          maxHeight: `calc(90vh / ${menuScale})`,
+          maxHeight: `calc(90dvh / ${menuScale})`,
         };
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-[#140808]/90 p-3 sm:p-5"
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-[#140808]/90 safe-pad sm:p-5"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -443,9 +456,9 @@ export const UpdateNotesModal: React.FC<UpdateNotesModalProps> = ({ open, onClos
       <div
         style={modalCardStyle}
         onClick={(e) => e.stopPropagation()}
-        className="custom-scroll max-h-[88vh] w-full max-w-2xl overflow-y-auto border border-[rgba(230,46,46,0.38)] bg-[#140808] p-5 text-left shadow-2xl sm:p-6"
+        className="custom-scroll max-h-[90dvh] w-full max-w-2xl overflow-y-auto border border-[rgba(230,46,46,0.38)] bg-[#140808] p-4 text-left shadow-2xl sm:p-6"
       >
-        <div className="flex items-start justify-between gap-4 border-b border-[rgba(230,46,46,0.22)] pb-4">
+        <div className="flex items-start justify-between gap-3 border-b border-[rgba(230,46,46,0.22)] pb-3.5 sm:gap-4 sm:pb-4">
           <div>
             <div className="flex items-center gap-2">
               <Megaphone className="h-4 w-4 text-[#e62e2e]" />
@@ -459,7 +472,7 @@ export const UpdateNotesModal: React.FC<UpdateNotesModalProps> = ({ open, onClos
             </div>
             <h2
               id="update-notes-modal-title"
-              className="mt-1.5 font-display text-xl tracking-wide text-[#fdeaea] sm:text-2xl"
+              className="mt-1.5 font-display text-lg tracking-wide text-[#fdeaea] sm:text-2xl"
             >
               {LATEST_UPDATE_HEADLINE}
             </h2>
@@ -469,7 +482,7 @@ export const UpdateNotesModal: React.FC<UpdateNotesModalProps> = ({ open, onClos
             type="button"
             onClick={onClose}
             aria-label="Close update notes"
-            className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center border border-[rgba(230,46,46,0.3)] bg-[#1b0a0a] text-[#fdeaea]/75 transition hover:border-[#e62e2e] hover:text-[#fdeaea]"
+            className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center border border-[rgba(230,46,46,0.3)] bg-[#1b0a0a] text-[#fdeaea]/75 transition hover:border-[#e62e2e] hover:text-[#fdeaea]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -500,7 +513,7 @@ export const UpdateNotesModal: React.FC<UpdateNotesModalProps> = ({ open, onClos
           <button
             type="button"
             onClick={onClose}
-            className="cursor-pointer border-2 border-[#e62e2e] bg-[#e62e2e] px-5 py-2 font-mono text-xs font-bold tracking-[0.14em] text-[#140808] uppercase transition hover:bg-transparent hover:text-[#fdeaea]"
+            className="min-h-[44px] cursor-pointer border-2 border-[#e62e2e] bg-[#e62e2e] px-5 py-2 font-mono text-xs font-bold tracking-[0.14em] text-[#140808] uppercase transition hover:bg-transparent hover:text-[#fdeaea]"
           >
             Got It
           </button>
@@ -538,12 +551,12 @@ export const BugFixesModal: React.FC<BugFixesModalProps> = ({ open, onClose, men
           transform: `scale(${menuScale})`,
           transformOrigin: 'center center',
           maxWidth: `calc(96vw / ${menuScale})`,
-          maxHeight: `calc(90vh / ${menuScale})`,
+          maxHeight: `calc(90dvh / ${menuScale})`,
         };
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-[#140808]/90 p-3 sm:p-5"
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-[#140808]/90 safe-pad sm:p-5"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -552,9 +565,9 @@ export const BugFixesModal: React.FC<BugFixesModalProps> = ({ open, onClose, men
       <div
         style={modalCardStyle}
         onClick={(e) => e.stopPropagation()}
-        className="custom-scroll max-h-[88vh] w-full max-w-2xl overflow-y-auto border border-[rgba(102,187,106,0.42)] bg-[#140808] p-5 text-left shadow-2xl sm:p-6"
+        className="custom-scroll max-h-[90dvh] w-full max-w-2xl overflow-y-auto border border-[rgba(102,187,106,0.42)] bg-[#140808] p-4 text-left shadow-2xl sm:p-6"
       >
-        <div className="flex items-start justify-between gap-4 border-b border-[rgba(102,187,106,0.22)] pb-4">
+        <div className="flex items-start justify-between gap-3 border-b border-[rgba(102,187,106,0.22)] pb-3.5 sm:gap-4 sm:pb-4">
           <div>
             <div className="flex items-center gap-2">
               <Wrench className="h-4 w-4 text-[#66bb6a]" />
@@ -568,7 +581,7 @@ export const BugFixesModal: React.FC<BugFixesModalProps> = ({ open, onClose, men
             </div>
             <h2
               id="bug-fixes-modal-title"
-              className="mt-1.5 font-display text-xl tracking-wide text-[#fdeaea] sm:text-2xl"
+              className="mt-1.5 font-display text-lg tracking-wide text-[#fdeaea] sm:text-2xl"
             >
               {BUG_FIX_HEADLINE}
             </h2>
@@ -578,7 +591,7 @@ export const BugFixesModal: React.FC<BugFixesModalProps> = ({ open, onClose, men
             type="button"
             onClick={onClose}
             aria-label="Close bug fixes notes"
-            className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center border border-[rgba(102,187,106,0.3)] bg-[#1b0a0a] text-[#fdeaea]/75 transition hover:border-[#66bb6a] hover:text-[#fdeaea]"
+            className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center border border-[rgba(102,187,106,0.3)] bg-[#1b0a0a] text-[#fdeaea]/75 transition hover:border-[#66bb6a] hover:text-[#fdeaea]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -609,7 +622,7 @@ export const BugFixesModal: React.FC<BugFixesModalProps> = ({ open, onClose, men
           <button
             type="button"
             onClick={onClose}
-            className="cursor-pointer border-2 border-[#66bb6a] bg-[#66bb6a] px-5 py-2 font-mono text-xs font-bold tracking-[0.14em] text-[#140808] uppercase transition hover:bg-transparent hover:text-[#66bb6a]"
+            className="min-h-[44px] cursor-pointer border-2 border-[#66bb6a] bg-[#66bb6a] px-5 py-2 font-mono text-xs font-bold tracking-[0.14em] text-[#140808] uppercase transition hover:bg-transparent hover:text-[#66bb6a]"
           >
             Got It
           </button>

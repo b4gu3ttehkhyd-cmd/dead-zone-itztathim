@@ -244,18 +244,18 @@ export const CoopChat: React.FC<CoopChatProps> = ({
             onFocus={() => setIsTyping(true)}
             onBlur={() => setIsTyping(false)}
             onKeyDown={handleInputKeyDown}
-            placeholder="Type message to squad... (Press /)"
+            placeholder="Type message to squad..."
             aria-label="Co-op Squad Chat Message"
-            className="min-w-0 flex-1 border border-[rgba(230,46,46,0.35)] bg-[#1b0a0a] px-2.5 py-1.5 font-mono text-xs text-[#fdeaea] placeholder-[#fdeaea]/35 outline-none focus:border-[#e62e2e]"
+            className="min-h-[42px] min-w-0 flex-1 border border-[rgba(230,46,46,0.35)] bg-[#1b0a0a] px-2.5 py-1.5 font-mono text-base text-[#fdeaea] placeholder-[#fdeaea]/35 outline-none focus:border-[#e62e2e] sm:min-h-0 sm:text-xs"
           />
           <button
             type="button"
             onClick={handleSend}
             disabled={!draft.trim()}
             aria-label="Send Squad Chat"
-            className="flex cursor-pointer items-center gap-1 border border-[#e62e2e] bg-[#e62e2e] px-3 py-1.5 font-mono text-[10px] font-bold text-[#140808] uppercase transition hover:bg-[#ff4242] disabled:cursor-not-allowed disabled:opacity-40"
+            className="flex min-h-[42px] cursor-pointer items-center gap-1 border border-[#e62e2e] bg-[#e62e2e] px-3 py-1.5 font-mono text-[10px] font-bold text-[#140808] uppercase transition hover:bg-[#ff4242] disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-0"
           >
-            <Send className="h-3 w-3" />
+            <Send className="h-3.5 w-3.5" />
             <span>SEND</span>
           </button>
         </div>
@@ -269,7 +269,10 @@ export const CoopChat: React.FC<CoopChatProps> = ({
     if (!mobileOpen) {
       if (!recentActive || !latestMsg) return null;
       return (
-        <div className="pointer-events-none fixed left-1/2 top-14 z-30 w-[min(92vw,340px)] -translate-x-1/2 border border-[rgba(230,46,46,0.5)] bg-[#140808]/88 px-2.5 py-1.5 shadow-lg">
+        <div
+          className="pointer-events-none fixed left-1/2 z-30 w-[min(92vw,340px)] -translate-x-1/2 border border-[rgba(230,46,46,0.5)] bg-[#140808]/88 px-2.5 py-1.5 shadow-lg"
+          style={{ top: 'calc(3.25rem + env(safe-area-inset-top))' }}
+        >
           {renderMessageRow(latestMsg)}
         </div>
       );
@@ -278,7 +281,8 @@ export const CoopChat: React.FC<CoopChatProps> = ({
     return (
       <div
         data-keep-mobile="true"
-        className="pointer-events-auto fixed left-1/2 top-14 z-50 flex w-[min(94vw,420px)] -translate-x-1/2 flex-col border-2 border-[#e62e2e] bg-[#140808]/96 p-2.5 shadow-[0_0_28px_rgba(230,46,46,0.3)]"
+        className="pointer-events-auto fixed left-1/2 z-50 flex max-h-[calc(100dvh-5rem)] w-[min(94vw,420px)] -translate-x-1/2 flex-col border-2 border-[#e62e2e] bg-[#140808]/96 p-2.5 shadow-[0_0_28px_rgba(230,46,46,0.3)]"
+        style={{ top: 'calc(3rem + env(safe-area-inset-top))' }}
         onTouchStart={(e) => e.stopPropagation()}
         onMouseDown={(e) => e.stopPropagation()}
       >
@@ -291,15 +295,15 @@ export const CoopChat: React.FC<CoopChatProps> = ({
             type="button"
             onClick={() => closeChatTyping(false)}
             aria-label="Close Squad Chat"
-            className="flex h-7 w-7 items-center justify-center border border-[rgba(230,46,46,0.45)] bg-[#1b0a0a] text-[#fdeaea] active:scale-95"
+            className="flex h-10 w-10 items-center justify-center border border-[rgba(230,46,46,0.45)] bg-[#1b0a0a] text-[#fdeaea] active:scale-95"
           >
-            <X className="h-3.5 w-3.5" />
+            <X className="h-4 w-4" />
           </button>
         </div>
 
         <div
           ref={listRef}
-          className="custom-scroll mt-1.5 h-32 space-y-1 overflow-y-auto pr-1"
+          className="custom-scroll mt-1.5 h-32 max-h-[28dvh] space-y-1 overflow-y-auto pr-1"
         >
           {messages.length === 0 ? (
             <div className="pt-2 font-mono text-[10px] text-[#fdeaea]/45">
@@ -320,14 +324,14 @@ export const CoopChat: React.FC<CoopChatProps> = ({
             onKeyDown={handleInputKeyDown}
             placeholder="Message squad..."
             aria-label="Co-op Squad Chat Message"
-            className="min-w-0 flex-1 border border-[rgba(230,46,46,0.45)] bg-[#1b0a0a] px-2.5 py-2 font-mono text-xs text-[#fdeaea] placeholder-[#fdeaea]/40 outline-none focus:border-[#e62e2e]"
+            className="min-h-[44px] min-w-0 flex-1 border border-[rgba(230,46,46,0.45)] bg-[#1b0a0a] px-3 py-2 font-mono text-base text-[#fdeaea] placeholder-[#fdeaea]/40 outline-none focus:border-[#e62e2e] sm:text-xs"
           />
           <button
             type="button"
             onClick={handleSend}
             disabled={!draft.trim()}
             aria-label="Send Squad Chat"
-            className="flex h-9 items-center gap-1 border border-[#e62e2e] bg-[#e62e2e] px-3 font-mono text-[10px] font-bold text-[#140808] uppercase active:scale-95 disabled:opacity-40"
+            className="flex h-11 items-center gap-1 border border-[#e62e2e] bg-[#e62e2e] px-3.5 font-mono text-[11px] font-bold text-[#140808] uppercase active:scale-95 disabled:opacity-40"
           >
             <Send className="h-3.5 w-3.5" />
             <span>SEND</span>

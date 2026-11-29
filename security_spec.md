@@ -8,6 +8,7 @@
 5. **No Shadow Fields or Oversized Strings**: Every document write passes a strict `isValid[Entity](incoming())` helper checking required keys, allowed keys (`hasOnly`), field types, numeric bounds, regex patterns, and string length limits.
 6. **Zero Passwords in Firestore**: Password verification is performed exclusively by Firebase Authentication; no passwords or hashes are ever stored in Firestore.
 7. **Owner-Bound Online Presence**: `/online/{userId}` publishes non-PII live operator state (`displayName`, `status`, `wave`, `mapStage`, nullable `coopRoomCode`, `coopPlayers`, `coopMaxPlayers`, `coopIsHost`, `updatedAt`). Authenticated players may `get` or bounded-`list` active entries, while `create`, `update`, and `delete` are strictly owner-only (`request.auth.uid == userId`) with `updatedAt == request.time` and cross-field status/roomCode validation.
+8. **Admin-Only Version Registry**: `/appMeta/version` stores non-PII release version metadata (`latestUpdate`, `minSupportedUpdate`, `versionLabel`, `headline`, optional `downloadUrl` / `updatedBy`, `updatedAt`). Only `docId == 'version'` may be fetched (`get`) by authenticated players; `list` and `delete` are strictly forbidden; `create` and `update` are restricted exclusively to verified admins (`isAdmin()`) with `minSupportedUpdate <= latestUpdate` and `updatedAt == request.time`.
 
 ## 2. The "Dirty Dozen" Attack Payloads (Must Return PERMISSION_DENIED)
 1. **Unauthenticated Profile Read**: `GET /profiles/alice` with `auth = null`.
@@ -24,4 +25,7 @@
 12. **Username Enumeration**: `LIST /usernames` while authenticated as `bob`.
 13. **Cross-User Presence Hijack**: `UPDATE /online/alice` or `DELETE /online/alice` while authenticated as `bob`.
 14. **Presence Payload Poisoning**: `CREATE /online/bob` with invalid `status`, `coopRoomCode` containing lowercase/symbols, or `updatedAt` not equal to `serverTimestamp()`.
+15. **Non-Admin Version Spoofing**: `UPDATE /appMeta/version` while authenticated as non-admin `bob` attempting to set `{ latestUpdate: 9999 }`.
+16. **AppMeta Enumeration / Arbitrary Doc Write**: `LIST /appMeta` or `CREATE /appMeta/arbitrary` with shadow fields or `minSupportedUpdate > latestUpdate`.
+
 

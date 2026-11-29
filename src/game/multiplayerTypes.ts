@@ -154,6 +154,7 @@ export interface WorldSnapshotPayload {
   seq?: number;
   wave: number;
   mapStage: MapStage;
+  mapPrepTimer?: number;
   queuedToSpawn: number;
   zombies: NetZombieSnap[];
   doors?: NetDoorSnap[];
@@ -217,8 +218,8 @@ export type AdminPlayerGiftPayload =
   | { kind: 'revoke_powers' };
 
 export type ClientToServerMsg =
-  | { type: 'room:create'; name: string; titleId?: PlayerTitleId | null; titleIds?: PlayerTitleId[] }
-  | { type: 'room:join'; code?: string; name: string; titleId?: PlayerTitleId | null; titleIds?: PlayerTitleId[] }
+  | { type: 'room:create'; name: string; titleId?: PlayerTitleId | null; titleIds?: PlayerTitleId[]; gameUpdate?: number }
+  | { type: 'room:join'; code?: string; name: string; titleId?: PlayerTitleId | null; titleIds?: PlayerTitleId[]; gameUpdate?: number }
   | { type: 'room:title'; titleId: PlayerTitleId | null; titleIds?: PlayerTitleId[] }
   | { type: 'room:leave' }
   | { type: 'room:ready'; ready: boolean }
@@ -297,8 +298,15 @@ export type ServerToClientMsg =
       inGame: boolean;
       pausedBy: MultiplayerPauseInfo | null;
       players: MultiplayerPlayerSummary[];
+      hostUpdate?: number;
     }
-  | { type: 'room:error'; message: string }
+  | {
+      type: 'room:error';
+      message: string;
+      reasonCode?: 'version_mismatch';
+      requiredUpdate?: number;
+      hostUpdate?: number;
+    }
   | {
       type: 'match:started';
       roomCode: string;

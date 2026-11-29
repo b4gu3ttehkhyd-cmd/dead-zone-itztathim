@@ -31,6 +31,7 @@ import {
   ShoppingBag,
   SlidersHorizontal,
   Sparkles,
+  Timer,
   Users,
   X,
   Zap,
@@ -43,6 +44,7 @@ import {
   ARMOR_TIERS,
   cloneMobileLayout,
   DEFAULT_MOBILE_LAYOUT,
+  getAbilityCooldown,
   getPresetMobileLayout,
   getWeaponMasteryProgress,
   getWeaponMasteryRank,
@@ -50,10 +52,13 @@ import {
   isAdminDeveloper,
   isTesterPlayer,
   MAP_NAMES,
+  MAP_PREP_DURATION_SEC,
   MOBILE_CONTROL_META,
   MobileControlId,
   MobileHudLayout,
+  PORTRAIT_MOBILE_LAYOUT,
   RANDOM_EVENTS,
+  resolveMobileSlotForOrientation,
   sanitizePlayerTitles,
   UiScaleSettings,
   WEAPON_MASTERY_RANKS,
@@ -215,6 +220,37 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
   const [flyHeldDir, setFlyHeldDir] = useState<-1 | 0 | 1>(0);
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
   const [mobileChatReadCount, setMobileChatReadCount] = useState(0);
+  const [viewport, setViewport] = useState<{ vw: number; vh: number }>(() => ({
+    vw: typeof window !== 'undefined' ? window.innerWidth : 800,
+    vh: typeof window !== 'undefined' ? window.innerHeight : 600,
+  }));
+
+  useEffect(() => {
+    const syncViewport = () => {
+      setViewport({
+        vw: window.innerWidth || 800,
+        vh: window.innerHeight || 600,
+      });
+    };
+    syncViewport();
+    window.addEventListener('resize', syncViewport);
+    window.addEventListener('orientationchange', syncViewport);
+    window.visualViewport?.addEventListener('resize', syncViewport);
+    return () => {
+      window.removeEventListener('resize', syncViewport);
+      window.removeEventListener('orientationchange', syncViewport);
+      window.visualViewport?.removeEventListener('resize', syncViewport);
+    };
+  }, []);
+
+  const isPortrait = viewport.vh > viewport.vw * 1.04;
+  const isCompactPortrait = isPortrait && viewport.vw < 560;
+  const isShortLandscape = !isPortrait && viewport.vh < 430;
+  const viewportFitScale = isCompactPortrait
+    ? Math.max(0.84, Math.min(1, viewport.vw / 415))
+    : isShortLandscape
+      ? Math.max(0.82, Math.min(1, viewport.vh / 440))
+      : 1;
 
   useEffect(() => {
     if (mobileChatOpen || !hud.coop.roomCode) {
@@ -624,7 +660,7 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
     e.preventDefault();
     e.stopPropagation();
     setSelectedId(id);
-    const slot = layout.controls[id];
+    const slot = resolveMobileSlotForOrientation(layout, id, isPortrait);
     draggingRef.current = {
       id,
       pointerId: e.pointerId,
@@ -675,18 +711,19 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
 
   const resetSelectedSlot = () => {
     const next = cloneMobileLayout(layout);
-    next.controls[selectedId] = { ...DEFAULT_MOBILE_LAYOUT.controls[selectedId] };
+    const baseLayout = isPortrait ? PORTRAIT_MOBILE_LAYOUT : DEFAULT_MOBILE_LAYOUT;
+    next.controls[selectedId] = { ...baseLayout.controls[selectedId] };
     if (selectedId === 'joystick') {
-      next.floatingJoystick = DEFAULT_MOBILE_LAYOUT.floatingJoystick;
-      next.joystickZoneWidth = DEFAULT_MOBILE_LAYOUT.joystickZoneWidth;
-      next.joystickZoneHeight = DEFAULT_MOBILE_LAYOUT.joystickZoneHeight;
+      next.floatingJoystick = baseLayout.floatingJoystick;
+      next.joystickZoneWidth = baseLayout.joystickZoneWidth;
+      next.joystickZoneHeight = baseLayout.joystickZoneHeight;
     }
     onUpdateLayout(next);
   };
 
   const renderSlot = (id: MobileControlId, content: React.ReactNode) => {
-    const slot = layout.controls[id];
-    const effectiveScale = slot.scale * layout.globalScale;
+    const slot = resolveMobileSlotForOrientation(layout, id, isPortrait);
+    const effectiveScale = slot.scale * layout.globalScale * viewportFitScale;
     const isSelected = customizing && selectedId === id;
     const isFloatingStickGameplay = id === 'joystick' && layout.floatingJoystick && !customizing;
 
@@ -786,7 +823,8 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
       abilityRingProgress = hud.abilityActiveTimer / Math.max(0.1, totalDur);
       abilityRingColor = '#66bb6a';
     } else if (hud.abilityCooldownTimer > 0) {
-      abilityRingProgress = 1 - hud.abilityCooldownTimer / Math.max(1, abilityCfg.cooldown);
+      const totalCd = getAbilityCooldown(abilityCfg.id, hud.flightCooldownLv);
+      abilityRingProgress = 1 - hud.abilityCooldownTimer / Math.max(1, totalCd);
       abilityRingColor = '#e62e2e';
     } else {
       abilityRingProgress = 1;
@@ -898,17 +936,21 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
       {/* TOP LEFT: Compact Bio-Radar + Squad Mate (ABOVE) + Player Vitality */}
       {hud.screen === 'playing' && !customizing && (
         <div
-          className="pointer-events-none fixed left-2 top-2 z-20 flex items-start gap-2"
+          className={`pointer-events-none fixed left-2 z-20 flex items-start gap-1.5 sm:gap-2 ${
+            isCompactPortrait ? 'top-12' : 'top-2'
+          }`}
           style={{
             paddingLeft: 'env(safe-area-inset-left)',
             paddingTop: 'env(safe-area-inset-top)',
-            transform: `scale(${uiScale.hudScale})`,
+            transform: `scale(${(uiScale.hudScale * (isShortLandscape ? 0.88 : 1)).toFixed(3)})`,
             transformOrigin: 'top left',
           }}
         >
           <div
             data-keep-mobile="true"
-            className="pointer-events-auto relative h-24 w-24 shrink-0 overflow-hidden border border-[rgba(230,46,46,0.55)] bg-[#140808]/92 p-0.5 shadow-[0_0_16px_rgba(230,46,46,0.16)] sm:h-28 sm:w-28"
+            className={`pointer-events-auto relative shrink-0 overflow-hidden border border-[rgba(230,46,46,0.55)] bg-[#140808]/92 p-0.5 shadow-[0_0_16px_rgba(230,46,46,0.16)] ${
+              isCompactPortrait ? 'h-20 w-20' : isShortLandscape ? 'h-20 w-20' : 'h-24 w-24 sm:h-28 sm:w-28'
+            }`}
             onTouchStart={(e) => {
               e.stopPropagation();
               handleTouchTap(e, () => engine?.toggleMinimapExpanded());
@@ -948,7 +990,7 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
             </span>
           </div>
 
-          <div className="flex w-36 flex-col gap-1 sm:w-44">
+          <div className={`flex flex-col gap-1 ${isCompactPortrait ? 'w-32' : 'w-36 sm:w-44'}`}>
             {/* Co-op SWAT Squad Roster (Mobile) */}
             {hud.coop.roomCode && (
               <div className="border border-[rgba(230,46,46,0.42)] bg-[#140808]/92 px-2 py-1 shadow">
@@ -1276,6 +1318,52 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
               )}
             </div>
           )}
+
+          {hud.mapPrepTimer > 0 && (() => {
+            const pct = Math.max(0, Math.min(100, (hud.mapPrepTimer / MAP_PREP_DURATION_SEC) * 100));
+            const urgent = hud.mapPrepTimer <= 3;
+            return (
+              <div
+                className={`pointer-events-auto w-[min(90vw,15rem)] border-2 bg-[#140808]/95 px-2.5 py-1.5 shadow-lg sm:w-64 ${
+                  urgent
+                    ? 'warn-flash border-[#e62e2e] shadow-[0_0_18px_rgba(230,46,46,0.45)]'
+                    : 'border-amber-400/85 shadow-[0_0_16px_rgba(251,191,36,0.22)]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 font-mono text-[9px] font-bold">
+                  <span className={`flex items-center gap-1 truncate ${urgent ? 'text-[#e62e2e]' : 'text-amber-200'}`}>
+                    <Timer className="h-3 w-3 shrink-0" />
+                    <span className="truncate">SECTOR {hud.mapStage} PREP</span>
+                  </span>
+                  <span
+                    className={`shrink-0 font-display text-sm tabular-nums ${
+                      urgent ? 'text-[#e62e2e]' : 'text-amber-300'
+                    }`}
+                  >
+                    {hud.mapPrepTimer.toFixed(1)}s
+                  </span>
+                </div>
+                <div className="mt-0.5 flex items-center justify-between gap-2 font-mono text-[8px] text-[#fdeaea]/75">
+                  <span className="truncate">Deploy turrets, mines &amp; Armory</span>
+                  <button
+                    type="button"
+                    onTouchStart={(e) => handleTouchTap(e, () => engine?.triggerBatchRush())}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onClick={() => handleClickTap(() => engine?.triggerBatchRush())}
+                    className="min-h-[30px] shrink-0 cursor-pointer border border-amber-400/70 bg-amber-400/15 px-2.5 py-1 font-bold text-amber-200 active:bg-amber-400 active:text-[#140808]"
+                  >
+                    READY
+                  </button>
+                </div>
+                <div className="mt-1 h-1.5 w-full overflow-hidden bg-[#240e0e]">
+                  <div
+                    className={`h-full transition-all duration-100 ${urgent ? 'bg-[#e62e2e]' : 'bg-amber-400'}`}
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+              </div>
+            );
+          })()}
 
           {hud.randomEvent && hud.randomEvent.timer > 0 && (() => {
             const evtDef = RANDOM_EVENTS[hud.randomEvent.id];
@@ -1660,7 +1748,9 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
       {renderSlot(
         'topActions',
         <div
-          className="flex items-center gap-1 border border-[rgba(230,46,46,0.45)] bg-[#140808]/94 p-0.5 shadow-xl"
+          className={`flex items-center gap-1 border border-[rgba(230,46,46,0.45)] bg-[#140808]/94 p-0.5 shadow-xl ${
+            isCompactPortrait ? 'max-w-[204px] flex-wrap justify-end' : 'flex-nowrap'
+          }`}
           onTouchStart={(e) => e.stopPropagation()}
         >
           <button
@@ -1668,7 +1758,7 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
             onClick={() => handleClickTap(onOpenShop)}
             onTouchStart={(e) => handleTouchTap(e, onOpenShop)}
             aria-label="Armory Shop"
-            className="flex h-9 min-w-[36px] items-center justify-center gap-1 border border-[#e62e2e] bg-[#e62e2e] px-2 font-mono text-[9px] font-bold text-[#140808] active:scale-95"
+            className="flex h-10 min-w-[40px] items-center justify-center gap-1 border border-[#e62e2e] bg-[#e62e2e] px-2 font-mono text-[9px] font-bold text-[#140808] active:scale-95"
           >
             <ShoppingBag className="h-3.5 w-3.5" />
             <span>SHOP</span>
@@ -1679,7 +1769,7 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
               onClick={() => handleClickTap(onOpenNpc)}
               onTouchStart={(e) => handleTouchTap(e, onOpenNpc)}
               aria-label="Squad Mate NPC"
-              className="flex h-9 min-w-[36px] items-center justify-center gap-1 border border-[rgba(230,46,46,0.42)] bg-[#1b0a0a] px-1.5 font-mono text-[9px] font-bold text-[#fdeaea] active:scale-95"
+              className="flex h-10 min-w-[40px] items-center justify-center gap-1 border border-[rgba(230,46,46,0.42)] bg-[#1b0a0a] px-1.5 font-mono text-[9px] font-bold text-[#fdeaea] active:scale-95"
             >
               <Users className="h-3.5 w-3.5 text-[#e62e2e]" />
               <span className="hidden lg:inline">NPC</span>
@@ -1691,7 +1781,7 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
               onClick={() => handleClickTap(() => setMobileChatOpen((v) => !v))}
               onTouchStart={(e) => handleTouchTap(e, () => setMobileChatOpen((v) => !v))}
               aria-label="Squad Chat"
-              className={`relative flex h-9 min-w-[36px] items-center justify-center gap-1 border px-1.5 font-mono text-[9px] font-bold active:scale-95 ${
+              className={`relative flex h-10 min-w-[40px] items-center justify-center gap-1 border px-1.5 font-mono text-[9px] font-bold active:scale-95 ${
                 mobileChatOpen
                   ? 'border-[#e62e2e] bg-[#e62e2e] text-[#140808]'
                   : 'border-[rgba(230,46,46,0.45)] bg-[#1b0a0a] text-[#fdeaea]'
@@ -1711,7 +1801,7 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
             onClick={() => handleClickTap(onToggleFlashlight)}
             onTouchStart={(e) => handleTouchTap(e, onToggleFlashlight)}
             aria-label="Flashlight"
-            className={`flex h-9 w-9 items-center justify-center border active:scale-95 ${
+            className={`flex h-10 w-10 items-center justify-center border active:scale-95 ${
               hud.flashlightOn
                 ? 'border-amber-300 bg-amber-400/20 text-amber-200'
                 : 'border-[rgba(230,46,46,0.3)] bg-[#1b0a0a] text-[#fdeaea]/65'
@@ -1725,7 +1815,7 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
             onTouchStart={(e) => handleTouchTap(e, () => engine?.toggleThirdPerson())}
             aria-label="Toggle 3rd Person Camera"
             title="3rd Person SWAT View"
-            className={`flex h-9 w-9 items-center justify-center border active:scale-95 ${
+            className={`flex h-10 w-10 items-center justify-center border active:scale-95 ${
               hud.thirdPerson
                 ? 'border-[#e62e2e] bg-[#e62e2e]/20 text-[#fdeaea]'
                 : 'border-[rgba(230,46,46,0.3)] bg-[#1b0a0a] text-[#fdeaea]/65'
@@ -1739,7 +1829,7 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
             onTouchStart={(e) => handleTouchTap(e, () => engine?.inspectWeapon())}
             aria-label="Inspect Weapon"
             title="Inspect Weapon in 3D"
-            className={`flex h-9 min-w-[36px] items-center justify-center gap-1 border px-1.5 font-mono text-[9px] font-bold active:scale-95 ${
+            className={`flex h-10 min-w-[40px] items-center justify-center gap-1 border px-1.5 font-mono text-[9px] font-bold active:scale-95 ${
               hud.inspectingWeapon
                 ? 'border-[#66bb6a] bg-[#66bb6a]/20 text-[#a5d6a7]'
                 : 'border-[rgba(230,46,46,0.3)] bg-[#1b0a0a] text-[#fdeaea]/80'
@@ -1755,7 +1845,7 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
               onTouchStart={(e) => handleTouchTap(e, () => engine?.devTogglePanel(true))}
               aria-label="Admin Dev Menu"
               title="Itztathim Admin Dev Menu"
-              className="flex h-9 items-center justify-center gap-1 border border-amber-400/85 bg-[#1b0a0a] px-1.5 font-mono text-[9px] font-bold text-amber-200 active:scale-95"
+              className="flex h-10 min-w-[40px] items-center justify-center gap-1 border border-amber-400/85 bg-[#1b0a0a] px-1.5 font-mono text-[9px] font-bold text-amber-200 active:scale-95"
             >
               <Crown className="h-3.5 w-3.5 text-amber-300" />
               <span className="hidden lg:inline">DEV</span>
@@ -1768,7 +1858,7 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
             onTouchStart={(e) => handleTouchTap(e, onOpenCustomizer)}
             aria-label="Customize Mobile HUD"
             title="Customize Buttons"
-            className="flex h-9 w-9 items-center justify-center border border-[#66bb6a]/70 bg-[#1b0a0a] text-[#a5d6a7] active:scale-95"
+            className="flex h-10 w-10 items-center justify-center border border-[#66bb6a]/70 bg-[#1b0a0a] text-[#a5d6a7] active:scale-95"
           >
             <SlidersHorizontal className="h-3.5 w-3.5" />
           </button>
@@ -1777,7 +1867,7 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
             onClick={() => handleClickTap(() => engine?.togglePause())}
             onTouchStart={(e) => handleTouchTap(e, () => engine?.togglePause())}
             aria-label="Pause"
-            className="flex h-9 w-9 items-center justify-center border border-[rgba(230,46,46,0.45)] bg-[#1b0a0a] text-[#fdeaea] active:scale-95"
+            className="flex h-10 w-10 items-center justify-center border border-[rgba(230,46,46,0.45)] bg-[#1b0a0a] text-[#fdeaea] active:scale-95"
           >
             <Pause className="h-3.5 w-3.5" />
           </button>
@@ -2397,33 +2487,35 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
       {customizing && dockHidden && (
         <div
           data-keep-mobile="true"
-          className={`pointer-events-auto fixed left-1/2 z-50 flex max-w-[94vw] -translate-x-1/2 items-center gap-2 border-2 border-[#e62e2e] bg-[#140808]/95 px-3 py-1.5 shadow-[0_0_24px_rgba(230,46,46,0.3)] ${
-            dockBottom ? 'bottom-3' : 'top-3'
+          className={`pointer-events-auto fixed left-1/2 z-50 flex max-w-[94vw] -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 border-2 border-[#e62e2e] bg-[#140808]/95 px-2.5 py-2 shadow-[0_0_24px_rgba(230,46,46,0.3)] ${
+            dockBottom
+              ? 'bottom-[max(0.75rem,env(safe-area-inset-bottom))]'
+              : 'top-[max(0.75rem,env(safe-area-inset-top))]'
           }`}
         >
           <button
             type="button"
             onClick={() => setDockHidden(false)}
-            className="flex cursor-pointer items-center gap-1.5 border border-[#e62e2e]/70 bg-[#e62e2e]/15 px-3 py-1 font-mono text-[11px] font-bold tracking-wider text-[#fdeaea] hover:bg-[#e62e2e] hover:text-[#140808]"
+            className="flex min-h-[40px] cursor-pointer items-center gap-1.5 border border-[#e62e2e]/70 bg-[#e62e2e]/15 px-3 py-1 font-mono text-[11px] font-bold tracking-wider text-[#fdeaea] hover:bg-[#e62e2e] hover:text-[#140808]"
           >
             <Eye className="h-4 w-4 text-[#e62e2e]" />
-            <span>SHOW / EXPAND PANEL</span>
+            <span>SHOW PANEL</span>
           </button>
           <button
             type="button"
             onClick={() => setDockBottom((v) => !v)}
             title="Move floating bar to top or bottom"
-            className="cursor-pointer border border-[#e62e2e]/30 bg-[#1b0a0a] px-2.5 py-1 font-mono text-[10px] font-bold text-[#fdeaea]/75 hover:border-[#e62e2e]/60 hover:text-[#fdeaea]"
+            className="min-h-[40px] cursor-pointer border border-[#e62e2e]/30 bg-[#1b0a0a] px-2.5 py-1 font-mono text-[10px] font-bold text-[#fdeaea]/75 hover:border-[#e62e2e]/60 hover:text-[#fdeaea]"
           >
             {dockBottom ? 'MOVE TOP' : 'MOVE BTM'}
           </button>
           <button
             type="button"
             onClick={onCloseCustomizer}
-            className="flex cursor-pointer items-center gap-1 border border-[#66bb6a] bg-[#66bb6a] px-3 py-1 font-mono text-[10px] font-bold text-[#140808] hover:bg-[#a5d6a7]"
+            className="flex min-h-[40px] cursor-pointer items-center gap-1 border border-[#66bb6a] bg-[#66bb6a] px-3 py-1 font-mono text-[10px] font-bold text-[#140808] hover:bg-[#a5d6a7]"
           >
             <Check className="h-3.5 w-3.5" />
-            <span>SAVE & DONE</span>
+            <span>SAVE &amp; DONE</span>
           </button>
         </div>
       )}
@@ -2431,8 +2523,10 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
       {customizing && !dockHidden && (
         <div
           data-keep-mobile="true"
-          className={`custom-scroll pointer-events-auto fixed left-1/2 z-50 max-h-[82vh] w-[94vw] max-w-xl -translate-x-1/2 overflow-y-auto border-2 border-[#e62e2e]/80 bg-[#140808]/97 p-3 shadow-[0_0_30px_rgba(0,0,0,0.85)] ${
-            dockBottom ? 'bottom-3' : 'top-3'
+          className={`custom-scroll pointer-events-auto fixed left-1/2 z-50 max-h-[82dvh] w-[94vw] max-w-xl -translate-x-1/2 overflow-y-auto border-2 border-[#e62e2e]/80 bg-[#140808]/97 p-3 shadow-[0_0_30px_rgba(0,0,0,0.85)] ${
+            dockBottom
+              ? 'bottom-[max(0.75rem,env(safe-area-inset-bottom))]'
+              : 'top-[max(0.75rem,env(safe-area-inset-top))]'
           }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e62e2e]/25 pb-2">
@@ -2649,7 +2743,8 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
               <span className="mr-1 font-mono text-[9px] font-bold text-[#fdeaea]/55">PRESETS:</span>
               {(
                 [
-                  ['default', 'DEFAULT'],
+                  ['default', 'LANDSCAPE'],
+                  ['portrait', 'PORTRAIT'],
                   ['large', 'LARGE THUMBS'],
                   ['compact', 'COMPACT'],
                 ] as const
@@ -2658,7 +2753,7 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                   key={preset}
                   type="button"
                   onClick={() => onUpdateLayout(getPresetMobileLayout(preset))}
-                  className="cursor-pointer border border-[#e62e2e]/30 bg-[#1b0a0a] px-2 py-1 font-mono text-[9px] font-bold text-[#fdeaea]/85 hover:border-[#e62e2e]"
+                  className="min-h-[36px] cursor-pointer border border-[#e62e2e]/30 bg-[#1b0a0a] px-2.5 py-1 font-mono text-[9px] font-bold text-[#fdeaea]/85 hover:border-[#e62e2e]"
                 >
                   {label}
                 </button>
@@ -2666,7 +2761,7 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
               <button
                 type="button"
                 onClick={() => engine?.setAimAssist(!hud.aimAssist)}
-                className={`cursor-pointer border px-2 py-1 font-mono text-[9px] font-bold transition ${
+                className={`min-h-[36px] cursor-pointer border px-2.5 py-1 font-mono text-[9px] font-bold transition ${
                   hud.aimAssist
                     ? 'border-[#66bb6a] bg-[#66bb6a]/20 text-[#a5d6a7]'
                     : 'border-[#e62e2e]/30 bg-[#1b0a0a] text-[#fdeaea]/55'
@@ -2677,8 +2772,10 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => onUpdateLayout(cloneMobileLayout(DEFAULT_MOBILE_LAYOUT))}
-              className="flex cursor-pointer items-center gap-1 border border-[#e62e2e]/70 bg-[#e62e2e]/15 px-2.5 py-1 font-mono text-[9px] font-bold text-[#fdeaea] hover:bg-[#e62e2e] hover:text-[#140808]"
+              onClick={() =>
+                onUpdateLayout(cloneMobileLayout(isPortrait ? PORTRAIT_MOBILE_LAYOUT : DEFAULT_MOBILE_LAYOUT))
+              }
+              className="flex min-h-[36px] cursor-pointer items-center gap-1 border border-[#e62e2e]/70 bg-[#e62e2e]/15 px-2.5 py-1 font-mono text-[9px] font-bold text-[#fdeaea] hover:bg-[#e62e2e] hover:text-[#140808]"
             >
               <RotateCcw className="h-3 w-3" />
               <span>RESET ALL</span>
@@ -2737,7 +2834,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
       return Math.max(0, Math.min(1, hud.abilityActiveTimer / Math.max(0.1, totalDur)));
     }
     if (hud.abilityCooldownTimer > 0) {
-      return Math.max(0, Math.min(1, 1 - hud.abilityCooldownTimer / Math.max(0.1, abilityCfg.cooldown)));
+      const totalCd = getAbilityCooldown(abilityCfg.id, hud.flightCooldownLv);
+      return Math.max(0, Math.min(1, 1 - hud.abilityCooldownTimer / Math.max(0.1, totalCd)));
     }
     return 1;
   })();
@@ -3155,6 +3253,58 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 )}
               </div>
             )}
+
+            {/* New Map 10s Preparation Countdown */}
+            {hud.mapPrepTimer > 0 && (() => {
+              const pct = Math.max(0, Math.min(100, (hud.mapPrepTimer / MAP_PREP_DURATION_SEC) * 100));
+              const urgent = hud.mapPrepTimer <= 3;
+              return (
+                <div
+                  className={`pointer-events-auto w-80 border-2 bg-[#140808]/95 px-3.5 py-2 shadow-lg ${
+                    urgent
+                      ? 'warn-flash border-[#e62e2e] shadow-[0_0_24px_rgba(230,46,46,0.5)]'
+                      : 'border-amber-400/85 shadow-[0_0_20px_rgba(251,191,36,0.22)]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`flex items-center gap-1.5 font-mono text-[11px] font-bold tracking-[0.08em] ${
+                        urgent ? 'text-[#e62e2e]' : 'text-amber-200'
+                      }`}
+                    >
+                      <Timer className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">
+                        SECTOR {hud.mapStage} PREP // {MAP_NAMES[hud.mapStage].toUpperCase()}
+                      </span>
+                    </span>
+                    <span
+                      className={`shrink-0 font-display text-lg leading-none tabular-nums ${
+                        urgent ? 'text-[#e62e2e]' : 'text-amber-300'
+                      }`}
+                    >
+                      {hud.mapPrepTimer.toFixed(1)}s
+                    </span>
+                  </div>
+                  <div className="mt-1 flex items-center justify-between gap-2 font-mono text-[10px] text-[#fdeaea]/75">
+                    <span>Deploy Turrets, Mines &amp; Armory [B]</span>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.stopPropagation()}
+                      onClick={() => engine?.triggerBatchRush()}
+                      className="shrink-0 cursor-pointer border border-amber-400/70 bg-amber-400/15 px-1.5 py-0.5 text-[9px] font-bold text-amber-200 transition hover:bg-amber-400 hover:text-[#140808]"
+                    >
+                      START NOW [K]
+                    </button>
+                  </div>
+                  <div className="mt-1.5 h-1.5 w-full overflow-hidden bg-[#240e0e]">
+                    <div
+                      className={`h-full transition-all duration-100 ${urgent ? 'bg-[#e62e2e]' : 'bg-amber-400'}`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Active Random Event Banner (Every 5 Waves) */}
             {hud.randomEvent && hud.randomEvent.timer > 0 && (() => {

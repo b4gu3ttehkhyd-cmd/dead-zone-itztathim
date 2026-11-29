@@ -31,6 +31,9 @@ import {
 } from 'lucide-react';
 import {
   DEV_SPEED_PRESETS,
+  GAME_UPDATE_NUMBER,
+  GAME_VERSION_LABEL,
+  GameVersionRecord,
   HudSnapshot,
   isAdminDeveloper,
   LeaderboardEntry,
@@ -52,6 +55,9 @@ interface AdminDevMenuProps {
   profileUid?: string | null;
   leaderboard?: LeaderboardEntry[];
   onRemoveLeaderboardScore?: (targetUid: string) => Promise<void>;
+  cloudVersion?: GameVersionRecord | null;
+  onPublishCloudVersion?: (targetUpdate: number, headline?: string) => Promise<GameVersionRecord>;
+  onPreviewWrongUpdate?: () => void;
   menuScale?: number;
 }
 
@@ -127,6 +133,9 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
   profileUid = null,
   leaderboard = [],
   onRemoveLeaderboardScore,
+  cloudVersion = null,
+  onPublishCloudVersion,
+  onPreviewWrongUpdate,
   menuScale = 1,
 }) => {
   const [tab, setTab] = useState<DevTab>('powers');
@@ -142,6 +151,9 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
   const [lbResettingUid, setLbResettingUid] = useState<string | null>(null);
   const [lbConfirmUid, setLbConfirmUid] = useState<string | null>(null);
   const [lbFeedback, setLbFeedback] = useState<string | null>(null);
+  const [targetUpdateInput, setTargetUpdateInput] = useState(String(GAME_UPDATE_NUMBER));
+  const [versionPublishState, setVersionPublishState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [versionPublishMsg, setVersionPublishMsg] = useState<string | null>(null);
 
   const isCoop = Boolean(hud.coop.roomCode);
   const players = hud.coop.players;
@@ -265,19 +277,28 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
 
   return (
     <div
-      className="dz-dot-grid fixed inset-0 z-[75] flex items-center justify-center bg-[#140808]/92 p-3"
+      className="dz-dot-grid safe-pad fixed inset-0 z-[75] flex items-center justify-center bg-[#140808]/92 sm:p-3"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) engine.devTogglePanel(false);
       }}
     >
       <div
-        style={menuScale === 1 ? undefined : { transform: `scale(${menuScale})`, transformOrigin: 'center' }}
-        className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden border-2 border-amber-400/80 bg-[#140808] shadow-[0_0_40px_rgba(251,191,36,0.2)]"
+        style={
+          menuScale === 1
+            ? undefined
+            : {
+                transform: `scale(${menuScale})`,
+                transformOrigin: 'center',
+                maxWidth: `calc(96vw / ${menuScale})`,
+                maxHeight: `calc(92dvh / ${menuScale})`,
+              }
+        }
+        className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden border-2 border-amber-400/80 bg-[#140808] shadow-[0_0_40px_rgba(251,191,36,0.2)]"
       >
         {/* Top Admin Header */}
-        <div className="admin-dev-row flex flex-wrap items-center justify-between gap-2 border-b border-amber-400/40 px-4 py-3">
+        <div className="admin-dev-row flex flex-wrap items-center justify-between gap-2 border-b border-amber-400/40 px-3 py-2.5 sm:px-4 sm:py-3">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center border border-amber-300/80 bg-amber-500/20 text-amber-200">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center border border-amber-300/80 bg-amber-500/20 text-amber-200">
               <Crown className="h-5 w-5" />
             </div>
             <div>
@@ -302,7 +323,7 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
             <button
               type="button"
               onClick={() => engine.devActivateAllCheatPowers()}
-              className="inline-flex cursor-pointer items-center gap-1.5 border border-amber-300 bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 px-3 py-1.5 font-mono text-[10px] font-black text-[#140808] uppercase transition hover:brightness-110"
+              className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 border border-amber-300 bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 px-3 py-1.5 font-mono text-[10px] font-black text-[#140808] uppercase transition hover:brightness-110 sm:min-h-0"
             >
               <Sparkles className="h-3.5 w-3.5" />
               <span>GODLIKE ALL</span>
@@ -310,7 +331,7 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
             <button
               type="button"
               onClick={() => engine.devResetAllCheats()}
-              className="inline-flex cursor-pointer items-center gap-1 border border-[rgba(230,46,46,0.4)] bg-[#1b0a0a] px-2.5 py-1.5 font-mono text-[10px] font-bold text-[#fdeaea]/85 uppercase transition hover:border-[#e62e2e] hover:text-[#fdeaea]"
+              className="inline-flex min-h-[38px] cursor-pointer items-center gap-1 border border-[rgba(230,46,46,0.4)] bg-[#1b0a0a] px-2.5 py-1.5 font-mono text-[10px] font-bold text-[#fdeaea]/85 uppercase transition hover:border-[#e62e2e] hover:text-[#fdeaea] sm:min-h-0"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span>RESET</span>
@@ -318,7 +339,7 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
             <button
               type="button"
               onClick={() => engine.devTogglePanel(false)}
-              className="inline-flex cursor-pointer items-center gap-1 border border-[#66bb6a] bg-[#66bb6a] px-2.5 py-1.5 font-mono text-[10px] font-black text-[#140808] uppercase transition hover:bg-[#7cc980]"
+              className="inline-flex min-h-[38px] cursor-pointer items-center gap-1 border border-[#66bb6a] bg-[#66bb6a] px-3 py-1.5 font-mono text-[10px] font-black text-[#140808] uppercase transition hover:bg-[#7cc980] sm:min-h-0 sm:px-2.5"
             >
               <X className="h-3.5 w-3.5" />
               <span>{hud.screen === 'playing' ? 'RESUME' : 'CLOSE'}</span>
@@ -327,25 +348,25 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
         </div>
 
         {/* Navigation Tabs */}
-        <div className="grid grid-cols-5 gap-1 border-b border-[rgba(230,46,46,0.25)] bg-[#1b0a0a] p-1.5">
+        <div className="touch-scroll-x flex flex-nowrap gap-1 overflow-x-auto border-b border-[rgba(230,46,46,0.25)] bg-[#1b0a0a] p-1.5 sm:grid sm:grid-cols-5 sm:overflow-visible">
           {(
             [
-              { id: 'powers', label: 'POWERS', icon: <Zap className="h-3.5 w-3.5" /> },
+              { id: 'powers', label: 'POWERS', icon: <Zap className="h-3.5 w-3.5 shrink-0" /> },
               {
                 id: 'gifts',
                 label: isCoop ? `GIFTS (${players.length})` : 'SQUAD GIFTS',
-                icon: <Gift className="h-3.5 w-3.5" />,
+                icon: <Gift className="h-3.5 w-3.5 shrink-0" />,
               },
-              { id: 'currency', label: 'POINTS & $', icon: <Plus className="h-3.5 w-3.5" /> },
-              { id: 'gear', label: 'GEAR & DROPS', icon: <Swords className="h-3.5 w-3.5" /> },
-              { id: 'world', label: 'WORLD & HTML', icon: <Skull className="h-3.5 w-3.5" /> },
+              { id: 'currency', label: 'POINTS & $', icon: <Plus className="h-3.5 w-3.5 shrink-0" /> },
+              { id: 'gear', label: 'GEAR & DROPS', icon: <Swords className="h-3.5 w-3.5 shrink-0" /> },
+              { id: 'world', label: 'WORLD & HTML', icon: <Skull className="h-3.5 w-3.5 shrink-0" /> },
             ] as const
           ).map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`flex cursor-pointer items-center justify-center gap-1 border px-1 py-2 font-mono text-[9px] font-bold tracking-[0.08em] uppercase transition sm:text-[11px] ${
+              className={`flex min-h-[40px] shrink-0 cursor-pointer items-center justify-center gap-1 border px-2.5 py-2 font-mono text-[10px] font-bold tracking-[0.08em] uppercase whitespace-nowrap transition sm:min-h-0 sm:px-1 sm:text-[11px] ${
                 tab === item.id
                   ? 'border-[#e62e2e] bg-[#e62e2e] text-[#140808]'
                   : 'border-[rgba(230,46,46,0.2)] bg-[#140808] text-[#fdeaea]/70 hover:border-[#e62e2e] hover:text-[#fdeaea]'
@@ -358,7 +379,7 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
         </div>
 
         {/* Scrollable Tab Content */}
-        <div className="custom-scroll flex-1 space-y-4 overflow-y-auto p-4">
+        <div className="custom-scroll flex-1 space-y-4 overflow-y-auto p-3 sm:p-4">
           {tab === 'powers' && (
             <>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -1333,6 +1354,77 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                     );
                   })}
                 </div>
+              </div>
+
+              {/* Version Guard / Outdated Update Broadcast */}
+              <div className="border border-[rgba(230,46,46,0.34)] bg-[#1b0a0a] p-3">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-mono text-xs font-bold tracking-[0.08em] text-[#e62e2e] uppercase">
+                    <Shield className="h-4 w-4" />
+                    <span>VERSION GUARD (WRONG-UPDATE ALERT)</span>
+                  </div>
+                  <span className="border border-[rgba(230,46,46,0.35)] bg-[#140808] px-2 py-0.5 font-mono text-[10px] font-bold text-[#fdeaea]">
+                    BUILD {GAME_VERSION_LABEL} · CLOUD {cloudVersion ? cloudVersion.versionLabel : 'UNSET'}
+                  </span>
+                </div>
+                <p className="mb-2.5 text-[11px] leading-relaxed text-[#fdeaea]/65">
+                  Any player on a build older than the Cloud version (web tab, standalone HTML file, or Co-op joiner) is alerted that they are not on the right update.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    type="number"
+                    min={1}
+                    max={100000}
+                    value={targetUpdateInput}
+                    onChange={(e) => setTargetUpdateInput(e.target.value)}
+                    className="w-24 border border-[rgba(230,46,46,0.34)] bg-[#140808] px-2.5 py-1.5 font-mono text-xs text-[#fdeaea] outline-none focus:border-[#e62e2e]"
+                    placeholder={String(GAME_UPDATE_NUMBER)}
+                  />
+                  {onPublishCloudVersion && (
+                    <button
+                      type="button"
+                      disabled={versionPublishState === 'saving'}
+                      onClick={() => {
+                        const parsed = Math.max(1, Math.min(100000, Math.floor(Number(targetUpdateInput) || GAME_UPDATE_NUMBER)));
+                        setVersionPublishState('saving');
+                        setVersionPublishMsg(null);
+                        void onPublishCloudVersion(parsed)
+                          .then((res) => {
+                            setVersionPublishState('saved');
+                            setVersionPublishMsg(`Published ${res.versionLabel} as latest update.`);
+                          })
+                          .catch((err) => {
+                            setVersionPublishState('error');
+                            setVersionPublishMsg(err instanceof Error ? err.message : 'Failed to publish version.');
+                          });
+                      }}
+                      className="cursor-pointer border border-[#66bb6a] bg-[#66bb6a] px-3 py-1.5 font-mono text-[11px] font-black text-[#140808] uppercase transition hover:bg-[#7cc980] disabled:opacity-50"
+                    >
+                      {versionPublishState === 'saving' ? 'PUBLISHING...' : `PUBLISH v.${Math.max(1, Math.floor(Number(targetUpdateInput) || GAME_UPDATE_NUMBER))}`}
+                    </button>
+                  )}
+                  {onPreviewWrongUpdate && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        engine.devTogglePanel(false);
+                        onPreviewWrongUpdate();
+                      }}
+                      className="cursor-pointer border border-[#e62e2e]/70 bg-[#140808] px-3 py-1.5 font-mono text-[11px] font-bold text-[#fdeaea] uppercase transition hover:border-[#e62e2e] hover:bg-[#e62e2e]/20"
+                    >
+                      PREVIEW ALERT
+                    </button>
+                  )}
+                </div>
+                {versionPublishMsg && (
+                  <div
+                    className={`mt-2 font-mono text-[10px] font-bold ${
+                      versionPublishState === 'error' ? 'text-[#e62e2e]' : 'text-[#a5d6a7]'
+                    }`}
+                  >
+                    {versionPublishMsg}
+                  </div>
+                )}
               </div>
             </div>
           )}

@@ -66,7 +66,7 @@ export const WelcomeSplash: React.FC<WelcomeSplashProps> = ({
       exit={{ opacity: 0 }}
       transition={{ duration: 0.35 }}
       onClick={onComplete}
-      className="dz-dot-grid fixed inset-0 z-50 flex cursor-pointer items-center justify-center overflow-hidden bg-[#140808]/95 p-6 backdrop-blur-md"
+      className="dz-dot-grid fixed inset-0 z-50 flex cursor-pointer items-center justify-center overflow-hidden bg-[#140808]/95 safe-pad backdrop-blur-md sm:p-6"
     >
       {/* Expanding Tactical Reticle Rings */}
       <motion.div
@@ -117,7 +117,7 @@ export const WelcomeSplash: React.FC<WelcomeSplashProps> = ({
         initial={{ scale: 0.84, y: 24, opacity: 0 }}
         animate={{ scale: 1, y: 0, opacity: 1 }}
         transition={{ type: 'spring', stiffness: 260, damping: 22 }}
-        className={`relative flex w-full max-w-lg flex-col items-center border bg-[#140808]/95 px-8 py-9 text-center ${
+        className={`relative flex max-h-[90dvh] w-full max-w-lg flex-col items-center overflow-y-auto border bg-[#140808]/95 px-5 py-6 text-center sm:px-8 sm:py-9 ${
           isAdmin || isLegendaryTitle
             ? 'border-amber-300/70 shadow-[0_0_70px_rgba(250,204,21,0.32)]'
             : isTester || isMythicTitle
@@ -181,7 +181,7 @@ export const WelcomeSplash: React.FC<WelcomeSplashProps> = ({
           initial={{ opacity: 0, y: 12, scale: 0.94 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ delay: 0.32, duration: 0.4 }}
-          className="mt-2 font-display text-2xl font-black tracking-wider text-white sm:text-3xl"
+          className="mt-2 break-words font-display text-xl font-black tracking-wider text-white sm:text-3xl"
         >
           {isNewAccount ? 'WELCOME, ' : 'WELCOME BACK, '}
           {titleDefs.length > 0 && (
@@ -268,7 +268,7 @@ export const WelcomeSplash: React.FC<WelcomeSplashProps> = ({
           transition={{ delay: 0.7 }}
           className="mt-3 text-[10px] font-semibold tracking-wider text-slate-500 uppercase"
         >
-          Click anywhere to continue
+          Tap anywhere to continue
         </motion.div>
       </motion.div>
     </motion.div>

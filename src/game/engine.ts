@@ -34,6 +34,10 @@ import {
   DamageNumberItem,
   detectIsMobileDevice,
   DirectionalThreatArc,
+  FLIGHT_COOLDOWN_MAX_LV,
+  FLIGHT_COOLDOWN_REDUCTION_PER_LV,
+  getAbilityCooldown,
+  getFlightCooldownUpgradeCost,
   getMapHalfExtent,
   getMapStageForWave,
   getWeaponMasteryProgress,
@@ -41,6 +45,7 @@ import {
   HudSnapshot,
   isAdminDeveloper,
   MAP_NAMES,
+  MAP_PREP_DURATION_SEC,
   MapStage,
   MYSTERY_POOL,
   NPC_ARMOR_SHOP,
@@ -374,6 +379,10 @@ export class DeadZoneEngine {
   private spawnQueue: ZombieTypeKey[] = [];
   private spawnTimer = 0;
   private waveDelayTimer = 0;
+  private mapPrepTimer = 0;
+  private mapPrepLastBeepSec = 0;
+  private pendingOpeningBurst = false;
+  private pendingRandomEventWave = 0;
   private nextEntityId = 1;
 
   private credits = 200;
@@ -441,6 +450,7 @@ export class DeadZoneEngine {
   private equippedAbility: AbilityId | null = null;
   private ownedAbilities: Partial<Record<AbilityId, boolean>> = {};
   private abilityUpgrades: Record<AbilityId, number> = { freeze: 0, heal: 0, speed: 0, overdrive: 0, flight: 0 };
+  private flightCooldownLv = 0;
   private abilityActiveId: AbilityId | null = null;
   private abilityActiveTimer = 0;
   private abilityCooldownTimer = 0;
@@ -474,7 +484,7 @@ export class DeadZoneEngine {
   private zipLineCd = 0;
   private zipDismountKeyWasDown = false;
   private readonly trapActiveSec = 10;
-  private readonly trapCooldownSec = 60;
+  private readonly trapCooldownSec = 30;
   private readonly globalTrapCooldownSec = 12;
   private globalTrapCooldown = 0;
   private adaptivePixelRatio = 1;
@@ -1499,6 +1509,7 @@ export class DeadZoneEngine {
       equippedAbility: this.equippedAbility,
       ownedAbilities: { ...this.ownedAbilities },
       abilityUpgrades: { ...this.abilityUpgrades },
+      flightCooldownLv: this.flightCooldownLv,
       grenades: Math.max(0, Math.floor(this.grenades)),
       maxGrenades: Math.max(1, Math.floor(this.maxGrenades)),
       minesOwned: Math.max(0, Math.floor(this.minesOwned + this.countOwnedMines())),
@@ -1547,6 +1558,7 @@ export class DeadZoneEngine {
       equippedAbility: null,
       ownedAbilities: {},
       abilityUpgrades: { freeze: 0, heal: 0, speed: 0, overdrive: 0, flight: 0 },
+      flightCooldownLv: 0,
       grenades: 2,
       maxGrenades: 6,
       minesOwned: 0,
@@ -1588,6 +1600,7 @@ export class DeadZoneEngine {
       overdrive: Math.max(0, Math.floor(saved.abilityUpgrades?.overdrive || 0)),
       flight: Math.max(0, Math.floor(saved.abilityUpgrades?.flight || 0)),
     };
+    this.flightCooldownLv = Math.max(0, Math.min(FLIGHT_COOLDOWN_MAX_LV, Math.floor(saved.flightCooldownLv || 0)));
     this.equippedAbility =
       saved.equippedAbility && this.ownedAbilities[saved.equippedAbility] ? saved.equippedAbility : null;
     this.abilityActiveId = null;
@@ -1813,6 +1826,7 @@ export class DeadZoneEngine {
       equippedAbility,
       ownedAbilities,
       abilityUpgrades,
+      flightCooldownLv: clampIntSafe(src.flightCooldownLv, 0, FLIGHT_COOLDOWN_MAX_LV, 0),
       grenades: clampIntSafe(src.grenades, 0, 30, 2),
       maxGrenades: clampIntSafe(src.maxGrenades, 1, 30, 6),
       minesOwned: clampIntSafe(src.minesOwned, 0, 30, 0),
@@ -1951,6 +1965,7 @@ export class DeadZoneEngine {
       equippedAbility: this.equippedAbility,
       ownedAbilities: { ...this.ownedAbilities },
       abilityUpgrades: { ...this.abilityUpgrades },
+      flightCooldownLv: this.flightCooldownLv,
       grenades: Math.max(0, Math.floor(this.grenades)),
       maxGrenades: Math.max(1, Math.floor(this.maxGrenades)),
       minesOwned: Math.max(0, Math.floor(this.minesOwned + this.countOwnedMines())),
@@ -2262,6 +2277,7 @@ export class DeadZoneEngine {
     this.equippedAbility = null;
     this.ownedAbilities = {};
     this.abilityUpgrades = { freeze: 0, heal: 0, speed: 0, overdrive: 0, flight: 0 };
+    this.flightCooldownLv = 0;
     this.abilityActiveId = null;
     this.abilityActiveTimer = 0;
     this.abilityCooldownTimer = 0;
@@ -2453,6 +2469,7 @@ export class DeadZoneEngine {
       overdrive: Math.max(0, Math.floor(saved.abilityUpgrades?.overdrive || 0)),
       flight: Math.max(0, Math.floor(saved.abilityUpgrades?.flight || 0)),
     };
+    this.flightCooldownLv = Math.max(0, Math.min(FLIGHT_COOLDOWN_MAX_LV, Math.floor(saved.flightCooldownLv || 0)));
     this.equippedAbility =
       saved.equippedAbility && this.ownedAbilities[saved.equippedAbility] ? saved.equippedAbility : null;
     this.abilityActiveId = null;
@@ -3919,6 +3936,7 @@ export class DeadZoneEngine {
       seq: ++this.netSnapshotSeq,
       wave: this.wave,
       mapStage: this.mapStage,
+      mapPrepTimer: this.mapPrepTimer > 0 ? Math.round(this.mapPrepTimer * 10) / 10 : 0,
       queuedToSpawn: this.spawnQueue.length,
       zombies,
       ...(includeDoors ? { doors: doorsList } : {}),
@@ -3958,6 +3976,24 @@ export class DeadZoneEngine {
     const sameWaveAndStage = snap.mapStage === this.mapStage && snap.wave === this.wave;
     const nowMs = performance.now();
     this.clientTimeFrozen = Boolean(snap.timeFrozen);
+    const incomingPrep =
+      typeof snap.mapPrepTimer === 'number' && Number.isFinite(snap.mapPrepTimer)
+        ? Math.max(0, snap.mapPrepTimer)
+        : 0;
+    if (incomingPrep > 0) {
+      if (this.mapPrepTimer <= 0) {
+        this.mapPrepTimer = incomingPrep;
+        this.mapPrepLastBeepSec = Math.ceil(incomingPrep) + 1;
+        this.hudDirty = true;
+      } else if (Math.abs(incomingPrep - this.mapPrepTimer) > 0.35) {
+        this.mapPrepTimer = incomingPrep;
+      }
+    } else if (this.mapPrepTimer > 0) {
+      this.mapPrepTimer = 0;
+      this.mapPrepLastBeepSec = 0;
+      this.sfx.playPrepComplete();
+      this.hudDirty = true;
+    }
     if (snap.randomEvent) {
       const prevEvt = this.activeRandomEvent;
       const isNewEvt =
@@ -4853,6 +4889,28 @@ export class DeadZoneEngine {
     this.emitHud();
   }
 
+  public upgradeFlightCooldown(): void {
+    if (!this.ownedAbilities.flight) return;
+    const lv = this.flightCooldownLv;
+    if (lv >= FLIGHT_COOLDOWN_MAX_LV) return;
+    const cost = getFlightCooldownUpgradeCost(lv);
+    if (this.credits < cost) {
+      this.showToast(`Need $${cost.toLocaleString()}`);
+      return;
+    }
+    this.credits -= cost;
+    this.flightCooldownLv = lv + 1;
+    const newCd = getAbilityCooldown('flight', this.flightCooldownLv);
+    if (this.equippedAbility === 'flight' && this.abilityCooldownTimer > newCd) {
+      this.abilityCooldownTimer = newCd;
+    }
+    this.sfx.playPowerup();
+    this.showToast(
+      `Aero Flight Cooldown Lv.${this.flightCooldownLv}/${FLIGHT_COOLDOWN_MAX_LV} (-${FLIGHT_COOLDOWN_REDUCTION_PER_LV}s → ${newCd}s)`
+    );
+    this.emitHud();
+  }
+
   public buyOrEquipAmmoMod(id: AmmoModId): void {
     const cfg = AMMO_MODS[id];
     if (this.ownedAmmoMods[id]) {
@@ -5283,7 +5341,7 @@ export class DeadZoneEngine {
       this.showToast(`Sent Sector ${stage} Switch to Host`);
       return;
     }
-    this.switchMapStage(stage);
+    this.switchMapStage(stage, { triggerPrep: true });
     if (this.isCoopHost()) this.sendWorldSnapshot();
     this.emitHud();
   }
@@ -5681,7 +5739,7 @@ export class DeadZoneEngine {
         break;
       }
       case 'switch_map': {
-        this.switchMapStage(action.mapStage);
+        this.switchMapStage(action.mapStage, { triggerPrep: true });
         this.showToast(`Admin ${adminName} switched sector to ${MAP_NAMES[action.mapStage]}!`, 3);
         break;
       }
@@ -5823,6 +5881,7 @@ export class DeadZoneEngine {
     // 4. Unlock & max all Special Abilities + all 4 Elemental Ammo Mods
     this.ownedAbilities = { freeze: true, heal: true, speed: true, overdrive: true, flight: true };
     this.abilityUpgrades = { freeze: 5, heal: 5, speed: 5, overdrive: 5, flight: 5 };
+    this.flightCooldownLv = FLIGHT_COOLDOWN_MAX_LV;
     if (!this.equippedAbility) this.equippedAbility = 'overdrive';
     this.ownedAmmoMods = { none: true, cryo: true, fire: true, lightning: true };
     if (this.ammoMod === 'none') this.ammoMod = 'lightning';
@@ -7291,7 +7350,7 @@ export class DeadZoneEngine {
     const dur = cfg.baseDuration + lv * cfg.durationPerLv;
     this.abilityActiveId = id;
     this.abilityActiveTimer = dur;
-    this.abilityCooldownTimer = zeroCd ? 0 : cfg.cooldown;
+    this.abilityCooldownTimer = zeroCd ? 0 : getAbilityCooldown(id, this.flightCooldownLv);
     if (id === 'heal') {
       this.hp = Math.min(this.maxHp, this.hp + Math.round(this.maxHp * 0.7));
     } else if (id === 'freeze' && this.isCoopActive()) {
@@ -7872,6 +7931,10 @@ export class DeadZoneEngine {
       this.net.send({ type: 'wave:rush' });
       return;
     }
+    if (this.mapPrepTimer > 0) {
+      this.finishMapPrepCountdown(true);
+      return;
+    }
     if (this.spawnQueue.length === 0) return;
     const count = Math.min(30, this.spawnQueue.length);
     for (let i = 0; i < count; i++) {
@@ -7885,7 +7948,65 @@ export class DeadZoneEngine {
   // =========================================================================
   // WAVES, MAPS, BOUNTIES, ZOMBIE SPAWNING & EXPLOSIONS
   // =========================================================================
-  private switchMapStage(stage: MapStage): void {
+  private startMapPrepCountdown(duration = MAP_PREP_DURATION_SEC, deferOpeningBurst = true): void {
+    this.mapPrepTimer = Math.max(0, duration);
+    this.mapPrepLastBeepSec = Math.ceil(this.mapPrepTimer) + 1;
+    this.pendingOpeningBurst = deferOpeningBurst;
+    this.spawnTimer = 0;
+    this.waveDelayTimer = 0;
+    this.hudDirty = true;
+  }
+
+  private finishMapPrepCountdown(skipped = false): void {
+    this.mapPrepTimer = 0;
+    this.mapPrepLastBeepSec = 0;
+    this.spawnTimer = 0;
+    this.hudDirty = true;
+    this.sfx.playPrepComplete();
+
+    if (!this.isCoopClient()) {
+      if (this.pendingOpeningBurst) {
+        this.pendingOpeningBurst = false;
+        const openingBurst = Math.min(
+          this.spawnQueue.length,
+          Math.max(0, 56 - this.zombies.length),
+          Math.min(6, 2 + Math.floor(this.wave * 0.45))
+        );
+        for (let i = 0; i < openingBurst; i++) {
+          const next = this.spawnQueue.shift();
+          if (next) this.spawnZombie(next);
+        }
+      }
+      if (this.pendingRandomEventWave > 0) {
+        const evtWave = this.pendingRandomEventWave;
+        this.pendingRandomEventWave = 0;
+        this.triggerRandomEvent(undefined, evtWave, false);
+      }
+    } else {
+      this.pendingOpeningBurst = false;
+      this.pendingRandomEventWave = 0;
+    }
+
+    const isBossWave = this.wave % 5 === 0;
+    const bossCount = isBossWave ? (this.wave >= 51 ? 2 : 1) : 0;
+    const waveHostilesCount = this.zombies.length + this.spawnQueue.length;
+    this.showBanner(
+      bossCount >= 2
+        ? `DUAL BOSS WAVE ${this.wave}`
+        : isBossWave
+          ? `BOSS WAVE ${this.wave}`
+          : `WAVE ${this.wave} LIVE`,
+      `${MAP_NAMES[this.mapStage]} — ${waveHostilesCount} Hostiles Inbound`,
+      isBossWave ? 'rose' : 'emerald'
+    );
+    if (skipped) {
+      this.showToast('Preparation skipped — Hostiles Inbound!');
+    }
+    if (this.isCoopHost()) this.sendWorldSnapshot();
+    this.emitHud();
+  }
+
+  private switchMapStage(stage: MapStage, opts?: { triggerPrep?: boolean }): void {
     if (this.mapStage === stage) return;
     this.mapStage = stage;
     this.world.activateMap(stage);
@@ -7929,39 +8050,62 @@ export class DeadZoneEngine {
       this.healingTurrets = [];
     }
 
-    // Re-theme any active zombies to match the newly activated sector (e.g. mid-wave Admin map switch)
-    for (let i = 0; i < this.zombies.length; i++) {
-      const z = this.zombies[i];
-      const oldPos = z.rig.group.position.clone();
-      const oldRotY = z.rig.group.rotation.y;
-      const oldHpScale = z.rig.hpBarFill.scale.x;
-      this.scene.remove(z.rig.group);
-      disposeObjectSafe(z.rig.group);
-      const newRig = buildZombieMesh(z.typeKey, stage);
-      newRig.group.position.copy(oldPos);
-      const cfg = ZOMBIE_TYPES[z.typeKey];
-      const housePad = Math.max(3.5, 2.4 + cfg.scale * 1.5);
-      if (this.isInsideAnyHouse(newRig.group.position.x, newRig.group.position.z, housePad * 0.75)) {
-        this.ejectFromHouses(newRig.group.position, housePad);
+    if (opts?.triggerPrep && !this.isCoopClient()) {
+      // Re-queue any active hostiles so the squad gets a clean 10s prep window on arrival
+      const requeued: ZombieTypeKey[] = [];
+      for (let i = 0; i < this.zombies.length; i++) {
+        const z = this.zombies[i];
+        requeued.push(z.typeKey);
+        this.scene.remove(z.rig.group);
+        disposeObjectSafe(z.rig.group);
       }
-      this.resolveCollision(newRig.group.position, 0.65 * cfg.scale);
-      newRig.group.rotation.y = oldRotY;
-      newRig.hpBarFill.scale.x = oldHpScale;
-      z.rig = newRig;
-      z.lastPos.copy(newRig.group.position);
-      this.scene.add(newRig.group);
+      this.zombies = [];
+      if (requeued.length > 0) {
+        this.spawnQueue.unshift(...requeued);
+      }
+      this.startMapPrepCountdown(MAP_PREP_DURATION_SEC, true);
+    } else {
+      // Re-theme any active zombies to match the newly activated sector
+      for (let i = 0; i < this.zombies.length; i++) {
+        const z = this.zombies[i];
+        const oldPos = z.rig.group.position.clone();
+        const oldRotY = z.rig.group.rotation.y;
+        const oldHpScale = z.rig.hpBarFill.scale.x;
+        this.scene.remove(z.rig.group);
+        disposeObjectSafe(z.rig.group);
+        const newRig = buildZombieMesh(z.typeKey, stage);
+        newRig.group.position.copy(oldPos);
+        const cfg = ZOMBIE_TYPES[z.typeKey];
+        const housePad = Math.max(3.5, 2.4 + cfg.scale * 1.5);
+        if (this.isInsideAnyHouse(newRig.group.position.x, newRig.group.position.z, housePad * 0.75)) {
+          this.ejectFromHouses(newRig.group.position, housePad);
+        }
+        this.resolveCollision(newRig.group.position, 0.65 * cfg.scale);
+        newRig.group.rotation.y = oldRotY;
+        newRig.hpBarFill.scale.x = oldHpScale;
+        z.rig = newRig;
+        z.lastPos.copy(newRig.group.position);
+        this.scene.add(newRig.group);
+      }
     }
 
     this.playerPivot.position.set(0, 0, 12);
     if (this.npc.unlocked) this.placeNpcNearPlayer();
     if (this.renderer.shadowMap.enabled) this.renderer.shadowMap.needsUpdate = true;
-    this.showBanner(`SECTOR TRANSITION: ${MAP_NAMES[stage].toUpperCase()}`, 'Deployables returned to inventory', 'amber');
+    this.showBanner(
+      `SECTOR ${stage}: ${MAP_NAMES[stage].toUpperCase()}`,
+      opts?.triggerPrep || this.mapPrepTimer > 0
+        ? `${MAP_PREP_DURATION_SEC}s Preparation — Deploy Defenses & Armory [B]`
+        : 'Deployables returned to inventory',
+      'amber'
+    );
   }
 
   private startWave(waveNum: number, isResumed = false): void {
     this.wave = waveNum;
     this.hudDirty = true;
     const targetStage: MapStage = getMapStageForWave(waveNum);
+    const arrivedNewMap = targetStage !== this.mapStage || waveNum === 1 || isResumed;
     if (targetStage !== this.mapStage) this.switchMapStage(targetStage);
     // Respawn exploded fuel barrels each new wave
     this.world.resetWorldInteractables(true);
@@ -8020,31 +8164,48 @@ export class DeadZoneEngine {
     const waveHostilesCount = this.spawnQueue.length;
     this.spawnTimer = 0;
     this.waveDelayTimer = 0;
-    const openingBurst = Math.min(
-      this.spawnQueue.length,
-      Math.max(0, 56 - this.zombies.length),
-      Math.min(6, 2 + Math.floor(waveNum * 0.45))
-    );
-    for (let i = 0; i < openingBurst; i++) {
-      const next = this.spawnQueue.shift();
-      if (next) this.spawnZombie(next);
-    }
-
+    this.pendingRandomEventWave = 0;
     this.createWaveBounty(waveNum);
-    if (!isResumed && waveNum > 0 && waveNum % 5 === 0) {
-      this.triggerRandomEvent(undefined, waveNum, false);
-    }
-    this.showBanner(
-      isResumed
-        ? `RESUMED WAVE ${waveNum}`
-        : bossCount >= 2
+
+    if (arrivedNewMap) {
+      this.startMapPrepCountdown(MAP_PREP_DURATION_SEC, true);
+      if (!isResumed && waveNum > 0 && waveNum % 5 === 0) {
+        this.pendingRandomEventWave = waveNum;
+      }
+      this.showBanner(
+        isResumed
+          ? `RESUMED WAVE ${waveNum} — SECTOR ${this.mapStage}`
+          : `SECTOR ${this.mapStage}: ${MAP_NAMES[this.mapStage].toUpperCase()}`,
+        `${MAP_PREP_DURATION_SEC}s Preparation — Deploy Defenses & Armory [B]`,
+        isResumed ? 'cyan' : 'amber'
+      );
+    } else {
+      this.mapPrepTimer = 0;
+      this.mapPrepLastBeepSec = 0;
+      this.pendingOpeningBurst = false;
+      const openingBurst = Math.min(
+        this.spawnQueue.length,
+        Math.max(0, 56 - this.zombies.length),
+        Math.min(6, 2 + Math.floor(waveNum * 0.45))
+      );
+      for (let i = 0; i < openingBurst; i++) {
+        const next = this.spawnQueue.shift();
+        if (next) this.spawnZombie(next);
+      }
+
+      if (!isResumed && waveNum > 0 && waveNum % 5 === 0) {
+        this.triggerRandomEvent(undefined, waveNum, false);
+      }
+      this.showBanner(
+        bossCount >= 2
           ? `DUAL BOSS WAVE ${waveNum}`
           : isBossWave
             ? `BOSS WAVE ${waveNum}`
             : `WAVE ${waveNum}`,
-      `${MAP_NAMES[this.mapStage]} — ${waveHostilesCount} Hostiles Inbound`,
-      isResumed ? 'cyan' : isBossWave ? 'rose' : 'emerald'
-    );
+        `${MAP_NAMES[this.mapStage]} — ${waveHostilesCount} Hostiles Inbound`,
+        isBossWave ? 'rose' : 'emerald'
+      );
+    }
     this.saveStats();
     this.checkCamoMilestones();
     if (!isResumed && waveNum >= 2 && (!this.isCoopActive() || this.isCoopHost())) {
@@ -9315,7 +9476,7 @@ export class DeadZoneEngine {
     if (this.rapidFireTimer > 0) this.rapidFireTimer = Math.max(0, this.rapidFireTimer - dt);
     if (this.instaKillTimer > 0) this.instaKillTimer = Math.max(0, this.instaKillTimer - dt);
     if (this.doubleCreditsTimer > 0) this.doubleCreditsTimer = Math.max(0, this.doubleCreditsTimer - dt);
-    if (this.activeRandomEvent) {
+    if (this.activeRandomEvent && this.mapPrepTimer <= 0) {
       this.activeRandomEvent.timer = Math.max(0, this.activeRandomEvent.timer - dt);
       if (this.activeRandomEvent.timer <= 0) {
         const endedDef = RANDOM_EVENTS[this.activeRandomEvent.id];
@@ -9325,6 +9486,7 @@ export class DeadZoneEngine {
     }
     if (
       !this.isCoopClient() &&
+      this.mapPrepTimer <= 0 &&
       this.bounty &&
       this.bounty.kind === 'blitz' &&
       !this.bounty.completed &&
@@ -9745,7 +9907,10 @@ export class DeadZoneEngine {
       this.camera.position.set(shakeX, 1.72 - this.landingDip + shakeY, 0);
       this.camera.rotation.set(this.pitch + shakeY * 0.35, 0, shakeRoll);
     }
-    const targetFov = this.isAds ? WEAPONS[this.currentWeapon].adsFov : this.activeZipLine ? 84 : wantsSprint ? 78 : 72;
+    const aspect = this.camera.aspect || 1;
+    const portraitFovBoost = aspect < 0.9 ? Math.min(20, (0.9 - aspect) * 44) : 0;
+    const baseFov = this.isAds ? WEAPONS[this.currentWeapon].adsFov : this.activeZipLine ? 84 : wantsSprint ? 78 : 72;
+    const targetFov = baseFov + (this.isAds ? portraitFovBoost * 0.45 : portraitFovBoost);
     if (Math.abs(this.camera.fov - targetFov) > 0.1) {
       this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 14, dt);
       this.camera.updateProjectionMatrix();
@@ -9962,7 +10127,18 @@ export class DeadZoneEngine {
 
     // Wave spawning & World Simulation (Host-authoritative in Co-op, Guest interpolates + syncs)
     if (!this.isCoopClient()) {
-      if (!timeFrozen) {
+      if (this.mapPrepTimer > 0) {
+        this.mapPrepTimer = Math.max(0, this.mapPrepTimer - dt);
+        const wholeSec = Math.ceil(this.mapPrepTimer);
+        if (wholeSec > 0 && wholeSec <= 3 && wholeSec < this.mapPrepLastBeepSec) {
+          this.mapPrepLastBeepSec = wholeSec;
+          this.sfx.playPrepTick(true);
+        }
+        this.hudDirty = true;
+        if (this.mapPrepTimer <= 0) {
+          this.finishMapPrepCountdown(false);
+        }
+      } else if (!timeFrozen) {
         if (this.spawnQueue.length > 0 && this.zombies.length < 56) {
           this.spawnTimer -= dt;
           if (this.spawnTimer <= 0) {
@@ -10038,6 +10214,15 @@ export class DeadZoneEngine {
       this.updateDeployables(dt, timeFrozen);
       this.updateNpc(dt, timeFrozen);
     } else {
+      if (this.mapPrepTimer > 0) {
+        this.mapPrepTimer = Math.max(0, this.mapPrepTimer - dt);
+        const wholeSec = Math.ceil(this.mapPrepTimer);
+        if (wholeSec > 0 && wholeSec <= 3 && wholeSec < this.mapPrepLastBeepSec) {
+          this.mapPrepLastBeepSec = wholeSec;
+          this.sfx.playPrepTick(true);
+        }
+        this.hudDirty = true;
+      }
       this.updateClientZombiesVisuals(dt, timeFrozen);
       this.updateClientDeployablesVisuals(dt);
     }
@@ -10140,7 +10325,7 @@ export class DeadZoneEngine {
       }
     }
 
-    // 4. Interactive Sector Traps (Tesla / Cryo / Flame hazard pylons + 60s per-trap & 12s grid cooldowns)
+    // 4. Interactive Sector Traps (Tesla / Cryo / Flame hazard pylons + 30s per-trap & 12s grid cooldowns)
     if (this.globalTrapCooldown > 0) {
       this.globalTrapCooldown = Math.max(0, this.globalTrapCooldown - dt);
     }
@@ -11332,7 +11517,7 @@ export class DeadZoneEngine {
       const distToPlayer = pPos.distanceTo(ht.pos);
       if (distToPlayer <= bubbleRadius && !this.localDowned) {
         if (this.hp < this.maxHp) {
-          const healPerSec = Math.max(55, this.maxHp * 0.42);
+          const healPerSec = Math.max(40, this.maxHp * 0.30);
           const healAmount = healPerSec * dt;
           this.hp = Math.min(this.maxHp, this.hp + healAmount);
           ht.healFxAccum = (ht.healFxAccum || 0) + dt;
@@ -11347,7 +11532,7 @@ export class DeadZoneEngine {
       if (this.npc.unlocked && !this.npc.downed && this.npc.hp < this.npc.maxHp) {
         const distToNpc = this.npcRig.group.position.distanceTo(ht.pos);
         if (distToNpc <= bubbleRadius) {
-          const npcHealPerSec = Math.max(55, this.npc.maxHp * 0.42);
+          const npcHealPerSec = Math.max(40, this.npc.maxHp * 0.30);
           this.npc.hp = Math.min(this.npc.maxHp, this.npc.hp + npcHealPerSec * dt);
         }
       }
@@ -11358,7 +11543,7 @@ export class DeadZoneEngine {
           if (!rp.state.downed && rp.state.hp > 0 && rp.state.hp < rp.state.maxHp) {
             const distToRemote = rp.rig.group.position.distanceTo(ht.pos);
             if (distToRemote <= bubbleRadius) {
-              const mateHealPerSec = Math.max(55, rp.state.maxHp * 0.42);
+              const mateHealPerSec = Math.max(40, rp.state.maxHp * 0.30);
               rp.state.hp = Math.min(rp.state.maxHp, rp.state.hp + mateHealPerSec * dt);
             }
           }
@@ -12817,6 +13002,7 @@ export class DeadZoneEngine {
       pointerLocked: this.pointerLocked,
       wave: this.wave,
       mapStage: this.mapStage,
+      mapPrepTimer: this.mapPrepTimer,
       zombiesRemaining: this.zombies.length + this.spawnQueue.length,
       queuedToSpawn: this.spawnQueue.length,
       credits: this.credits,
@@ -12846,6 +13032,7 @@ export class DeadZoneEngine {
       equippedAbility: this.equippedAbility,
       ownedAbilities: { ...this.ownedAbilities },
       abilityUpgrades: { ...this.abilityUpgrades },
+      flightCooldownLv: this.flightCooldownLv,
       abilityActiveTimer: this.abilityActiveTimer,
       abilityCooldownTimer: this.abilityCooldownTimer,
       minesOwned: this.minesOwned,
@@ -13104,6 +13291,10 @@ export class DeadZoneEngine {
   }
 
   private clearEntities(): void {
+    this.mapPrepTimer = 0;
+    this.mapPrepLastBeepSec = 0;
+    this.pendingOpeningBurst = false;
+    this.pendingRandomEventWave = 0;
     this.clearZombies();
     for (let i = 0; i < this.projectiles.length; i++) {
       this.scene.remove(this.projectiles[i].mesh);
@@ -13460,9 +13651,22 @@ export class DeadZoneEngine {
     this.emitHud();
   };
 
+  private orientationResizeTimerId: number | null = null;
+
+  private onOrientationChange = (): void => {
+    this.onResize();
+    if (this.orientationResizeTimerId !== null) {
+      window.clearTimeout(this.orientationResizeTimerId);
+    }
+    this.orientationResizeTimerId = window.setTimeout(() => {
+      this.orientationResizeTimerId = null;
+      if (!this.disposed) this.onResize();
+    }, 140);
+  };
+
   private onResize = (): void => {
-    const w = this.container.clientWidth;
-    const h = Math.max(1, this.container.clientHeight);
+    const w = Math.max(1, this.container.clientWidth || window.innerWidth);
+    const h = Math.max(1, this.container.clientHeight || window.innerHeight);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
@@ -13487,7 +13691,8 @@ export class DeadZoneEngine {
     window.addEventListener('wheel', this.onWheel, { passive: true });
     window.addEventListener('contextmenu', this.onContextMenu);
     window.addEventListener('resize', this.onResize);
-    window.addEventListener('orientationchange', this.onResize);
+    window.addEventListener('orientationchange', this.onOrientationChange);
+    window.visualViewport?.addEventListener('resize', this.onResize);
     window.addEventListener('blur', this.onWindowBlur);
     document.addEventListener('pointerlockchange', this.onPointerLockChange);
   }
@@ -13499,6 +13704,10 @@ export class DeadZoneEngine {
       window.clearTimeout(this.swGlTimerId);
       this.swGlTimerId = null;
     }
+    if (this.orientationResizeTimerId !== null) {
+      window.clearTimeout(this.orientationResizeTimerId);
+      this.orientationResizeTimerId = null;
+    }
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('pointerdown', this.onPointerDetect, true);
@@ -13509,7 +13718,8 @@ export class DeadZoneEngine {
     window.removeEventListener('wheel', this.onWheel);
     window.removeEventListener('contextmenu', this.onContextMenu);
     window.removeEventListener('resize', this.onResize);
-    window.removeEventListener('orientationchange', this.onResize);
+    window.removeEventListener('orientationchange', this.onOrientationChange);
+    window.visualViewport?.removeEventListener('resize', this.onResize);
     window.removeEventListener('blur', this.onWindowBlur);
     document.removeEventListener('pointerlockchange', this.onPointerLockChange);
     this.clearEntities();

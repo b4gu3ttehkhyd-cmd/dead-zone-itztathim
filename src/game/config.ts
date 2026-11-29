@@ -1,5 +1,22 @@
 import type { CoopChatMessage, MultiplayerLobbyState } from './multiplayerTypes';
 
+export const GAME_UPDATE_NUMBER = 67;
+export const GAME_VERSION_LABEL = `v.${GAME_UPDATE_NUMBER}`;
+export const GAME_UPDATE_TITLE =
+  'Update #67: 10s Sector Prep Countdown, Aero Flight Cooldown & Version Guard';
+
+export type VersionMismatchSource = 'cloud' | 'server' | 'coop_host' | 'coop_guest' | 'admin_preview';
+
+export interface GameVersionRecord {
+  latestUpdate: number;
+  minSupportedUpdate: number;
+  versionLabel: string;
+  headline: string;
+  downloadUrl?: string | null;
+  updatedBy?: string | null;
+  updatedAtMs?: number;
+}
+
 export type WeaponId =
   | 'p17'
   | 'deagle'
@@ -735,6 +752,21 @@ export const ABILITIES: Record<AbilityId, AbilityDef> = {
   },
 };
 
+export const FLIGHT_COOLDOWN_MAX_LV = 5;
+export const FLIGHT_COOLDOWN_REDUCTION_PER_LV = 6; // 60s -> 54s -> 48s -> 42s -> 36s -> 30s
+
+export function getFlightCooldownUpgradeCost(lv: number): number {
+  const safeLv = Math.max(0, Math.floor(lv || 0));
+  return 4000 + safeLv * 3000;
+}
+
+export function getAbilityCooldown(id: AbilityId, flightCooldownLv = 0): number {
+  const base = ABILITIES[id].cooldown;
+  if (id !== 'flight') return base;
+  const clampedLv = Math.max(0, Math.min(FLIGHT_COOLDOWN_MAX_LV, Math.floor(flightCooldownLv || 0)));
+  return Math.max(15, base - clampedLv * FLIGHT_COOLDOWN_REDUCTION_PER_LV);
+}
+
 export interface AmmoModDef {
   id: AmmoModId;
   name: string;
@@ -979,6 +1011,8 @@ export function getMapHalfExtent(stage: MapStage): number {
   return stage === 7 ? 112.5 : 52.5;
 }
 
+export const MAP_PREP_DURATION_SEC = 10;
+
 export const MAP_NAMES: Record<MapStage, string> = {
   1: 'Crimson Grid Command',
   2: 'Containment Ring Grid',
@@ -1222,6 +1256,7 @@ export interface SavedCoopPlayerSnapshot {
   equippedAbility: AbilityId | null;
   ownedAbilities: Partial<Record<AbilityId, boolean>>;
   abilityUpgrades: Record<AbilityId, number>;
+  flightCooldownLv?: number;
   grenades: number;
   maxGrenades: number;
   minesOwned: number;
@@ -1257,6 +1292,7 @@ export interface SavedRunSnapshot {
   equippedAbility: AbilityId | null;
   ownedAbilities: Partial<Record<AbilityId, boolean>>;
   abilityUpgrades: Record<AbilityId, number>;
+  flightCooldownLv?: number;
   grenades: number;
   maxGrenades: number;
   minesOwned: number;
@@ -1441,6 +1477,7 @@ export interface HudSnapshot {
   pointerLocked: boolean;
   wave: number;
   mapStage: MapStage;
+  mapPrepTimer: number;
   zombiesRemaining: number;
   queuedToSpawn: number;
   credits: number;
@@ -1472,6 +1509,7 @@ export interface HudSnapshot {
   equippedAbility: AbilityId | null;
   ownedAbilities: Partial<Record<AbilityId, boolean>>;
   abilityUpgrades: Record<AbilityId, number>;
+  flightCooldownLv: number;
   abilityActiveTimer: number;
   abilityCooldownTimer: number;
   minesOwned: number;
@@ -1711,6 +1749,53 @@ export const DEFAULT_MOBILE_LAYOUT: MobileHudLayout = {
   },
 };
 
+export const PORTRAIT_MOBILE_LAYOUT: MobileHudLayout = {
+  opacity: 0.92,
+  globalScale: 0.96,
+  sensitivity: 1.0,
+  floatingJoystick: true,
+  joystickZoneWidth: 46,
+  joystickZoneHeight: 56,
+  controls: {
+    joystick: { x: 21, y: 77, scale: 0.94 },
+    fire: { x: 84, y: 76, scale: 1.05 },
+    ads: { x: 85, y: 63, scale: 0.92 },
+    jump: { x: 64, y: 70, scale: 0.92 },
+    reload: { x: 63, y: 81, scale: 0.92 },
+    frag: { x: 86, y: 52, scale: 0.88 },
+    melee: { x: 45, y: 81, scale: 0.86 },
+    ability: { x: 87, y: 40, scale: 0.88 },
+    emp: { x: 87, y: 29, scale: 0.88 },
+    mine: { x: 13, y: 55, scale: 0.86 },
+    turret: { x: 13, y: 45, scale: 0.86 },
+    healingTurret: { x: 13, y: 35, scale: 0.86 },
+    squadOrder: { x: 14, y: 64, scale: 0.86 },
+    rush: { x: 34, y: 64, scale: 0.86 },
+    weaponBar: { x: 50, y: 92, scale: 0.92 },
+    topActions: { x: 68, y: 15, scale: 0.9 },
+    docsCover: { x: 13, y: 26, scale: 0.86 },
+    interactPrompts: { x: 50, y: 56, scale: 0.94 },
+    flight: { x: 66, y: 54, scale: 0.92 },
+  },
+};
+
+export function resolveMobileSlotForOrientation(
+  layout: MobileHudLayout,
+  id: MobileControlId,
+  isPortrait: boolean
+): MobileControlSlot {
+  const slot = layout.controls[id];
+  if (!isPortrait) return slot;
+  const def = DEFAULT_MOBILE_LAYOUT.controls[id];
+  // If user has not manually moved this control from the default landscape coordinates,
+  // seamlessly adapt it to the non-overlapping portrait layout.
+  const isUnmodifiedDefault =
+    Math.abs(slot.x - def.x) < 0.05 &&
+    Math.abs(slot.y - def.y) < 0.05 &&
+    Math.abs(slot.scale - def.scale) < 0.05;
+  return isUnmodifiedDefault ? PORTRAIT_MOBILE_LAYOUT.controls[id] : slot;
+}
+
 const MOBILE_LAYOUT_STORAGE_KEY = 'dz3d_mobile_layout_v1';
 
 export function cloneMobileLayout(src: MobileHudLayout): MobileHudLayout {
@@ -1729,7 +1814,10 @@ export function cloneMobileLayout(src: MobileHudLayout): MobileHudLayout {
   };
 }
 
-export function getPresetMobileLayout(preset: 'default' | 'large' | 'compact'): MobileHudLayout {
+export function getPresetMobileLayout(preset: 'default' | 'large' | 'compact' | 'portrait'): MobileHudLayout {
+  if (preset === 'portrait') {
+    return cloneMobileLayout(PORTRAIT_MOBILE_LAYOUT);
+  }
   const base = cloneMobileLayout(DEFAULT_MOBILE_LAYOUT);
   if (preset === 'large') {
     base.globalScale = 1.18;

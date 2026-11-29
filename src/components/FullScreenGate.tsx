@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, ExternalLink, Maximize2 } from 'lucide-react';
-import { UiScaleSettings } from '../game/config';
+import { GAME_UPDATE_NUMBER, GAME_VERSION_LABEL, UiScaleSettings } from '../game/config';
 import { getLastBlobUrl, launchFullScreenGame, preloadStandaloneBundle } from '../utils/fullscreenTab';
+import { PWAInstallButton } from './PWAInstallButton';
 import {
   BugFixesModal,
   LATEST_BUG_FIXES,
@@ -45,24 +46,24 @@ export const FullScreenGate: React.FC<FullScreenGateProps> = ({ uiScale, onDismi
   };
 
   return (
-    <div className="dz-dot-grid fixed inset-0 z-50 flex h-full w-full flex-col overflow-hidden bg-[#140808] text-[#fdeaea]">
-      <div className="grid h-full w-full grid-cols-1 grid-rows-[auto_1fr_auto] gap-px border-[10px] border-[#140808] bg-[rgba(230,46,46,0.22)] sm:border-[20px] lg:grid-cols-[340px_1fr] lg:grid-rows-[1fr_auto]">
+    <div className="dz-dot-grid fixed inset-0 z-50 flex h-[100dvh] w-full flex-col overflow-hidden bg-[#140808] text-[#fdeaea] safe-pad sm:p-5">
+      <div className="custom-scroll flex h-full w-full flex-col gap-px overflow-y-auto border border-[rgba(230,46,46,0.28)] bg-[rgba(230,46,46,0.22)] lg:grid lg:grid-cols-[340px_1fr] lg:grid-rows-[1fr_auto] lg:overflow-hidden">
         {/* Left Command Sidebar */}
-        <aside className="custom-scroll flex flex-col justify-between overflow-y-auto bg-[#140808] p-6 sm:p-9">
+        <aside className="flex shrink-0 flex-col justify-between bg-[#140808] p-5 sm:p-8 lg:custom-scroll lg:overflow-y-auto lg:p-9">
           <div>
             <div className="font-mono text-[11px] tracking-[0.14em] text-[#e62e2e] uppercase">
               [ CONNECTION: ACTIVE ]
             </div>
 
-            <h1 className="dz-hero-shadow mt-5 mb-5 font-display text-5xl leading-none tracking-normal text-[#fdeaea] sm:text-[3.5rem]">
+            <h1 className="dz-hero-shadow mt-4 mb-4 font-display text-4xl leading-none tracking-normal text-[#fdeaea] sm:mt-5 sm:mb-5 sm:text-[3.5rem]">
               DEAD ZONE
             </h1>
 
-            <div className="mb-6 bg-[#e62e2e] px-3 py-2 text-center font-mono text-xs font-bold tracking-[0.14em] text-[#140808] uppercase">
+            <div className="mb-5 bg-[#e62e2e] px-3 py-2 text-center font-mono text-xs font-bold tracking-[0.14em] text-[#140808] uppercase sm:mb-6">
               INSTRUCTIONS REQUIRED
             </div>
 
-            <p className="mb-7 text-sm leading-relaxed text-[#fdeaea]/65">
+            <p className="mb-6 text-sm leading-relaxed text-[#fdeaea]/65 sm:mb-7">
               Opens the game in a separate full-screen browser tab where you can sign in to your operator profile
               with full PC mouse-lock or mobile touch controls. Please read the instructions before deploying.
             </p>
@@ -70,16 +71,18 @@ export const FullScreenGate: React.FC<FullScreenGateProps> = ({ uiScale, onDismi
             <button
               type="button"
               onClick={handleOpenFullScreen}
-              className="mb-3 flex w-full cursor-pointer items-center justify-center gap-3 border-2 border-[#e62e2e] bg-transparent px-5 py-4 font-display text-2xl tracking-wider text-[#fdeaea] transition-colors duration-150 hover:bg-[#e62e2e] hover:text-[#140808] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e62e2e]"
+              className="mb-3 flex min-h-[54px] w-full cursor-pointer items-center justify-center gap-3 border-2 border-[#e62e2e] bg-transparent px-5 py-3.5 font-display text-xl tracking-wider text-[#fdeaea] transition-colors duration-150 hover:bg-[#e62e2e] hover:text-[#140808] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e62e2e] sm:py-4 sm:text-2xl"
             >
               <Maximize2 className="h-5 w-5 shrink-0" />
               <span>FULL SCREEN</span>
             </button>
 
+            <PWAInstallButton variant="full" className="mb-3" />
+
             <button
               type="button"
               onClick={onDismiss}
-              className="inline-block cursor-pointer border-none bg-transparent py-1.5 font-mono text-[11px] font-bold tracking-[0.12em] text-[#e62e2e] uppercase underline underline-offset-4 transition-colors hover:text-[#fdeaea]"
+              className="inline-flex min-h-[44px] cursor-pointer items-center border-none bg-transparent py-2 font-mono text-xs font-bold tracking-[0.12em] text-[#e62e2e] uppercase underline underline-offset-4 transition-colors hover:text-[#fdeaea]"
             >
               LAUNCH MINI PREVIEW
             </button>
@@ -122,23 +125,23 @@ export const FullScreenGate: React.FC<FullScreenGateProps> = ({ uiScale, onDismi
         </aside>
 
         {/* Right Intelligence Report & Patch Notes */}
-        <main className="custom-scroll overflow-y-auto bg-[#140808] p-6 sm:p-10">
+        <main className="bg-[#140808] p-5 sm:p-8 lg:custom-scroll lg:overflow-y-auto lg:p-10">
           <div className="mx-auto max-w-[800px]">
-            <header className="mb-8 flex flex-wrap items-end justify-between gap-4 border-b border-[rgba(230,46,46,0.22)] pb-4">
+            <header className="mb-6 flex flex-wrap items-end justify-between gap-3 border-b border-[rgba(230,46,46,0.22)] pb-4 sm:mb-8 sm:gap-4">
               <div>
-                <span className="mb-3 inline-block bg-[rgba(230,46,46,0.2)] px-2.5 py-1 font-mono text-xs tracking-[0.12em] text-[#fdeaea] uppercase">
-                  COMMUNICATIONS / v.65
+                <span className="mb-2.5 inline-block bg-[rgba(230,46,46,0.2)] px-2.5 py-1 font-mono text-xs tracking-[0.12em] text-[#fdeaea] uppercase sm:mb-3">
+                  COMMUNICATIONS / {GAME_VERSION_LABEL}
                 </span>
-                <h2 className="font-display text-3xl tracking-wide text-[#fdeaea] sm:text-[2rem]">
+                <h2 className="font-display text-2xl tracking-wide text-[#fdeaea] sm:text-[2rem]">
                   INTELLIGENCE REPORT
                 </h2>
               </div>
 
-              <div className="flex flex-wrap items-center gap-4">
+              <div className="flex flex-wrap items-center gap-3 sm:gap-4">
                 <button
                   type="button"
                   onClick={() => setUpdateModalOpen(true)}
-                  className="inline-flex cursor-pointer items-center gap-1.5 font-mono text-[11px] font-bold tracking-[0.12em] text-[#e62e2e] uppercase transition hover:text-[#fdeaea]"
+                  className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 font-mono text-[11px] font-bold tracking-[0.12em] text-[#e62e2e] uppercase transition hover:text-[#fdeaea]"
                 >
                   <span>Full Update Notes</span>
                   <ArrowRight className="h-3.5 w-3.5" />
@@ -146,7 +149,7 @@ export const FullScreenGate: React.FC<FullScreenGateProps> = ({ uiScale, onDismi
                 <button
                   type="button"
                   onClick={() => setBugFixesModalOpen(true)}
-                  className="inline-flex cursor-pointer items-center gap-1.5 font-mono text-[11px] font-bold tracking-[0.12em] text-[#66bb6a] uppercase transition hover:text-[#fdeaea]"
+                  className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 font-mono text-[11px] font-bold tracking-[0.12em] text-[#66bb6a] uppercase transition hover:text-[#fdeaea]"
                 >
                   <span>Full Bug Fixes</span>
                   <ArrowRight className="h-3.5 w-3.5" />
@@ -154,8 +157,8 @@ export const FullScreenGate: React.FC<FullScreenGateProps> = ({ uiScale, onDismi
               </div>
             </header>
 
-            <section className="mb-9">
-              <h3 className="mb-4 font-mono text-base font-bold text-[#e62e2e]">
+            <section className="mb-8 sm:mb-9">
+              <h3 className="mb-3.5 font-mono text-sm font-bold text-[#e62e2e] sm:mb-4 sm:text-base">
                 {LATEST_UPDATE_HEADLINE}
               </h3>
               <ul className="list-none divide-y divide-[rgba(230,46,46,0.12)]">
@@ -174,7 +177,7 @@ export const FullScreenGate: React.FC<FullScreenGateProps> = ({ uiScale, onDismi
             </section>
 
             <section>
-              <h3 className="mb-4 font-mono text-base font-bold text-[#66bb6a]">
+              <h3 className="mb-3.5 font-mono text-sm font-bold text-[#66bb6a] sm:mb-4 sm:text-base">
                 Field Repairs (Bug Fixes)
               </h3>
               <ul className="list-none divide-y divide-[rgba(102,187,106,0.14)] border-t border-[rgba(102,187,106,0.2)]">
@@ -189,12 +192,12 @@ export const FullScreenGate: React.FC<FullScreenGateProps> = ({ uiScale, onDismi
         </main>
 
         {/* Bottom Terminal Grid Footer */}
-        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-[rgba(230,46,46,0.22)] bg-[#140808] px-6 py-3.5 sm:px-10 lg:col-span-2">
-          <div className="font-mono text-[11px] tracking-[0.12em] text-[#e62e2e] uppercase">
+        <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[rgba(230,46,46,0.22)] bg-[#140808] px-5 py-3.5 sm:px-10 lg:col-span-2">
+          <div className="font-mono text-[10px] tracking-[0.12em] text-[#e62e2e] uppercase sm:text-[11px]">
             SYSTEM_ROOT: /DZ3D/TERMINAL
           </div>
-          <div className="font-mono text-[11px] tracking-[0.12em] text-[#fdeaea] uppercase">
-            UPDATE #65 · FULL-SCREEN LAUNCHER
+          <div className="font-mono text-[10px] tracking-[0.12em] text-[#fdeaea] uppercase sm:text-[11px]">
+            UPDATE #{GAME_UPDATE_NUMBER} · FULL-SCREEN LAUNCHER
           </div>
         </footer>
       </div>

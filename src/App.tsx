@@ -7,13 +7,19 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { FullScreenGate } from './components/FullScreenGate';
 import { HudOverlay } from './components/HudOverlay';
 import { Modals } from './components/Modals';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { ProfileAuthGate } from './components/ProfileAuthGate';
 import { SaveFeedbackToast, SaveToastState } from './components/SaveFeedbackToast';
+import { ActiveUpdateMismatch, UpdateMismatchAlert } from './components/UpdateMismatchAlert';
 import { WelcomeSplash } from './components/WelcomeSplash';
 import { auth, testConnection } from './firebase';
 import {
   clampUiScaleSettings,
   CoopLeaderboardEntry,
+  GAME_UPDATE_NUMBER,
+  GAME_UPDATE_TITLE,
+  GAME_VERSION_LABEL,
+  GameVersionRecord,
   HudSnapshot,
   isAdminDeveloper,
   isPlayerTitleUnlocked,
@@ -61,6 +67,15 @@ import {
   upsertLeaderboardEntry,
   upsertOnlinePresence,
 } from './game/profileService';
+import {
+  clearVersionMismatchHint,
+  fetchServerVersion,
+  publishCloudVersion,
+  reloadToLatestUpdate,
+  subscribeCloudVersion,
+  subscribeVersionMismatchHints,
+  VersionMismatchHint,
+} from './game/versionService';
 import { isEmbeddedIframe } from './utils/fullscreenTab';
 
 function DeadZoneAppInner() {
@@ -113,6 +128,16 @@ function DeadZoneAppInner() {
   const knownCoopAdminIdsRef = useRef<Set<string>>(new Set());
   const pendingAdminBannerRef = useRef<{ name: string } | null>(null);
   const lastAdminJoinedAtRef = useRef<number>(0);
+
+  // Wrong-Update Version Guard state (live server + Firestore cloud + Co-op handshake)
+  const [serverVersion, setServerVersion] = useState<GameVersionRecord | null>(null);
+  const [cloudVersion, setCloudVersion] = useState<GameVersionRecord | null>(null);
+  const [cloudVersionLoaded, setCloudVersionLoaded] = useState(false);
+  const [versionHint, setVersionHint] = useState<VersionMismatchHint | null>(null);
+  const [previewWrongUpdate, setPreviewWrongUpdate] = useState(false);
+  const [updateAlertDismissed, setUpdateAlertDismissed] = useState(false);
+  const [checkingVersion, setCheckingVersion] = useState(false);
+  const autoPublishedVersionRef = useRef(false);
 
   const clearSaveToastTimer = useCallback(() => {
     if (saveToastTimerRef.current !== null) {
@@ -665,6 +690,172 @@ function DeadZoneAppInner() {
     );
     return () => unsub();
   }, [showFullScreenGate, showAuthGate, authUser, profile?.uid, isGuest]);
+
+  // 1. Live Server Version check (startup, window focus, and every 60s)
+  const runServerVersionCheck = useCallback(async () => {
+    setCheckingVersion(true);
+    try {
+      const rec = await fetchServerVersion();
+      if (rec) {
+        setServerVersion(rec);
+        if (rec.latestUpdate > GAME_UPDATE_NUMBER) {
+          setUpdateAlertDismissed(false);
+        }
+      }
+    } finally {
+      setCheckingVersion(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void runServerVersionCheck();
+    const intervalId = window.setInterval(() => {
+      void runServerVersionCheck();
+    }, 60_000);
+    const onVisChange = () => {
+      if (document.visibilityState === 'visible') {
+        void runServerVersionCheck();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisChange);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisChange);
+    };
+  }, [runServerVersionCheck]);
+
+  // 2. Real-time Firestore Cloud Version Registry (/appMeta/version) — works on standalone HTML builds too
+  useEffect(() => {
+    if (!authUser && !auth.currentUser) {
+      setCloudVersion(null);
+      setCloudVersionLoaded(false);
+      return;
+    }
+    const unsub = subscribeCloudVersion((rec) => {
+      setCloudVersion(rec);
+      setCloudVersionLoaded(true);
+      if (rec && rec.latestUpdate > GAME_UPDATE_NUMBER) {
+        setUpdateAlertDismissed(false);
+      }
+    });
+    return () => unsub();
+  }, [authUser, profile?.uid]);
+
+  // 3. Auto-publish latest version when a verified Admin signs in on a newer build
+  useEffect(() => {
+    if (autoPublishedVersionRef.current) return;
+    if (!cloudVersionLoaded) return;
+    if (!authUser && !auth.currentUser) return;
+    const isAdminAccount = Boolean(
+      profile && isAdminDeveloper(profile.usernameKey || profile.displayName)
+    );
+    if (!isAdminAccount) return;
+    if (cloudVersion && cloudVersion.latestUpdate >= GAME_UPDATE_NUMBER) {
+      autoPublishedVersionRef.current = true;
+      return;
+    }
+    autoPublishedVersionRef.current = true;
+    void publishCloudVersion({
+      latestUpdate: GAME_UPDATE_NUMBER,
+      minSupportedUpdate: GAME_UPDATE_NUMBER,
+      versionLabel: GAME_VERSION_LABEL,
+      headline: GAME_UPDATE_TITLE,
+      updatedBy: profile?.displayName ?? 'Admin',
+    })
+      .then((published) => setCloudVersion(published))
+      .catch((err) => {
+        autoPublishedVersionRef.current = false;
+        console.warn('Auto-publish cloud version skipped:', err);
+      });
+  }, [cloudVersionLoaded, cloudVersion, authUser, profile]);
+
+  // 4. Co-op P2P / WS version mismatch hints
+  useEffect(() => {
+    return subscribeVersionMismatchHints((hint) => {
+      setVersionHint(hint);
+      if (hint.requiredUpdate > GAME_UPDATE_NUMBER) {
+        setUpdateAlertDismissed(false);
+      }
+    });
+  }, []);
+
+  const activeUpdateMismatch = useMemo<ActiveUpdateMismatch | null>(() => {
+    if (previewWrongUpdate) {
+      return {
+        currentUpdate: GAME_UPDATE_NUMBER,
+        requiredUpdate: GAME_UPDATE_NUMBER + 1,
+        latestVersionLabel: `v.${GAME_UPDATE_NUMBER + 1}`,
+        headline: `Update #${GAME_UPDATE_NUMBER + 1}: Preview Alert (Admin Test)`,
+        source: 'admin_preview',
+        downloadUrl: cloudVersion?.downloadUrl ?? null,
+        isPreview: true,
+      };
+    }
+
+    const candidates: ActiveUpdateMismatch[] = [];
+    if (serverVersion && serverVersion.latestUpdate > GAME_UPDATE_NUMBER) {
+      candidates.push({
+        currentUpdate: GAME_UPDATE_NUMBER,
+        requiredUpdate: serverVersion.latestUpdate,
+        latestVersionLabel: serverVersion.versionLabel,
+        headline: serverVersion.headline,
+        source: 'server',
+        downloadUrl: cloudVersion?.downloadUrl ?? serverVersion.downloadUrl ?? null,
+      });
+    }
+    if (cloudVersion && cloudVersion.latestUpdate > GAME_UPDATE_NUMBER) {
+      candidates.push({
+        currentUpdate: GAME_UPDATE_NUMBER,
+        requiredUpdate: cloudVersion.latestUpdate,
+        latestVersionLabel: cloudVersion.versionLabel,
+        headline: cloudVersion.headline,
+        source: 'cloud',
+        downloadUrl: cloudVersion.downloadUrl ?? null,
+      });
+    }
+    if (versionHint && versionHint.requiredUpdate > GAME_UPDATE_NUMBER) {
+      candidates.push({
+        currentUpdate: GAME_UPDATE_NUMBER,
+        requiredUpdate: versionHint.requiredUpdate,
+        latestVersionLabel: versionHint.versionLabel,
+        headline: versionHint.headline,
+        source: versionHint.source,
+        customMessage: versionHint.customMessage,
+        downloadUrl: versionHint.downloadUrl ?? cloudVersion?.downloadUrl ?? null,
+      });
+    }
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) => {
+      if (b.requiredUpdate !== a.requiredUpdate) return b.requiredUpdate - a.requiredUpdate;
+      return (b.customMessage ? 1 : 0) - (a.customMessage ? 1 : 0);
+    });
+    return candidates[0];
+  }, [previewWrongUpdate, serverVersion, cloudVersion, versionHint]);
+
+  const handlePublishCloudVersion = useCallback(
+    async (targetUpdate: number, headline?: string): Promise<GameVersionRecord> => {
+      const safeUpdate = Math.max(1, Math.min(100000, Math.floor(targetUpdate || GAME_UPDATE_NUMBER)));
+      const published = await publishCloudVersion({
+        latestUpdate: safeUpdate,
+        minSupportedUpdate: safeUpdate,
+        versionLabel: `v.${safeUpdate}`,
+        headline: headline?.trim() || (safeUpdate === GAME_UPDATE_NUMBER ? GAME_UPDATE_TITLE : `Update #${safeUpdate}`),
+        updatedBy: profileRef.current?.displayName ?? 'Admin',
+      });
+      setCloudVersion(published);
+      if (safeUpdate <= GAME_UPDATE_NUMBER) {
+        clearVersionMismatchHint();
+        setVersionHint(null);
+      }
+      return published;
+    },
+    []
+  );
+
+  const handlePreviewWrongUpdate = useCallback(() => {
+    setPreviewWrongUpdate(true);
+    setUpdateAlertDismissed(false);
+  }, []);
 
   const triggerAdminJoinedBanner = useCallback(
     (adminName: string) => {
@@ -1261,7 +1452,7 @@ function DeadZoneAppInner() {
   }, []);
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-slate-950">
+    <div className="relative h-[100dvh] w-full overflow-hidden bg-[#140808]">
       <div ref={containerRef} className="h-full w-full" />
 
       {/* STEP 1: Full-Screen Gate FIRST when embedded in an iframe */}
@@ -1329,6 +1520,9 @@ function DeadZoneAppInner() {
             onRemoveLeaderboardScore={handleRemoveLeaderboardScore}
             onRemoveCoopLeaderboardEntry={handleRemoveCoopLeaderboardEntry}
             onEquipTitles={handleEquipTitles}
+            cloudVersion={cloudVersion}
+            onPublishCloudVersion={handlePublishCloudVersion}
+            onPreviewWrongUpdate={handlePreviewWrongUpdate}
           />
         </>
       )}
@@ -1359,6 +1553,22 @@ function DeadZoneAppInner() {
           />
         )}
 
+      {!docsCoverVisible && (
+        <UpdateMismatchAlert
+          mismatch={activeUpdateMismatch}
+          dismissed={updateAlertDismissed}
+          checking={checkingVersion}
+          onDismiss={() => setUpdateAlertDismissed(true)}
+          onReopen={() => setUpdateAlertDismissed(false)}
+          onReload={reloadToLatestUpdate}
+          onRecheck={() => void runServerVersionCheck()}
+          onExitPreview={() => {
+            setPreviewWrongUpdate(false);
+            setUpdateAlertDismissed(false);
+          }}
+        />
+      )}
+
       {!docsCoverVisible && !showFullScreenGate && (
         <SaveFeedbackToast
           toast={saveToast}
@@ -1366,6 +1576,8 @@ function DeadZoneAppInner() {
           onRetry={handleRetryLastSave}
         />
       )}
+
+      {!docsCoverVisible && <OfflineIndicator />}
 
       <DocsCoverOverlay visible={docsCoverVisible} onClose={() => setDocsCoverVisible(false)} />
     </div>

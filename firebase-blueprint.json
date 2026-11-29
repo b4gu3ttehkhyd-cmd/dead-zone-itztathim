@@ -386,6 +386,52 @@
         }
       },
       "required": ["id", "hostUid", "hostName", "playerCount", "wave", "mapStage", "combinedScore", "combinedKills", "combinedHeadshots", "players", "updatedAt"]
+    },
+    "AppVersionMeta": {
+      "title": "AppVersionMeta",
+      "description": "Authoritative latest game update metadata used to alert players running an outdated web tab or standalone HTML file.",
+      "type": "object",
+      "properties": {
+        "latestUpdate": {
+          "type": "number",
+          "description": "Numeric build/update number of the newest official Dead Zone 3D release."
+        },
+        "minSupportedUpdate": {
+          "type": "number",
+          "description": "Minimum update number compatible with current Co-op rooms and cloud saves."
+        },
+        "versionLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Short version badge label such as v.67."
+        },
+        "headline": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Headline summary of the latest update."
+        },
+        "downloadUrl": {
+          "type": ["string", "null"],
+          "minLength": 8,
+          "maxLength": 300,
+          "pattern": "^https://.*$",
+          "description": "Optional HTTPS link where players can launch or download the latest build."
+        },
+        "updatedBy": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Operator display name of the admin who published this version record."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the latest version metadata was published."
+        }
+      },
+      "required": ["latestUpdate", "minSupportedUpdate", "versionLabel", "headline", "updatedAt"]
     }
   },
   "firestore": {
@@ -416,6 +462,10 @@
     "/online/{userId}": {
       "schema": { "$ref": "#/entities/OnlinePresence" },
       "description": "Live online operator status and active Co-op room discovery records, readable by signed-in players and strictly writable/deletable only by the owning player."
+    },
+    "/appMeta/{docId}": {
+      "schema": { "$ref": "#/entities/AppVersionMeta" },
+      "description": "Singleton latest-version document (/appMeta/version) readable by authenticated players and writable strictly by verified admins."
     }
   }
 }

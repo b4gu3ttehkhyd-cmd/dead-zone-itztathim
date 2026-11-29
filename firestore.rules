@@ -246,6 +246,18 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidAppVersionMeta(data) {
+      return data.keys().hasAll(['latestUpdate', 'minSupportedUpdate', 'versionLabel', 'headline', 'updatedAt'])
+        && data.keys().hasOnly(['latestUpdate', 'minSupportedUpdate', 'versionLabel', 'headline', 'downloadUrl', 'updatedBy', 'updatedAt'])
+        && data.latestUpdate is number && data.latestUpdate >= 1 && data.latestUpdate <= 100000
+        && data.minSupportedUpdate is number && data.minSupportedUpdate >= 1 && data.minSupportedUpdate <= data.latestUpdate
+        && data.versionLabel is string && data.versionLabel.size() >= 1 && data.versionLabel.size() <= 32
+        && data.headline is string && data.headline.size() >= 1 && data.headline.size() <= 160
+        && (!('downloadUrl' in data) || data.downloadUrl == null || (data.downloadUrl is string && data.downloadUrl.size() >= 8 && data.downloadUrl.size() <= 300 && data.downloadUrl.matches('^https://.*$')))
+        && (!('updatedBy' in data) || data.updatedBy == null || (data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 32))
+        && data.updatedAt is timestamp;
+    }
+
     // 1. Private Player Profiles (strictly owner-only)
     match /profiles/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
@@ -453,6 +465,24 @@ service cloud.firestore {
         && incoming().uid == existing().uid
         && incoming().updatedAt == request.time;
       allow delete: if isOwner(userId) && isValidId(userId);
+    }
+
+    // 5. Singleton App Version Registry (authenticated single-doc read; admin-only writes)
+    match /appMeta/{docId} {
+      allow get: if isAuthenticatedPlayer() && isValidId(docId) && docId == 'version';
+      allow list: if false;
+      allow create: if isAdmin()
+        && isValidId(docId)
+        && docId == 'version'
+        && isValidAppVersionMeta(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(docId)
+        && docId == 'version'
+        && isValidAppVersionMeta(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['latestUpdate', 'minSupportedUpdate', 'versionLabel', 'headline', 'downloadUrl', 'updatedBy', 'updatedAt']);
+      allow delete: if false;
     }
   }
 }

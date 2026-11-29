@@ -6,6 +6,9 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { WebSocket, WebSocketServer } from 'ws';
 import {
+  GAME_UPDATE_NUMBER,
+  GAME_UPDATE_TITLE,
+  GAME_VERSION_LABEL,
   isAdminDeveloper,
   RANDOM_EVENTS,
   sanitizePlayerTitles,
@@ -76,6 +79,7 @@ interface ClientConn {
 interface Room {
   code: string;
   hostId: string;
+  hostUpdate: number;
   inGame: boolean;
   missionEnded: boolean;
   pausedBy: MultiplayerPauseInfo | null;
@@ -137,6 +141,7 @@ function broadcastRoomState(room: Room): void {
       inGame: room.inGame,
       pausedBy: room.pausedBy,
       players,
+      hostUpdate: room.hostUpdate,
     });
   }
 }
@@ -233,7 +238,18 @@ async function startServer(): Promise<void> {
   const server = http.createServer(app);
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, rooms: rooms.size });
+    res.json({ ok: true, rooms: rooms.size, update: GAME_UPDATE_NUMBER });
+  });
+
+  app.get('/api/version', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.json({
+      latestUpdate: GAME_UPDATE_NUMBER,
+      minSupportedUpdate: GAME_UPDATE_NUMBER,
+      versionLabel: GAME_VERSION_LABEL,
+      headline: GAME_UPDATE_TITLE,
+      updatedAtMs: Date.now(),
+    });
   });
 
   const ONLINE_TTL_MS = 35_000;
@@ -495,9 +511,14 @@ async function startServer(): Promise<void> {
           score: 0,
           weapon: 'p17',
         };
+        const hostUpdate =
+          typeof msg.gameUpdate === 'number' && Number.isFinite(msg.gameUpdate) && msg.gameUpdate >= 1
+            ? Math.floor(msg.gameUpdate)
+            : GAME_UPDATE_NUMBER;
         const room: Room = {
           code,
           hostId: conn.id,
+          hostUpdate,
           inGame: false,
           missionEnded: false,
           pausedBy: null,
@@ -544,6 +565,21 @@ async function startServer(): Promise<void> {
         }
         if (room.clients.size >= MAX_PLAYERS_PER_ROOM && !room.clients.has(conn.id)) {
           sendMsg(ws, { type: 'room:error', message: `Room "${code}" is full (4/4 SWAT players).` });
+          return;
+        }
+        const guestUpdate =
+          typeof msg.gameUpdate === 'number' && Number.isFinite(msg.gameUpdate) ? Math.floor(msg.gameUpdate) : 0;
+        if (guestUpdate !== room.hostUpdate) {
+          sendMsg(ws, {
+            type: 'room:error',
+            reasonCode: 'version_mismatch',
+            requiredUpdate: room.hostUpdate,
+            hostUpdate: room.hostUpdate,
+            message:
+              guestUpdate > room.hostUpdate
+                ? `WRONG UPDATE — Room "${code}" Host is on older Update #${room.hostUpdate} (v.${room.hostUpdate}), while you are on v.${guestUpdate}.`
+                : `WRONG UPDATE — You are not on the right update (${guestUpdate > 0 ? `v.${guestUpdate}` : 'older build'}). Room "${code}" requires Update #${room.hostUpdate} (v.${room.hostUpdate}).`,
+          });
           return;
         }
         leaveCurrentRoom(conn);

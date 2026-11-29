@@ -152,5 +152,28 @@ export const DIRTY_DOZEN_CASES: DirtyDozenCase[] = [
     },
     expected: 'PERMISSION_DENIED',
   },
+  {
+    id: 15,
+    name: 'Non-Admin Version Spoofing on /appMeta/version',
+    actorUid: 'bob_uid',
+    operation: 'update',
+    path: '/appMeta/version',
+    payload: {
+      latestUpdate: 9999,
+      minSupportedUpdate: 9999,
+      versionLabel: 'v.9999',
+      headline: 'Fake forced update',
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 16,
+    name: 'AppMeta Collection Enumeration',
+    actorUid: 'bob_uid',
+    operation: 'list',
+    path: '/appMeta',
+    expected: 'PERMISSION_DENIED',
+  },
 ];
+
 

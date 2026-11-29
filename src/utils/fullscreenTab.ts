@@ -303,10 +303,50 @@ export function getLastBlobUrl(): string | null {
   return lastBlobUrl;
 }
 
+function isDedicatedPublicHostedOrigin(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (window.location.protocol !== 'https:') return false;
+  const host = window.location.hostname.toLowerCase();
+  if (
+    !host ||
+    host === 'localhost' ||
+    host.endsWith('googleusercontent.com') ||
+    host.endsWith('googlesites.com') ||
+    host.endsWith('sites.google.com') ||
+    host.startsWith('ais-dev-')
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export function launchFullScreenGame(forceNewTab = false): LaunchResult {
   const embedded = isEmbeddedIframe();
 
   if (embedded || forceNewTab) {
+    // When hosted on Firebase Hosting / GitHub Pages / custom domain and embedded in Google Sites,
+    // open the live HTTPS URL directly so PWA install, Google Sign-In, and automatic updates work natively.
+    if (isDedicatedPublicHostedOrigin()) {
+      const targetUrl = window.location.href;
+      lastBlobUrl = targetUrl;
+      try {
+        const win = window.open(targetUrl, '_blank', 'noopener');
+        if (win) {
+          return 'tab-opened';
+        }
+        const a = document.createElement('a');
+        a.href = targetUrl;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        return 'tab-opened';
+      } catch {
+        return 'blocked';
+      }
+    }
+
     const readyHtml = buildStandaloneSingleFileHtml() ?? cachedStandaloneHtml;
     if (!readyHtml) {
       // If preload is still in flight, create a loading page blob URL
