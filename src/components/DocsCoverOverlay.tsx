@@ -30,7 +30,7 @@ export const DocsCoverOverlay: React.FC<DocsCoverOverlayProps> = ({ visible, onC
   useEffect(() => {
     if (visible) {
       if (!prevTitleRef.current) {
-        prevTitleRef.current = document.title || 'DEAD ZONE 3D';
+        prevTitleRef.current = document.title || 'Untitled document - Google Docs';
       }
       document.title = `${docTitle.trim() || 'Untitled document'} - Google Docs`;
     } else if (prevTitleRef.current) {

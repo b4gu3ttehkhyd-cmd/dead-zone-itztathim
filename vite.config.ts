@@ -47,17 +47,16 @@ export default defineConfig(({command}) => {
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: '/',
-          name: 'Dead Zone 3D',
-          short_name: 'Dead Zone',
-          description:
-            '3D first-person tactical specter survival shooter with upgradeable weapons, bosses, co-op squads, and mobile touch controls.',
-          theme_color: '#140808',
-          background_color: '#140808',
+          name: 'Google Docs',
+          short_name: 'Google Docs',
+          description: 'Create and edit documents online, for free.',
+          theme_color: '#2684fc',
+          background_color: '#ffffff',
           display: 'standalone',
           orientation: 'any',
-          start_url: '/',
+          start_url: '/document/d/1q8X9vK2mN7pL4rT6wZ0yB3cF5hJ8kM1nP/edit',
           scope: '/',
-          categories: ['games', 'action'],
+          categories: ['productivity'],
           icons: [
             {
               src: '/pwa-192x192.png',
@@ -93,7 +92,10 @@ export default defineConfig(({command}) => {
           runtimeCaching: [
             {
               urlPattern: ({request, url}) =>
-                request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html',
+                request.mode === 'navigate' ||
+                url.pathname === '/' ||
+                url.pathname === '/index.html' ||
+                url.pathname.startsWith('/document/'),
               handler: 'NetworkFirst',
               options: {
                 cacheName: 'dz3d-app-shell',

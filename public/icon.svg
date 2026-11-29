@@ -1,15 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" fill="#140808" />
-  <rect x="24" y="24" width="464" height="464" fill="none" stroke="#e62e2e" stroke-opacity="0.38" stroke-width="6" />
-  <!-- Corner Tactical Brackets -->
-  <path d="M56 120V56h64M392 56h64v64M456 392v64h-64M120 456H56v-64" fill="none" stroke="#e62e2e" stroke-width="14" stroke-linecap="square" />
-  <!-- Outer Target Ring -->
-  <circle cx="256" cy="256" r="144" fill="#1b0a0a" stroke="#e62e2e" stroke-width="16" />
-  <circle cx="256" cy="256" r="106" fill="none" stroke="#fdeaea" stroke-opacity="0.24" stroke-width="5" stroke-dasharray="14 10" />
-  <!-- Crosshair Ticks -->
-  <path d="M256 68v64M256 380v64M68 256h64M380 256h64" stroke="#e62e2e" stroke-width="16" stroke-linecap="square" />
-  <!-- Center Diamond Reticle -->
-  <polygon points="256,174 338,256 256,338 174,256" fill="none" stroke="#fdeaea" stroke-width="14" />
-  <polygon points="256,220 292,256 256,292 220,256" fill="#e62e2e" />
-  <circle cx="256" cy="256" r="12" fill="#fdeaea" />
+  <!-- Google Docs Blue Document Body with Folded Top-Right Corner (Centered) -->
+  <path d="M112 32h224l96 96v320a32 32 0 0 1-32 32H112a32 32 0 0 1-32-32V64a32 32 0 0 1 32-32z" fill="#2684fc" />
+  <!-- Darker Blue Folded Corner -->
+  <path d="M336 32l96 96h-72a24 24 0 0 1-24-24V32z" fill="#0066da" />
+  <!-- Crisp White Document Text Lines -->
+  <rect x="144" y="216" width="224" height="28" rx="6" fill="#ffffff" />
+  <rect x="144" y="276" width="224" height="28" rx="6" fill="#ffffff" />
+  <rect x="144" y="336" width="224" height="28" rx="6" fill="#ffffff" />
+  <rect x="144" y="396" width="152" height="28" rx="6" fill="#ffffff" />
 </svg>

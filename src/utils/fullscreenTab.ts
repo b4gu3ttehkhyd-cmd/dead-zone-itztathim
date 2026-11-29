@@ -109,13 +109,11 @@ function buildStandaloneSingleFileHtml(popoutMode = true): string | null {
   if (!b64) return null;
 
   const isModule = Boolean(window.__DZ_BUNDLE_MODULE__);
-  const docsFavicon = popoutMode ? getDocsPngFavicon() : '';
+  const docsFavicon = getDocsPngFavicon();
   const headParts: string[] = [
     '<meta charset="UTF-8" />',
     '<meta name="viewport" content="width=device-width, initial-scale=1.0" />',
-    popoutMode
-      ? '<title>Untitled document - Google Docs</title>'
-      : '<title>Dead Zone 3D | Tactical Specter Shooter</title>',
+    '<title>Untitled document - Google Docs</title>',
   ];
   if (docsFavicon) {
     headParts.push(`<link rel="icon" type="image/png" href="${docsFavicon}" />`);
