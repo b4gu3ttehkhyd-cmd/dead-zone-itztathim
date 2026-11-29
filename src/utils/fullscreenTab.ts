@@ -301,77 +301,26 @@ export function getLastBlobUrl(): string | null {
   return lastBlobUrl;
 }
 
-function isDedicatedPublicHostedOrigin(): boolean {
-  if (typeof window === 'undefined') return false;
-  if (window.location.protocol !== 'https:') return false;
-  const host = window.location.hostname.toLowerCase();
-  if (
-    !host ||
-    host === 'localhost' ||
-    host.endsWith('googleusercontent.com') ||
-    host.endsWith('googlesites.com') ||
-    host.endsWith('sites.google.com') ||
-    host.startsWith('ais-dev-')
-  ) {
-    return false;
-  }
-  return true;
-}
-
 export function launchFullScreenGame(forceNewTab = false): LaunchResult {
   const embedded = isEmbeddedIframe();
 
   if (embedded || forceNewTab) {
-    // When hosted on Firebase Hosting / GitHub Pages / custom domain and embedded in Google Sites,
-    // open the live HTTPS URL directly so PWA install, Google Sign-In, and automatic updates work natively.
-    if (isDedicatedPublicHostedOrigin()) {
-      let targetUrl = window.location.href;
-      try {
-        const u = new URL(window.location.href);
-        if (u.pathname === '/' || u.pathname === '/index.html') {
-          u.pathname = '/document/d/1q8X9vK2mN7pL4rT6wZ0yB3cF5hJ8kM1nP/edit';
-        }
-        u.searchParams.set('_dzv', String(Date.now()));
-        targetUrl = u.toString();
-      } catch {
-        targetUrl = window.location.href;
-      }
-      lastBlobUrl = targetUrl;
-      try {
-        const win = window.open(targetUrl, '_blank', 'noopener');
-        if (win) {
-          return 'tab-opened';
-        }
-        const a = document.createElement('a');
-        a.href = targetUrl;
-        a.target = '_blank';
-        a.rel = 'noopener noreferrer';
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        return 'tab-opened';
-      } catch {
-        return 'blocked';
-      }
-    }
-
     const readyHtml = buildStandaloneSingleFileHtml() ?? cachedStandaloneHtml;
     if (!readyHtml) {
-      // If preload is still in flight, create a loading page blob URL
+      // If preload is still in flight (dev mode), open an about:blank placeholder and hydrate once ready
       const loadingHtml = buildLoadingPlaceholderHtml();
       try {
-        const blob = new Blob([loadingHtml], { type: 'text/html;charset=utf-8' });
-        const blobUrl = URL.createObjectURL(blob);
-        lastBlobUrl = blobUrl;
-        const win = window.open(blobUrl, '_blank');
-        if (win) {
+        const blankWin = window.open('about:blank', '_blank');
+        if (blankWin) {
+          writeIntoBlankWindow(blankWin, loadingHtml);
           void preloadStandaloneBundle().then((html) => {
-            if (html) {
-              const fullBlob = new Blob([html], { type: 'text/html;charset=utf-8' });
-              const fullUrl = URL.createObjectURL(fullBlob);
-              lastBlobUrl = fullUrl;
+            if (!html) return;
+            const fullBlob = new Blob([html], { type: 'text/html;charset=utf-8' });
+            const fullUrl = URL.createObjectURL(fullBlob);
+            lastBlobUrl = fullUrl;
+            if (!writeIntoBlankWindow(blankWin, html)) {
               try {
-                win.location.href = fullUrl;
+                blankWin.location.href = fullUrl;
               } catch {
                 // ignore
               }
@@ -390,13 +339,21 @@ export function launchFullScreenGame(forceNewTab = false): LaunchResult {
       const blobUrl = URL.createObjectURL(blob);
       lastBlobUrl = blobUrl;
 
-      // Try window.open with blobUrl directly
-      const win = window.open(blobUrl, '_blank');
-      if (win) {
-        return 'tab-opened';
+      // Open an about:blank full-screen tab populated with the latest bundle
+      const blankWin = window.open('about:blank', '_blank');
+      if (blankWin) {
+        if (writeIntoBlankWindow(blankWin, readyHtml)) {
+          return 'tab-opened';
+        }
+        try {
+          blankWin.location.href = blobUrl;
+          return 'tab-opened';
+        } catch {
+          // Fall through to blob fallback
+        }
       }
 
-      // Fallback: programmatic anchor click
+      // Fallback: programmatic anchor click with blob URL
       const a = document.createElement('a');
       a.href = blobUrl;
       a.target = '_blank';

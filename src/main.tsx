@@ -11,11 +11,11 @@ if (typeof window !== 'undefined') {
     const existingIcons = document.querySelectorAll('link[rel="icon"], link[rel="shortcut icon"]');
     existingIcons.forEach((el) => {
       const href = el.getAttribute('href') || '';
-      if (!href.startsWith('data:image/svg+xml')) {
+      if (!href.startsWith('data:image/')) {
         el.remove();
       }
     });
-    if (!document.querySelector('link[rel="icon"][href^="data:image/svg+xml"]')) {
+    if (!document.querySelector('link[rel="icon"][href^="data:image/"]')) {
       const link = document.createElement('link');
       link.rel = 'icon';
       link.type = 'image/svg+xml';
