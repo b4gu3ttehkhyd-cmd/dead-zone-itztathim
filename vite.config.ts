@@ -81,10 +81,28 @@ export default defineConfig(({command}) => {
         },
         workbox: {
           maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          skipWaiting: true,
+          clientsClaim: true,
+          cleanupOutdatedCaches: true,
+          // Precache static icons/fonts only; serve the single-file HTML app shell NetworkFirst
+          // so players always receive new updates immediately on first load (including in Google Sites)
+          // while still falling back to the cached shell when offline.
+          globPatterns: ['**/*.{ico,png,svg,woff,woff2}'],
           globIgnores: ['**/assets/aistudio/**'],
-          navigateFallbackDenylist: [/^\/api\//, /^\/__dz_standalone\.html/],
+          navigateFallback: null,
           runtimeCaching: [
+            {
+              urlPattern: ({request, url}) =>
+                request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html',
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'dz3d-app-shell',
+                networkTimeoutSeconds: 4,
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
