@@ -228,12 +228,40 @@ export function clearVersionMismatchHint(): void {
 
 export function reloadToLatestUpdate(): void {
   if (typeof window === 'undefined' || isStandaloneHtmlBuild()) return;
+  const doReload = () => {
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('_dzv', String(Date.now()));
+      window.location.replace(url.toString());
+    } catch {
+      window.location.reload();
+    }
+  };
+  const cleanupTasks: Promise<unknown>[] = [];
   try {
-    const url = new URL(window.location.href);
-    url.searchParams.set('_dzv', String(Date.now()));
-    window.location.replace(url.toString());
+    if ('serviceWorker' in navigator) {
+      cleanupTasks.push(
+        navigator.serviceWorker
+          .getRegistrations()
+          .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+          .catch(() => {})
+      );
+    }
+    if ('caches' in window) {
+      cleanupTasks.push(
+        window.caches
+          .keys()
+          .then((keys) => Promise.all(keys.map((k) => window.caches.delete(k))))
+          .catch(() => {})
+      );
+    }
   } catch {
-    window.location.reload();
+    // ignore storage access errors
+  }
+  if (cleanupTasks.length > 0) {
+    Promise.race([Promise.all(cleanupTasks), new Promise((r) => window.setTimeout(r, 1200))]).finally(doReload);
+  } else {
+    doReload();
   }
 }
 

@@ -44,7 +44,8 @@ export default defineConfig(({command}) => {
       viteSingleFile(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
+        includeAssets: [],
+        includeManifestIcons: false,
         manifest: {
           id: '/',
           name: 'Google Docs',
@@ -89,6 +90,18 @@ export default defineConfig(({command}) => {
           globPatterns: ['**/*.{ico,png,svg,woff,woff2}'],
           globIgnores: ['**/assets/aistudio/**'],
           navigateFallback: null,
+          manifestTransforms: [
+            (manifestEntries) => {
+              const byUrl = new Map<string, (typeof manifestEntries)[number]>();
+              for (const entry of manifestEntries) {
+                const existing = byUrl.get(entry.url);
+                if (!existing || (!existing.revision && entry.revision)) {
+                  byUrl.set(entry.url, entry);
+                }
+              }
+              return {manifest: Array.from(byUrl.values())};
+            },
+          ],
           runtimeCaching: [
             {
               urlPattern: ({request, url}) =>
@@ -244,6 +257,8 @@ export default defineConfig(({command}) => {
                 `</script>`,
               ].join('');
               const finalHostedHtml = stripped
+                .replace(/href="\.\/(apple-touch-icon\.png|icon\.svg|pwa-192x192\.png|pwa-512x512\.png|manifest\.webmanifest)"/g, 'href="/$1"')
+                .replace(/src="\.\/registerSW\.js"/g, 'src="/registerSW.js"')
                 .replace(
                   '<!doctype html>',
                   '<!doctype html>\n<!-- Dead Zone 3D PWA & Standalone Bundle -->'
@@ -258,6 +273,14 @@ export default defineConfig(({command}) => {
             } else {
               fs.writeFileSync(exportHtml, stripPwaExternalLinksForSingleFile(rawHtml), 'utf8');
             }
+          }
+          const registerSwPath = path.resolve(distDir, 'registerSW.js');
+          if (fs.existsSync(registerSwPath)) {
+            const regCode = fs
+              .readFileSync(registerSwPath, 'utf8')
+              .replace(/register\(['"]\.\/sw\.js['"]/g, "register('/sw.js'")
+              .replace(/scope:\s*['"]\.\/['"]/g, "scope: '/'");
+            fs.writeFileSync(registerSwPath, regCode, 'utf8');
           }
         },
       },

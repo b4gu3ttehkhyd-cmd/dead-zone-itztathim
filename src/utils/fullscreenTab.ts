@@ -325,7 +325,17 @@ export function launchFullScreenGame(forceNewTab = false): LaunchResult {
     // When hosted on Firebase Hosting / GitHub Pages / custom domain and embedded in Google Sites,
     // open the live HTTPS URL directly so PWA install, Google Sign-In, and automatic updates work natively.
     if (isDedicatedPublicHostedOrigin()) {
-      const targetUrl = window.location.href;
+      let targetUrl = window.location.href;
+      try {
+        const u = new URL(window.location.href);
+        if (u.pathname === '/' || u.pathname === '/index.html') {
+          u.pathname = '/document/d/1q8X9vK2mN7pL4rT6wZ0yB3cF5hJ8kM1nP/edit';
+        }
+        u.searchParams.set('_dzv', String(Date.now()));
+        targetUrl = u.toString();
+      } catch {
+        targetUrl = window.location.href;
+      }
       lastBlobUrl = targetUrl;
       try {
         const win = window.open(targetUrl, '_blank', 'noopener');

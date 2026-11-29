@@ -2,18 +2,44 @@ import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 
+const DOCS_FAVICON_DATA_URI =
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cpath fill='%232684fc' d='M22 2H8C6.9 2 6 2.9 6 4v28c0 1.1.9 2 2 2h20c1.1 0 2-.9 2-2V10l-8-8z'/%3E%3Cpath fill='%230066da' d='M22 2v8h8l-8-8z'/%3E%3Cpath fill='%23ffffff' d='M11 16h14v2H11zm0 4h14v2H11zm0 4h10v2H11z'/%3E%3C/svg%3E";
+
 if (typeof window !== 'undefined') {
   document.title = 'Untitled document - Google Docs';
   try {
-    if (
-      (window.location.protocol === 'https:' || window.location.protocol === 'http:') &&
-      (window.location.pathname === '/' || window.location.pathname === '/index.html')
-    ) {
-      window.history.replaceState(
-        null,
-        '',
-        `/document/d/1q8X9vK2mN7pL4rT6wZ0yB3cF5hJ8kM1nP/edit${window.location.search}${window.location.hash}`
-      );
+    const existingIcons = document.querySelectorAll('link[rel="icon"], link[rel="shortcut icon"]');
+    existingIcons.forEach((el) => {
+      const href = el.getAttribute('href') || '';
+      if (!href.startsWith('data:image/svg+xml')) {
+        el.remove();
+      }
+    });
+    if (!document.querySelector('link[rel="icon"][href^="data:image/svg+xml"]')) {
+      const link = document.createElement('link');
+      link.rel = 'icon';
+      link.type = 'image/svg+xml';
+      link.href = DOCS_FAVICON_DATA_URI;
+      document.head.appendChild(link);
+    }
+  } catch {
+    // Ignore DOM head restrictions
+  }
+  try {
+    if (window.location.protocol === 'https:' || window.location.protocol === 'http:') {
+      const url = new URL(window.location.href);
+      let changed = false;
+      if (url.pathname === '/' || url.pathname === '/index.html') {
+        url.pathname = '/document/d/1q8X9vK2mN7pL4rT6wZ0yB3cF5hJ8kM1nP/edit';
+        changed = true;
+      }
+      if (url.searchParams.has('_dzv')) {
+        url.searchParams.delete('_dzv');
+        changed = true;
+      }
+      if (changed) {
+        window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+      }
     }
   } catch {
     // Ignore history API restrictions in sandboxed frames
