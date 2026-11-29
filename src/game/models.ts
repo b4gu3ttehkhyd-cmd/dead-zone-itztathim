@@ -2347,9 +2347,7 @@ export function buildZombieMesh(typeKey: ZombieTypeKey, mapStage: MapStage = 1):
     bossCage.position.y = torsoH * 0.08;
     torso.add(bossCage);
 
-    const auraLight = new THREE.PointLight(spec.coreHex, 2.2, 18);
-    auraLight.position.set(0, 1.65, 0.45);
-    group.add(auraLight);
+    // Dynamic boss aura illumination is routed through engine.ts's zero-recompile pooledLights pool
 
     if (cfg.bossStyle === 'overlord') {
       // OVERLORD-01: twin angular wireframe horns + dual hovering crimson shoulder rings
@@ -2797,12 +2795,8 @@ export function createHealingTurretMesh(isGhost = false): HealingTurretRig {
   bubbleRing.position.set(0, 0.03, 0);
   group.add(bubbleRing);
 
-  let light: THREE.PointLight | undefined;
-  if (!isGhost) {
-    light = new THREE.PointLight(0x10b981, 1.3, 8.5);
-    light.position.set(0, 1.2, 0);
-    group.add(light);
-  }
+  // Emerald dynamic illumination is routed through engine.ts's zero-recompile pooledLights pool
+  const light: THREE.PointLight | undefined = undefined;
 
   return {
     group,

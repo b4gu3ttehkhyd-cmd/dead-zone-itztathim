@@ -1,9 +1,9 @@
 import type { CoopChatMessage, MultiplayerLobbyState } from './multiplayerTypes';
 
-export const GAME_UPDATE_NUMBER = 67;
+export const GAME_UPDATE_NUMBER = 68;
 export const GAME_VERSION_LABEL = `v.${GAME_UPDATE_NUMBER}`;
 export const GAME_UPDATE_TITLE =
-  'Update #67: 10s Sector Prep Countdown, Aero Flight Cooldown & Version Guard';
+  'Update #68: Healing Bot Full Pathfinding & Major FPS Engine Optimization';
 
 export type VersionMismatchSource = 'cloud' | 'server' | 'coop_host' | 'coop_guest' | 'admin_preview';
 

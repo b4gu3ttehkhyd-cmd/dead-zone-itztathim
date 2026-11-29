@@ -13,16 +13,16 @@ export interface GameUpdateSection {
 export const LATEST_UPDATE_HEADLINE = GAME_UPDATE_TITLE;
 
 export const LATEST_UPDATE_HIGHLIGHTS: string[] = [
-  'Wrong-Update Version Guard: Automatically alerts players running an outdated browser tab, standalone HTML file, or mismatched Co-op build so everyone stays synced on the latest update.',
-  '10-Second New Sector Prep Countdown: Gives squads 10 seconds to orient and position whenever entering a new map (skippable early with [K]).',
-  'Aero Flight Cooldown Upgrades, 30s Traps & Healbot Balance: Added a 5-level Aero Flight cooldown upgrade (60s → 30s), cut Sector Trap cooldowns to 30s, and slightly tuned down Healing Turret rate.',
+  'Healing Bot Full FlowField Pathfinding: Zombies targeting a Healing Turret now use the exact same doorway-aware BFS FlowField and elevated ramp/catwalk routing as they do for players—so they navigate cleanly around buildings, cover, doors, and rooftops without ever getting stuck.',
+  'Major FPS & Frame-Time Engine Upgrade (Zero Features Removed): Added 2D spatial hash grids for obstacle collision & line-of-sight, a single-draw-call pooled InstancedMesh particle engine, zero-recompile dynamic light pooling for Bosses & Healing Turrets, cached FX materials, staggered distant AI LOS checks, and smoother HUD/lighting cadences.',
+  'Smoother High-Wave Combat: Eliminated mid-wave shader compilation stutters when placing Healing Turrets or spawning Bosses, removed per-frame DOM layout reads on floating damage numbers, and improved adaptive resolution scaling for steady frame rates across every sector.',
 ];
 
 export const LATEST_BUG_FIXES: string[] = [
-  'Fixed Co-op Host Save & Save & Leave occasionally getting stuck on "Saving..." forever and failing to leave by bounding Firestore queue/delete timeouts, clearing stale auto-save backlogs, and guaranteeing Save & Leave exits cleanly.',
-  'Fixed Co-op Host saves evicting squadmates or failing validation when an Admin joined mid-match or cached teammate counts reached 4+.',
-  'Fixed Healing Turrets turning into C4 mines over Co-op sync, missing from late-joiner snapshots, and resetting on save/load.',
-  'Fixed camera snapping straight up on game start, Admin Quick Join dialing invalid peer IDs, and save deletion clearing equipped Operator Titles.',
+  'Fixed zombies getting stuck on walls, doorways, cover, and ramps when trying to reach an active Healing Turret by giving every placed Healing Turret its own full FlowField & ramp pathing graph.',
+  'Fixed Outdoor Room Guard directional oscillation when zombies targeting a Healing Bot brushed past a building perimeter.',
+  'Fixed mid-wave FPS drops and micro-stutters caused by runtime PointLight shader recompiles on Boss spawns & Healing Turrets, per-particle mesh churn, and full-map obstacle scans.',
+  'Fixed Co-op Host Save & Save & Leave hangs, Healing Turret Co-op sync, and HUD 60Hz burst re-render lag.',
 ];
 
 export const BUG_FIX_HEADLINE = 'Complete Bug Fixes Log (From the Start)';
@@ -92,6 +92,19 @@ export const BUG_FIX_SECTIONS: GameUpdateSection[] = [
 ];
 
 export const GAME_UPDATE_SECTIONS: GameUpdateSection[] = [
+  {
+    id: 'update-68-healbot-pathfinding-fps',
+    category: 'UPDATE #68 · AI PATHFINDING & FPS ENGINE UPGRADE',
+    title: 'Healing Bot Full FlowField Pathfinding & Major FPS Optimization',
+    summary:
+      'Gave zombies targeting Healing Turrets the exact same doorway-aware BFS FlowField & ramp pathfinding as players, alongside a comprehensive engine-level FPS upgrade keeping 100% of features intact.',
+    changes: [
+      'Healing Bot Full FlowField Pathfinding: Every active Healing Turret now uses a lazily-cached FlowField sharing the sector walkability & doorway grid (including multi-goal elevated ramp/catwalk routing), so Specters never get stuck on walls, doorways, cover, or ramps trying to reach a Healing Bot.',
+      '2D Spatial Hash Grids for Collision & LOS: Upgraded obstacle collision and 3D line-of-sight queries from full-map scans to uniform spatial hash grids with fast 2D DDA ray traversal, drastically reducing CPU load on late waves and Sector 7.',
+      'Single-Draw-Call Instanced Particle Pool & Zero-Recompile Lighting: Replaced per-particle mesh/object churn with a pre-allocated 160-slot InstancedMesh pool (1 draw call, zero GC) and routed Boss & Healing Turret glows through the zero-recompile 4-slot PointLight pool to eliminate mid-wave shader stutters.',
+      'Smarter Frame Cadences & Zero Layout Thrash: Cached FX fade materials and viewport dimensions, skipped hidden HP-bar matrix math, staggered distant zombie LOS & auto-turret rescans, paused WebGL rendering on hidden tabs, and capped non-critical HUD bursts for consistently higher FPS.',
+    ],
+  },
   {
     id: 'update-67-prep-flight-traps-version-guard',
     category: 'UPDATE #67 · BALANCE, PREP COUNTDOWN & VERSION GUARD',

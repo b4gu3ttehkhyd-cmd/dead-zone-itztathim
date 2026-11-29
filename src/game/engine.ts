@@ -74,7 +74,7 @@ import {
   ZOMBIE_TYPES,
   ZombieTypeKey,
 } from './config';
-import { buildWorldMaps, ExplosiveBarrel, InteractiveDoor, WorldMaps, WorldTrap, ZipLine } from './maps';
+import { buildWorldMaps, ExplosiveBarrel, FlowFieldNav, InteractiveDoor, WorldMaps, WorldTrap, ZipLine } from './maps';
 import {
   animateSwatNameplate,
   buildWeaponViewmodel,
@@ -158,6 +158,8 @@ interface ZombieEntity {
   clientVelX?: number;
   clientVelZ?: number;
   clientNetMs?: number;
+  cachedHasLOS?: boolean;
+  losTargetKey?: string;
 }
 
 interface DyingZombie {
@@ -191,6 +193,7 @@ interface TransientFx {
   baseScaleX?: number;
   baseScaleZ?: number;
   fade?: boolean;
+  fadeMats?: THREE.Material[];
   easeOut?: boolean;
   vel?: THREE.Vector3;
   spinVel?: THREE.Vector3;
@@ -250,6 +253,7 @@ interface TurretEntity {
   heat: number;
   overheated: boolean;
   targetYaw: number;
+  cachedTargetId?: number;
   pendingLocalUntil?: number;
   placedAt?: number;
   resentOnce?: boolean;
@@ -490,9 +494,25 @@ export class DeadZoneEngine {
   private adaptivePixelRatio = 1;
   private adaptiveFpsAccum = 0;
   private adaptiveFpsFrames = 0;
-  private readonly poolTopIdx = [-1, -1, -1, -1];
+  private lightUpdateTick = 0;
+  private lastLightStage: MapStage | 0 = 0;
+  private simTick = 0;
+  private containerW = 1280;
+  private containerH = 720;
+  private lastEmittedScreen: HudSnapshot['screen'] | null = null;
+  private lastEmittedPointerLocked: boolean | null = null;
   private readonly poolTopDist = [Infinity, Infinity, Infinity, Infinity];
-  private readonly poolTopMult = [1, 1, 1, 1];
+  private readonly poolTopX = [0, 0, 0, 0];
+  private readonly poolTopY = [0, 0, 0, 0];
+  private readonly poolTopZ = [0, 0, 0, 0];
+  private readonly poolTopColor = [0xffffff, 0xffffff, 0xffffff, 0xffffff];
+  private readonly poolTopRange = [20, 20, 20, 20];
+  private readonly poolTopDecay = [1.25, 1.25, 1.25, 1.25];
+  private readonly poolTopIntensity = [0, 0, 0, 0];
+  private readonly healingTurretFlowFields = new Map<
+    string,
+    { field: FlowFieldNav; x: number; y: number; z: number; mapStage: MapStage; bakeGen: number }
+  >();
   private activeZipLine: {
     line: ZipLine;
     fromEnd: boolean;
@@ -783,6 +803,29 @@ export class DeadZoneEngine {
   private readonly particleMatCache = new Map<number, THREE.MeshBasicMaterial>();
   private readonly beamMatCache = new Map<number, THREE.MeshBasicMaterial>();
 
+  // Single-draw-call pooled InstancedMesh particle system (0 per-particle allocations or scene add/remove churn)
+  private static readonly MAX_PARTICLES = 160;
+  private readonly particleInstMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+  private particleMesh!: THREE.InstancedMesh;
+  private pActiveCount = 0;
+  private readonly pLife = new Float32Array(DeadZoneEngine.MAX_PARTICLES);
+  private readonly pPosX = new Float32Array(DeadZoneEngine.MAX_PARTICLES);
+  private readonly pPosY = new Float32Array(DeadZoneEngine.MAX_PARTICLES);
+  private readonly pPosZ = new Float32Array(DeadZoneEngine.MAX_PARTICLES);
+  private readonly pVelX = new Float32Array(DeadZoneEngine.MAX_PARTICLES);
+  private readonly pVelY = new Float32Array(DeadZoneEngine.MAX_PARTICLES);
+  private readonly pVelZ = new Float32Array(DeadZoneEngine.MAX_PARTICLES);
+  private readonly pRotX = new Float32Array(DeadZoneEngine.MAX_PARTICLES);
+  private readonly pRotY = new Float32Array(DeadZoneEngine.MAX_PARTICLES);
+  private readonly pRotZ = new Float32Array(DeadZoneEngine.MAX_PARTICLES);
+  private readonly pColorHex = new Uint32Array(DeadZoneEngine.MAX_PARTICLES);
+  private readonly pMat4 = new THREE.Matrix4();
+  private readonly pQuat = new THREE.Quaternion();
+  private readonly pEuler = new THREE.Euler();
+  private readonly pPosV = new THREE.Vector3();
+  private readonly pScaleV = new THREE.Vector3(1, 1, 1);
+  private readonly pCol = new THREE.Color();
+
   // Pre-allocated non-allocating explosion PointLight to prevent runtime shader compilation lag
   private readonly explosionLight = new THREE.PointLight(0xff2438, 0, 32, 1.35);
   private explosionLightTimer = 0;
@@ -916,7 +959,9 @@ export class DeadZoneEngine {
     }
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(72, container.clientWidth / Math.max(1, container.clientHeight), 0.05, 175);
+    this.containerW = Math.max(1, container.clientWidth || window.innerWidth);
+    this.containerH = Math.max(1, container.clientHeight || window.innerHeight);
+    this.camera = new THREE.PerspectiveCamera(72, this.containerW / this.containerH, 0.05, 175);
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: !this.isSoftwareGl && !this.isMobile,
@@ -926,7 +971,7 @@ export class DeadZoneEngine {
       ? 1
       : Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.0 : 1.25);
     this.renderer.setPixelRatio(this.adaptivePixelRatio);
-    this.renderer.setSize(container.clientWidth, container.clientHeight);
+    this.renderer.setSize(this.containerW, this.containerH);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.1;
@@ -1026,6 +1071,27 @@ export class DeadZoneEngine {
     this.localSwatRig.group.visible = false;
     this.scene.add(this.localSwatRig.group);
     this.scene.add(this.explosionLight);
+
+    // Pre-allocate single-draw-call InstancedMesh particle pool & initialize instanceColor once to avoid mid-wave shader recompile
+    this.particleMesh = new THREE.InstancedMesh(
+      this.particleGeo,
+      this.particleInstMat,
+      DeadZoneEngine.MAX_PARTICLES
+    );
+    this.particleMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.particleMesh.frustumCulled = false;
+    this.pCol.setHex(0xffffff);
+    for (let i = 0; i < DeadZoneEngine.MAX_PARTICLES; i++) {
+      this.particleMesh.setColorAt(i, this.pCol);
+    }
+    if (this.particleMesh.instanceColor) {
+      this.particleMesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+      this.particleMesh.instanceColor.needsUpdate = true;
+    }
+    this.particleMesh.count = 0;
+    this.particleMesh.visible = false;
+    this.scene.add(this.particleMesh);
+
     this.loadCamoProgress();
     this.localSwatCamo = this.weaponCamos.p17;
     this.setSwatRigWeapon(this.localSwatRig, 'p17', this.localSwatCamo);
@@ -1256,8 +1322,8 @@ export class DeadZoneEngine {
   private updateFloatingDamage(dt: number): void {
     if (this.floatingDmgNodes.length === 0) return;
     this.camera.updateMatrixWorld();
-    const w = this.container.clientWidth;
-    const h = this.container.clientHeight;
+    const w = this.containerW;
+    const h = this.containerH;
     for (let i = this.floatingDmgNodes.length - 1; i >= 0; i--) {
       const fn = this.floatingDmgNodes[i];
       fn.life -= dt;
@@ -9142,6 +9208,13 @@ export class DeadZoneEngine {
   private loop = (now: number): void => {
     if (this.disposed) return;
 
+    // Pause heavy WebGL & simulation work while browser tab is hidden to eliminate background GPU/CPU drain
+    if (typeof document !== 'undefined' && document.hidden) {
+      this.lastTime = now;
+      this.rafId = requestAnimationFrame(this.loop);
+      return;
+    }
+
     const dt = Math.min(0.05, (now - this.lastTime) / 1000);
     this.lastTime = now;
 
@@ -9198,85 +9271,136 @@ export class DeadZoneEngine {
     this.world.animatedProps.spores.rotation.y += dt * 0.03;
     this.world.animatedProps.mysteryBeam.rotation.y += dt * 1.2;
 
-    // Dynamic map-themed Day/Night cycle (120s full day + night rotation)
+    // Dynamic map-themed Day/Night cycle & Zero-recompile 4-slot PointLight pool (updated at 30 Hz or immediately on stage change)
     const pPos = this.playerPivot.position;
     if (this.dynamicLights && this.screen !== 'paused' && !this.devPanelOpen) {
       this.dayCyclePhase = (this.dayCyclePhase + dt / 120) % 1;
     }
-    this.currentNightFactor = this.world.updateDayNight(
-      this.dynamicLights ? this.dayCyclePhase : 0.72,
-      this.screen === 'menu' ? 0 : pPos.x,
-      this.screen === 'menu' ? 0 : pPos.z
-    );
-    if (this.isSoftwareGl) {
-      this.renderer.shadowMap.enabled = false;
-      this.world.dirLight.castShadow = false;
-    }
-
-    // Zero-recompile 4-slot dynamic PointLight pool: select the 4 closest lights on active map!
-    const lampNightScale = 0.42 + this.currentNightFactor * 0.92;
-    const lqScale = (0.4 + (this.lightQuality / 100) * 0.8) * lampNightScale;
-    const stageLights = this.world.stageLights[stg];
-    const pool = this.world.pooledLights;
-    const poolCap = this.lightQuality <= 10 ? 0 : this.lightQuality < 45 ? 2 : pool.length;
-    for (let k = 0; k < 4; k++) {
-      this.poolTopIdx[k] = -1;
-      this.poolTopDist[k] = Infinity;
-      this.poolTopMult[k] = 1;
-    }
-    for (let i = 0; i < stageLights.length; i++) {
-      const fl = stageLights[i];
-      let mult = 1.0;
-      if (fl.isFire) {
-        mult = 0.78 + Math.sin(tSec * 14 + fl.phase) * 0.15 + Math.sin(tSec * 27 + fl.phase * 2) * 0.12;
-      } else if (fl.isFaulty) {
-        mult = Math.sin(tSec * 9 + fl.phase) > -0.55 ? 1.0 : 0.12;
-      } else if (fl.isBeacon) {
-        mult = Math.sin(tSec * 3.2) > 0.2 ? 1.35 : 0.08;
-      } else {
-        mult = 0.92 + Math.sin(tSec * 2.4 + fl.phase) * 0.08;
+    this.lightUpdateTick++;
+    if ((this.lightUpdateTick & 1) === 0 || this.lastLightStage !== stg) {
+      this.lastLightStage = stg;
+      this.currentNightFactor = this.world.updateDayNight(
+        this.dynamicLights ? this.dayCyclePhase : 0.72,
+        this.screen === 'menu' ? 0 : pPos.x,
+        this.screen === 'menu' ? 0 : pPos.z
+      );
+      if (this.isSoftwareGl) {
+        this.renderer.shadowMap.enabled = false;
+        this.world.dirLight.castShadow = false;
       }
-      if (fl.halo) fl.halo.material.opacity = Math.min(1, 0.55 * mult + 0.15);
-      if (poolCap === 0) continue;
 
-      const cutoff = fl.distance + 14;
-      const dx = fl.x - pPos.x;
-      const dz = fl.z - pPos.z;
-      const dSq = dx * dx + dz * dz;
-      if (dSq > cutoff * cutoff) continue;
+      // Zero-recompile 4-slot dynamic PointLight pool: selects the 4 highest-priority nearby lights
+      // (sector fixtures + active Healing Turret emerald glow + active Boss aura glow) with ZERO shader recompiles!
+      const lampNightScale = 0.42 + this.currentNightFactor * 0.92;
+      const lqScale = (0.4 + (this.lightQuality / 100) * 0.8) * lampNightScale;
+      const stageLights = this.world.stageLights[stg];
+      const pool = this.world.pooledLights;
+      const poolCap = this.lightQuality <= 10 ? 0 : this.lightQuality < 45 ? 2 : pool.length;
+      for (let k = 0; k < 4; k++) {
+        this.poolTopDist[k] = Infinity;
+        this.poolTopIntensity[k] = 0;
+      }
 
-      // Insert into top-K closest slots (K <= 4) with zero allocations
-      if (dSq < this.poolTopDist[poolCap - 1]) {
+      const considerPooledLight = (
+        scoreSq: number,
+        lx: number,
+        ly: number,
+        lz: number,
+        colorHex: number,
+        range: number,
+        decay: number,
+        intensity: number
+      ) => {
+        if (poolCap === 0 || intensity <= 0.01) return;
+        if (scoreSq >= this.poolTopDist[poolCap - 1]) return;
         let pos = poolCap - 1;
-        while (pos > 0 && dSq < this.poolTopDist[pos - 1]) {
+        while (pos > 0 && scoreSq < this.poolTopDist[pos - 1]) {
           this.poolTopDist[pos] = this.poolTopDist[pos - 1];
-          this.poolTopIdx[pos] = this.poolTopIdx[pos - 1];
-          this.poolTopMult[pos] = this.poolTopMult[pos - 1];
+          this.poolTopX[pos] = this.poolTopX[pos - 1];
+          this.poolTopY[pos] = this.poolTopY[pos - 1];
+          this.poolTopZ[pos] = this.poolTopZ[pos - 1];
+          this.poolTopColor[pos] = this.poolTopColor[pos - 1];
+          this.poolTopRange[pos] = this.poolTopRange[pos - 1];
+          this.poolTopDecay[pos] = this.poolTopDecay[pos - 1];
+          this.poolTopIntensity[pos] = this.poolTopIntensity[pos - 1];
           pos--;
         }
-        this.poolTopDist[pos] = dSq;
-        this.poolTopIdx[pos] = i;
-        this.poolTopMult[pos] = mult;
+        this.poolTopDist[pos] = scoreSq;
+        this.poolTopX[pos] = lx;
+        this.poolTopY[pos] = ly;
+        this.poolTopZ[pos] = lz;
+        this.poolTopColor[pos] = colorHex;
+        this.poolTopRange[pos] = range;
+        this.poolTopDecay[pos] = decay;
+        this.poolTopIntensity[pos] = intensity;
+      };
+
+      for (let i = 0; i < stageLights.length; i++) {
+        const fl = stageLights[i];
+        let mult = 1.0;
+        if (fl.isFire) {
+          mult = 0.78 + Math.sin(tSec * 14 + fl.phase) * 0.15 + Math.sin(tSec * 27 + fl.phase * 2) * 0.12;
+        } else if (fl.isFaulty) {
+          mult = Math.sin(tSec * 9 + fl.phase) > -0.55 ? 1.0 : 0.12;
+        } else if (fl.isBeacon) {
+          mult = Math.sin(tSec * 3.2) > 0.2 ? 1.35 : 0.08;
+        } else {
+          mult = 0.92 + Math.sin(tSec * 2.4 + fl.phase) * 0.08;
+        }
+        if (fl.halo) fl.halo.material.opacity = Math.min(1, 0.55 * mult + 0.15);
+        if (poolCap === 0) continue;
+
+        const cutoff = fl.distance + 14;
+        const dx = fl.x - pPos.x;
+        const dz = fl.z - pPos.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq > cutoff * cutoff) continue;
+
+        considerPooledLight(dSq, fl.x, fl.y, fl.z, fl.colorHex, fl.distance, fl.decay, fl.baseIntensity * mult * lqScale);
       }
-    }
-    for (let k = 0; k < pool.length; k++) {
-      const pl = pool[k];
-      const idx = k < poolCap ? this.poolTopIdx[k] : -1;
-      if (idx === -1) {
-        pl.intensity = 0;
-      } else {
-        const fl = stageLights[idx];
-        pl.position.set(fl.x, fl.y, fl.z);
-        pl.color.setHex(fl.colorHex);
-        pl.distance = fl.distance;
-        pl.decay = fl.decay;
-        pl.intensity = fl.baseIntensity * this.poolTopMult[k] * lqScale;
+
+      if (poolCap > 0) {
+        // Active Healing Turrets: emerald illumination via pool (zero shader recompiles!)
+        for (let hi = 0; hi < this.healingTurrets.length; hi++) {
+          const ht = this.healingTurrets[hi];
+          if (ht.mapStage !== stg || ht.hp <= 0 || ht.disabled) continue;
+          const dx = ht.pos.x - pPos.x;
+          const dz = ht.pos.z - pPos.z;
+          const dSq = dx * dx + dz * dz;
+          if (dSq > 576) continue;
+          considerPooledLight(dSq * 0.65, ht.pos.x, ht.pos.y + 1.2, ht.pos.z, 0x10b981, 9.5, 1.4, 1.35);
+        }
+        // Active Bosses: dynamic boss aura illumination via pool (zero shader recompiles!)
+        for (let zi = 0; zi < this.zombies.length; zi++) {
+          const z = this.zombies[zi];
+          if (!z.isBoss || z.hp <= 0) continue;
+          const zp = z.rig.group.position;
+          const dx = zp.x - pPos.x;
+          const dz = zp.z - pPos.z;
+          const dSq = dx * dx + dz * dz;
+          if (dSq > 1024) continue;
+          considerPooledLight(dSq * 0.55, zp.x, zp.y + 1.65, zp.z, ZOMBIE_TYPES[z.typeKey].eyeColor, 18, 1.3, 2.2);
+        }
+      }
+
+      for (let k = 0; k < pool.length; k++) {
+        const pl = pool[k];
+        if (k >= poolCap || this.poolTopIntensity[k] <= 0.01) {
+          pl.intensity = 0;
+        } else {
+          pl.position.set(this.poolTopX[k], this.poolTopY[k], this.poolTopZ[k]);
+          pl.color.setHex(this.poolTopColor[k]);
+          pl.distance = this.poolTopRange[k];
+          pl.decay = this.poolTopDecay[k];
+          pl.intensity = this.poolTopIntensity[k];
+        }
       }
     }
 
-    // Animate all doors on active map (smooth open/close, zombie-bash shudder, and broken spring swing-open!)
-    for (const d of this.world.doors) {
-      if (d.mapStage !== this.mapStage) continue;
+    // Animate only doors on the active map (skips all 6 hidden sectors!)
+    const activeDoors = this.world.stageDoors[stg];
+    for (let di = 0; di < activeDoors.length; di++) {
+      const d = activeDoors[di];
       if (d.damageShake > 0) d.damageShake = Math.max(0, d.damageShake - dt * 1.4);
 
       if (d.isBroken) {
@@ -9317,14 +9441,14 @@ export class DeadZoneEngine {
       if (!this.isSoftwareGl) {
         this.adaptiveFpsFrames++;
         this.adaptiveFpsAccum += dt;
-        if (this.adaptiveFpsAccum >= 1.5) {
+        if (this.adaptiveFpsAccum >= 1.0) {
           const avgFps = this.adaptiveFpsFrames / this.adaptiveFpsAccum;
           this.adaptiveFpsFrames = 0;
           this.adaptiveFpsAccum = 0;
           const maxDpr = Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.0 : 1.25);
           let nextDpr = this.adaptivePixelRatio;
-          if (avgFps < 44 && nextDpr > 0.72) {
-            nextDpr = Math.max(0.72, Math.round((nextDpr - 0.1) * 100) / 100);
+          if (avgFps < 48 && nextDpr > 0.65) {
+            nextDpr = Math.max(0.65, Math.round((nextDpr - 0.1) * 100) / 100);
           } else if (avgFps >= 57 && nextDpr < maxDpr) {
             nextDpr = Math.min(maxDpr, Math.round((nextDpr + 0.06) * 100) / 100);
           }
@@ -9359,9 +9483,13 @@ export class DeadZoneEngine {
     this.hudSyncAccum += dt;
     const hudInterval =
       this.screen === 'playing' || this.screen === 'shop' || this.screen === 'npc' ? 0.09 : 0.45;
-    if (this.hudDirty || this.hudSyncAccum >= hudInterval) {
+    const immediateHudChange =
+      this.lastEmittedScreen !== this.screen || this.lastEmittedPointerLocked !== this.pointerLocked;
+    if (immediateHudChange || (this.hudDirty && this.hudSyncAccum >= 0.045) || this.hudSyncAccum >= hudInterval) {
       this.hudSyncAccum = 0;
       this.hudDirty = false;
+      this.lastEmittedScreen = this.screen;
+      this.lastEmittedPointerLocked = this.pointerLocked;
       this.emitHud();
     }
 
@@ -10752,7 +10880,59 @@ export class DeadZoneEngine {
     }
   }
 
+  /**
+   * Returns a lazily-baked FlowFieldNav targeting a stationary Healing Turret.
+   * Shares the master FlowFieldNav's baked walkability/house grid (zero re-bake cost) and runs the exact
+   * same ground or multi-goal elevated ramp BFS that zombies use for the player, computed once per turret!
+   */
+  private getHealingTurretFlowField(ht: HealingTurretEntity): FlowFieldNav {
+    const master = this.world.flowField;
+    const bakeGen = master.getBakeGen();
+    const existing = this.healingTurretFlowFields.get(ht.id);
+    if (
+      existing &&
+      existing.mapStage === this.mapStage &&
+      existing.bakeGen === bakeGen &&
+      Math.abs(existing.x - ht.pos.x) <= 0.25 &&
+      Math.abs(existing.y - ht.pos.y) <= 0.25 &&
+      Math.abs(existing.z - ht.pos.z) <= 0.25
+    ) {
+      return existing.field;
+    }
+
+    const field = existing ? existing.field : new FlowFieldNav(master);
+    field.syncStaticGridFrom(master);
+    if (ht.pos.y > 1.25) {
+      const connectedGroundRamps = getConnectedRampGoals(
+        this.world.walkableSurfaces[this.mapStage],
+        ht.pos.x,
+        ht.pos.z,
+        ht.pos.y
+      ).filter((g) => g.yLow <= 0.75);
+      if (connectedGroundRamps.length > 0) {
+        field.updateMultiGoal(
+          connectedGroundRamps.map((g) => ({ x: g.entryX, z: g.entryZ, cost: g.cost })),
+          true
+        );
+      } else {
+        field.update(ht.pos.x, ht.pos.z, true, true);
+      }
+    } else {
+      field.update(ht.pos.x, ht.pos.z, true, false);
+    }
+    this.healingTurretFlowFields.set(ht.id, {
+      field,
+      x: ht.pos.x,
+      y: ht.pos.y,
+      z: ht.pos.z,
+      mapStage: this.mapStage,
+      bakeGen,
+    });
+    return field;
+  }
+
   private updateZombies(dt: number, timeFrozen: boolean): void {
+    this.simTick++;
     const pPos = this.playerPivot.position;
     const camPos = this.camera.getWorldPosition(this.tmpV3);
     const nowMs = performance.now();
@@ -10766,9 +10946,12 @@ export class DeadZoneEngine {
 
       const zPos = z.rig.group.position;
 
-      // Billboarding HP bar
-      z.rig.hpBarBg.lookAt(camPos);
-      z.rig.hpBarBg.visible = z.hp < z.maxHp || z.isBoss;
+      // Billboarding HP bar (skip lookAt matrix math when hidden!)
+      const showHpBar = z.hp < z.maxHp || z.isBoss;
+      z.rig.hpBarBg.visible = showHpBar;
+      if (showHpBar) {
+        z.rig.hpBarBg.lookAt(camPos);
+      }
 
       // Hit flash recovery
       if (z.hitFlash > 0) {
@@ -10923,7 +11106,28 @@ export class DeadZoneEngine {
       const dist = Math.hypot(dx, dz) || 0.001;
       const dyTarget = Math.abs(targetVec.y - zPos.y);
       const dyGround = Math.abs(targetVec.y - zGroundY);
-      const hasLOS = dist < 24 && this.hasLineOfSight(zPos, targetVec, 0, true);
+      // Stagger LOS checks for distant zombies (> 9m) every 3 frames while keeping close-range LOS 100% live every frame
+      const losKey = targetingHealingTurret
+        ? `ht:${targetingHealingTurret.id}`
+        : targetingNpc
+          ? 'npc'
+          : targetingActiveTrap
+            ? 'trap'
+            : targetRemoteId
+              ? `rp:${targetRemoteId}`
+              : 'p';
+      let hasLOS: boolean;
+      if (dist >= 24) {
+        hasLOS = false;
+        z.cachedHasLOS = false;
+        z.losTargetKey = losKey;
+      } else if (dist <= 9 || z.losTargetKey !== losKey || z.cachedHasLOS === undefined || (z.id + this.simTick) % 3 === 0) {
+        hasLOS = this.hasLineOfSight(zPos, targetVec, 0, true);
+        z.cachedHasLOS = hasLOS;
+        z.losTargetKey = losKey;
+      } else {
+        hasLOS = z.cachedHasLOS;
+      }
 
       // Bidirectional 3D Ramp & Elevated Catwalk/Skybridge AI:
       // - Climbs UP ramps (staging 1.35m in front of ramp mouth first!) when target is upstairs
@@ -10957,6 +11161,12 @@ export class DeadZoneEngine {
         !targetingActiveTrap &&
         (!targetRemoteId ||
           (this.localDowned && Math.hypot(targetX - this.lastFlowX, targetZ - this.lastFlowZ) < 2.2));
+      // Use the Healing Turret's own full BFS FlowField (identical to player pathfinding!) when targeting a Healing Bot
+      const activeFlowField = targetingHealingTurret
+        ? this.getHealingTurretFlowField(targetingHealingTurret)
+        : targetIsFlowGoal
+          ? this.world.flowField
+          : null;
 
       if (rampWp) {
         const rdx = rampWp.x - zPos.x;
@@ -10969,10 +11179,10 @@ export class DeadZoneEngine {
           usingFlowField = true;
           z.flankTimer = 0;
         } else if (
-          targetIsFlowGoal &&
+          activeFlowField &&
           zPos.y < 1.8 &&
           targetVec.y > zPos.y + 1.15 &&
-          this.world.flowField.sample(zPos.x, zPos.z, this.flowScratch)
+          activeFlowField.sample(zPos.x, zPos.z, this.flowScratch)
         ) {
           // Follow the multi-goal ramp FlowField cleanly around all buildings, walls, and out of doorways straight to the ramp mouth
           moveX = this.flowScratch.x;
@@ -10993,12 +11203,12 @@ export class DeadZoneEngine {
       } else {
         const mustPathfind = !hasLOS || dist > 2.4 || differentHouseSide;
         if (mustPathfind) {
-          if (targetIsFlowGoal && zPos.y < 1.8 && this.world.flowField.sample(zPos.x, zPos.z, this.flowScratch)) {
+          if (activeFlowField && zPos.y < 1.8 && activeFlowField.sample(zPos.x, zPos.z, this.flowScratch)) {
             moveX = this.flowScratch.x;
             moveZ = this.flowScratch.z;
             usingFlowField = true;
           } else if (differentHouseSide) {
-            // Explicit perimeter-around-wall doorway staging/exit routing when flow field is unavailable or target is NPC/turret/remote player/trap
+            // Explicit perimeter-around-wall doorway staging/exit routing when flow field is unavailable or target is NPC/remote player/trap
             const exitHouse = zombieHouse ?? targetHouse;
             if (exitHouse && this.computeHouseDoorWayVector(exitHouse, zPos.x, zPos.z, targetX, targetZ, zombieHouse !== null, this.flowScratch)) {
               moveX = this.flowScratch.x;
@@ -11031,11 +11241,12 @@ export class DeadZoneEngine {
       if (dist > stopDist || !hasLOS || dyTarget > 1.35 || dyGround > 1.35) {
         let stepX = moveX * spd * dt;
         let stepZ = moveZ * spd * dt;
-        // 100% Outdoor Room Guard: when both zombie and player are outside, NEVER step inside any room/hangar!
+        // 100% Outdoor Room Guard: when both zombie and target are outside, NEVER step inside any room/hangar!
         if (zombieHouse === null && targetHouse === null && zPos.y < 1.8 && !(rampWp && rampWp.climbing)) {
           const enteredHouse = this.getHouseZoneAt(zPos.x + stepX, zPos.z + stepZ);
           if (enteredHouse !== null) {
-            if (this.world.flowField.sample(zPos.x, zPos.z, this.flowScratch)) {
+            const guardFlow = activeFlowField ?? this.world.flowField;
+            if (guardFlow.sample(zPos.x, zPos.z, this.flowScratch)) {
               moveX = this.flowScratch.x;
               moveZ = this.flowScratch.z;
               stepX = moveX * spd * dt;
@@ -11439,14 +11650,32 @@ export class DeadZoneEngine {
       if (timeFrozen) continue;
       let bestZ: ZombieEntity | null = null;
       let bestDSq = 676;
-      for (let zi = 0; zi < this.zombies.length; zi++) {
-        const z = this.zombies[zi];
-        if (z.hp <= 0) continue;
-        const dSq = z.rig.group.position.distanceToSquared(t.pos);
-        if (dSq < bestDSq && this.hasLineOfSight(t.pos, z.rig.group.position)) {
-          bestDSq = dSq;
-          bestZ = z;
+      // Fast-path: reuse locked alive target if still in range with LOS; full scan every 3 frames or when target drops
+      const rescanAll = (this.simTick + ti) % 3 === 0 || t.cachedTargetId === undefined;
+      if (!rescanAll && t.cachedTargetId !== undefined) {
+        for (let zi = 0; zi < this.zombies.length; zi++) {
+          const z = this.zombies[zi];
+          if (z.id === t.cachedTargetId && z.hp > 0) {
+            const dSq = z.rig.group.position.distanceToSquared(t.pos);
+            if (dSq < 676 && this.hasLineOfSight(t.pos, z.rig.group.position)) {
+              bestZ = z;
+              bestDSq = dSq;
+            }
+            break;
+          }
         }
+      }
+      if (!bestZ) {
+        for (let zi = 0; zi < this.zombies.length; zi++) {
+          const z = this.zombies[zi];
+          if (z.hp <= 0) continue;
+          const dSq = z.rig.group.position.distanceToSquared(t.pos);
+          if (dSq < bestDSq && this.hasLineOfSight(t.pos, z.rig.group.position)) {
+            bestDSq = dSq;
+            bestZ = z;
+          }
+        }
+        t.cachedTargetId = bestZ ? bestZ.id : undefined;
       }
       if (bestZ) {
         const bzPos = bestZ.rig.group.position;
@@ -11523,7 +11752,7 @@ export class DeadZoneEngine {
           ht.healFxAccum = (ht.healFxAccum || 0) + dt;
           if (ht.healFxAccum >= 0.16) {
             ht.healFxAccum = 0;
-            this.spawnParticles(new THREE.Vector3(pPos.x, pPos.y + 0.9, pPos.z), 0x10b981, 3);
+            this.spawnParticles(this.tmpV6.set(pPos.x, pPos.y + 0.9, pPos.z), 0x10b981, 3);
           }
         }
       }
@@ -11548,6 +11777,20 @@ export class DeadZoneEngine {
             }
           }
         }
+      }
+    }
+
+    // Prune stale Healing Turret FlowField cache entries after turret removal/pickup
+    if (this.healingTurretFlowFields.size > this.healingTurrets.length) {
+      for (const id of this.healingTurretFlowFields.keys()) {
+        let alive = false;
+        for (let hi = 0; hi < this.healingTurrets.length; hi++) {
+          if (this.healingTurrets[hi].id === id) {
+            alive = true;
+            break;
+          }
+        }
+        if (!alive) this.healingTurretFlowFields.delete(id);
       }
     }
   }
@@ -11934,15 +12177,23 @@ export class DeadZoneEngine {
         fx.mesh.scale.setScalar(Math.max(0.05, ratio));
       }
       if (fx.fade) {
-        fx.mesh.traverse((child) => {
-          const drawable = child as THREE.Mesh | THREE.LineSegments;
-          if ((drawable as THREE.Mesh).isMesh || (drawable as THREE.LineSegments).isLineSegments) {
-            const mat = drawable.material as THREE.Material;
-            if (mat && !this.sharedEngineMats.has(mat) && 'opacity' in mat) {
-              (mat as THREE.MeshBasicMaterial).opacity = ratio * 0.92;
+        if (!fx.fadeMats) {
+          const mats: THREE.Material[] = [];
+          fx.mesh.traverse((child) => {
+            const drawable = child as THREE.Mesh | THREE.LineSegments;
+            if ((drawable as THREE.Mesh).isMesh || (drawable as THREE.LineSegments).isLineSegments) {
+              const mat = drawable.material as THREE.Material;
+              if (mat && !this.sharedEngineMats.has(mat) && 'opacity' in mat) {
+                mats.push(mat);
+              }
             }
-          }
-        });
+          });
+          fx.fadeMats = mats;
+        }
+        const op = ratio * 0.92;
+        for (let m = 0; m < fx.fadeMats.length; m++) {
+          (fx.fadeMats[m] as THREE.MeshBasicMaterial).opacity = op;
+        }
       }
       if (fx.light && fx.initialLightIntensity) {
         fx.light.intensity = fx.initialLightIntensity * ratio * ratio;
@@ -11969,6 +12220,74 @@ export class DeadZoneEngine {
       }
     }
 
+    // Update single-draw-call InstancedMesh particle pool (zero allocations, dense swap-remove)
+    if (this.pActiveCount > 0) {
+      const grav = 14 * (this.isLowGravityActive() ? 0.42 : 1);
+      let colorDirty = false;
+      for (let i = this.pActiveCount - 1; i >= 0; i--) {
+        const life = this.pLife[i] - dt;
+        if (life <= 0) {
+          const last = this.pActiveCount - 1;
+          if (i !== last) {
+            this.pLife[i] = this.pLife[last];
+            this.pPosX[i] = this.pPosX[last];
+            this.pPosY[i] = this.pPosY[last];
+            this.pPosZ[i] = this.pPosZ[last];
+            this.pVelX[i] = this.pVelX[last];
+            this.pVelY[i] = this.pVelY[last];
+            this.pVelZ[i] = this.pVelZ[last];
+            this.pRotX[i] = this.pRotX[last];
+            this.pRotY[i] = this.pRotY[last];
+            this.pRotZ[i] = this.pRotZ[last];
+            this.pColorHex[i] = this.pColorHex[last];
+            this.particleMesh.setColorAt(i, this.pCol.setHex(this.pColorHex[i]));
+            colorDirty = true;
+          }
+          this.pActiveCount = last;
+          continue;
+        }
+        this.pLife[i] = life;
+        this.pVelY[i] -= grav * dt;
+        let py = this.pPosY[i] + this.pVelY[i] * dt;
+        let vx = this.pVelX[i];
+        let vy = this.pVelY[i];
+        let vz = this.pVelZ[i];
+        if (py < 0.04) {
+          py = 0.04;
+          vy *= -0.35;
+          vx *= 0.65;
+          vz *= 0.65;
+          this.pVelX[i] = vx;
+          this.pVelY[i] = vy;
+          this.pVelZ[i] = vz;
+        }
+        const px = this.pPosX[i] + vx * dt;
+        const pz = this.pPosZ[i] + vz * dt;
+        this.pPosX[i] = px;
+        this.pPosY[i] = py;
+        this.pPosZ[i] = pz;
+        const rx = this.pRotX[i] + 8 * dt;
+        const ry = this.pRotY[i] + 10 * dt;
+        const rz = this.pRotZ[i] + 6 * dt;
+        this.pRotX[i] = rx;
+        this.pRotY[i] = ry;
+        this.pRotZ[i] = rz;
+        this.pEuler.set(rx, ry, rz);
+        this.pQuat.setFromEuler(this.pEuler);
+        this.pPosV.set(px, py, pz);
+        this.pMat4.compose(this.pPosV, this.pQuat, this.pScaleV);
+        this.particleMesh.setMatrixAt(i, this.pMat4);
+      }
+      this.particleMesh.count = this.pActiveCount;
+      this.particleMesh.visible = this.pActiveCount > 0;
+      if (this.pActiveCount > 0) {
+        this.particleMesh.instanceMatrix.needsUpdate = true;
+        if (colorDirty && this.particleMesh.instanceColor) {
+          this.particleMesh.instanceColor.needsUpdate = true;
+        }
+      }
+    }
+
     if (this.explosionLightTimer > 0) {
       this.explosionLightTimer -= dt;
       if (this.explosionLightTimer <= 0) {
@@ -11991,24 +12310,36 @@ export class DeadZoneEngine {
   }
 
   private spawnParticles(pos: THREE.Vector3, colorHex: number, count: number): void {
-    let mat = this.particleMatCache.get(colorHex);
-    if (!mat) {
-      mat = new THREE.MeshBasicMaterial({ color: colorHex, toneMapped: false });
-      this.particleMatCache.set(colorHex, mat);
-      this.sharedEngineMats.add(mat);
+    const cap = DeadZoneEngine.MAX_PARTICLES;
+    let spawned = false;
+    this.pCol.setHex(colorHex);
+    for (let i = 0; i < count && this.pActiveCount < cap; i++) {
+      const slot = this.pActiveCount++;
+      this.pLife[slot] = 0.44;
+      this.pPosX[slot] = pos.x;
+      this.pPosY[slot] = pos.y;
+      this.pPosZ[slot] = pos.z;
+      this.pVelX[slot] = (Math.random() - 0.5) * 6.5;
+      this.pVelY[slot] = 2.2 + Math.random() * 4.5;
+      this.pVelZ[slot] = (Math.random() - 0.5) * 6.5;
+      this.pRotX[slot] = 0;
+      this.pRotY[slot] = 0;
+      this.pRotZ[slot] = 0;
+      this.pColorHex[slot] = colorHex;
+      this.pPosV.set(pos.x, pos.y, pos.z);
+      this.pQuat.identity();
+      this.pMat4.compose(this.pPosV, this.pQuat, this.pScaleV);
+      this.particleMesh.setMatrixAt(slot, this.pMat4);
+      this.particleMesh.setColorAt(slot, this.pCol);
+      spawned = true;
     }
-    for (let i = 0; i < count && this.fxList.length < 110; i++) {
-      const m = new THREE.Mesh(this.particleGeo, mat);
-      m.position.copy(pos);
-      this.scene.add(m);
-      this.fxList.push({
-        mesh: m,
-        life: 0.44,
-        maxLife: 0.44,
-        vel: new THREE.Vector3((Math.random() - 0.5) * 6.5, 2.2 + Math.random() * 4.5, (Math.random() - 0.5) * 6.5),
-        spinVel: new THREE.Vector3(8, 10, 6),
-        gravity: 14,
-      });
+    if (spawned) {
+      this.particleMesh.count = this.pActiveCount;
+      this.particleMesh.visible = true;
+      this.particleMesh.instanceMatrix.needsUpdate = true;
+      if (this.particleMesh.instanceColor) {
+        this.particleMesh.instanceColor.needsUpdate = true;
+      }
     }
   }
 
@@ -12039,24 +12370,25 @@ export class DeadZoneEngine {
     pos.x = THREE.MathUtils.clamp(pos.x, -halfExtent, halfExtent);
     pos.z = THREE.MathUtils.clamp(pos.z, -halfExtent, halfExtent);
     let touchedDoor: InteractiveDoor | null = null;
-    const obsList = this.world.stageObstacles[this.mapStage];
+    const grid = this.world.stageObstacleGrids[this.mapStage];
     const footY = pos.y + 0.78;
     const headY = pos.y + 1.72;
+    const rSq = radius * radius;
+    const queryPad = radius + 0.45;
 
-    for (let i = 0; i < obsList.length; i++) {
-      const ob = obsList[i];
-      if (ob.isDoor && ob.doorRef && (ob.doorRef.isOpen || ob.doorRef.isBroken)) continue;
+    grid.queryAABB(pos.x - queryPad, pos.x + queryPad, pos.z - queryPad, pos.z + queryPad, (ob) => {
+      if (ob.isDoor && ob.doorRef && (ob.doorRef.isOpen || ob.doorRef.isBroken)) return;
       // Never snag feet against walkable rooftop/catwalk deck slabs when stepping off a ramp onto them
-      if (ob.isDeckSlab && pos.y + 0.95 >= ob.minY) continue;
+      if (ob.isDeckSlab && pos.y + 0.95 >= ob.minY) return;
       // 3D vertical overlap: skip obstacles completely below feet (walkable roofs/decks) or above head (skybridges)
-      if (ob.maxY <= footY || ob.minY >= headY) continue;
+      if (ob.maxY <= footY || ob.minY >= headY) return;
 
-      const cx = THREE.MathUtils.clamp(pos.x, ob.minX, ob.maxX);
-      const cz = THREE.MathUtils.clamp(pos.z, ob.minZ, ob.maxZ);
+      const cx = pos.x < ob.minX ? ob.minX : pos.x > ob.maxX ? ob.maxX : pos.x;
+      const cz = pos.z < ob.minZ ? ob.minZ : pos.z > ob.maxZ ? ob.maxZ : pos.z;
       const dx = pos.x - cx;
       const dz = pos.z - cz;
       const dSq = dx * dx + dz * dz;
-      if (dSq < radius * radius) {
+      if (dSq < rSq) {
         if (ob.isDoor && ob.doorRef) touchedDoor = ob.doorRef;
         if (dSq > 1e-6) {
           const d = Math.sqrt(dSq);
@@ -12069,21 +12401,19 @@ export class DeadZoneEngine {
           else pos.z = pos.z < (ob.minZ + ob.maxZ) / 2 ? ob.minZ - radius : ob.maxZ + radius;
         }
       }
-    }
+    });
     return touchedDoor;
   }
 
   private isPointBlocked(x: number, z: number, radius: number, y = 0): boolean {
-    const obsList = this.world.stageObstacles[this.mapStage];
+    const grid = this.world.stageObstacleGrids[this.mapStage];
     const footY = y + 0.35;
     const headY = y + 1.7;
-    for (let i = 0; i < obsList.length; i++) {
-      const ob = obsList[i];
-      if (ob.isDoor && ob.doorRef && (ob.doorRef.isOpen || ob.doorRef.isBroken)) continue;
-      if (ob.maxY <= footY || ob.minY >= headY) continue;
-      if (x + radius > ob.minX && x - radius < ob.maxX && z + radius > ob.minZ && z - radius < ob.maxZ) return true;
-    }
-    return false;
+    return grid.queryAABB(x - radius, x + radius, z - radius, z + radius, (ob) => {
+      if (ob.isDoor && ob.doorRef && (ob.doorRef.isOpen || ob.doorRef.isBroken)) return false;
+      if (ob.maxY <= footY || ob.minY >= headY) return false;
+      return x + radius > ob.minX && x - radius < ob.maxX && z + radius > ob.minZ && z - radius < ob.maxZ;
+    });
   }
 
   private rayIntersectsBox(
@@ -12116,10 +12446,9 @@ export class DeadZoneEngine {
   }
 
   private getHouseZoneAt(x: number, z: number) {
-    const zones = this.world.houseZones;
+    const zones = this.world.stageHouseZones[this.mapStage];
     for (let i = 0; i < zones.length; i++) {
       const hz = zones[i];
-      if (hz.mapStage !== this.mapStage) continue;
       if (x >= hz.minX && x <= hz.maxX && z >= hz.minZ && z <= hz.maxZ) return hz;
     }
     return null;
@@ -12134,12 +12463,12 @@ export class DeadZoneEngine {
     exiting: boolean,
     out: { x: number; z: number }
   ): boolean {
-    const doors = this.world.doors;
+    const doors = this.world.stageDoors[this.mapStage];
     let bestDoor: (typeof doors)[number] | null = null;
     let bestCost = Infinity;
     for (let i = 0; i < doors.length; i++) {
       const d = doors[i];
-      if (d.mapStage !== this.mapStage || d.name !== house.name) continue;
+      if (d.name !== house.name) continue;
       const dToDoor = Math.hypot(d.cx - fromX, d.cz - fromZ);
       const dDoorToGoal = Math.hypot(goalX - d.cx, goalZ - d.cz);
       const openBonus = d.isOpen || d.isBroken ? -2.5 : 0;
@@ -12171,17 +12500,15 @@ export class DeadZoneEngine {
     pad = 0,
     blockWindows = false
   ): boolean {
-    const obsList = this.world.stageObstacles[this.mapStage];
-    for (let i = 0; i < obsList.length; i++) {
-      const ob = obsList[i];
-      if (ob.isDoor && ob.doorRef && (ob.doorRef.isOpen || ob.doorRef.isBroken)) continue;
-      if (segmentIntersectsAABB3D(ax, ay, az, bx, by, bz, ob, pad)) return true;
-    }
+    const hitObs = this.world.stageObstacleGrids[this.mapStage].querySegment(ax, az, bx, bz, pad, (ob) => {
+      if (ob.isDoor && ob.doorRef && (ob.doorRef.isOpen || ob.doorRef.isBroken)) return false;
+      return segmentIntersectsAABB3D(ax, ay, az, bx, by, bz, ob, pad);
+    });
+    if (hitObs) return true;
     if (blockWindows) {
-      const winList = this.world.stageWindowOccluders[this.mapStage];
-      for (let i = 0; i < winList.length; i++) {
-        if (segmentIntersectsAABB3D(ax, ay, az, bx, by, bz, winList[i], pad)) return true;
-      }
+      return this.world.stageWindowGrids[this.mapStage].querySegment(ax, az, bx, bz, pad, (win) =>
+        segmentIntersectsAABB3D(ax, ay, az, bx, by, bz, win, pad)
+      );
     }
     return false;
   }
@@ -13306,6 +13633,11 @@ export class DeadZoneEngine {
       this.disposeTransientObject(this.fxList[i].mesh);
     }
     this.fxList = [];
+    this.pActiveCount = 0;
+    if (this.particleMesh) {
+      this.particleMesh.count = 0;
+      this.particleMesh.visible = false;
+    }
     for (let i = 0; i < this.pickups.length; i++) {
       this.scene.remove(this.pickups[i].mesh);
       disposeObjectSafe(this.pickups[i].mesh);
@@ -13326,6 +13658,7 @@ export class DeadZoneEngine {
       disposeObjectSafe(this.healingTurrets[i].rig.group);
     }
     this.healingTurrets = [];
+    this.healingTurretFlowFields.clear();
     this.damageNumbers = [];
     this.clearFloatingDamage();
     this.comboCredits = 0;
@@ -13667,6 +14000,8 @@ export class DeadZoneEngine {
   private onResize = (): void => {
     const w = Math.max(1, this.container.clientWidth || window.innerWidth);
     const h = Math.max(1, this.container.clientHeight || window.innerHeight);
+    this.containerW = w;
+    this.containerH = h;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
@@ -13729,7 +14064,9 @@ export class DeadZoneEngine {
     disposeObjectSafe(this.scene);
     this.sharedEngineGeos.forEach((g) => g.dispose());
     this.sharedEngineMats.forEach((m) => m.dispose());
+    this.particleInstMat.dispose();
     this.particleMatCache.clear();
+    this.healingTurretFlowFields.clear();
     this.sfx.dispose();
     this.net.dispose();
     this.renderer.dispose();

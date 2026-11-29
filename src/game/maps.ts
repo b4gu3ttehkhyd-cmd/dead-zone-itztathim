@@ -149,10 +149,14 @@ export interface WorldMaps {
   mapGroups: Record<MapStage, THREE.Group>;
   obstacles: ObstacleBox[];
   stageObstacles: Record<MapStage, ObstacleBox[]>;
+  stageObstacleGrids: Record<MapStage, SpatialBoxGrid<ObstacleBox>>;
   stageWindowOccluders: Record<MapStage, AABB3D[]>;
+  stageWindowGrids: Record<MapStage, SpatialBoxGrid<AABB3D>>;
   doors: InteractiveDoor[];
+  stageDoors: Record<MapStage, InteractiveDoor[]>;
   houseSpots: HouseSpawnSpot[];
   houseZones: HouseZone[];
+  stageHouseZones: Record<MapStage, HouseZone[]>;
   flickeringLights: FlickerLight[];
   stageLights: Record<MapStage, FlickerLight[]>;
   pooledLights: THREE.PointLight[];
@@ -189,13 +193,189 @@ export interface WorldMaps {
   getGroundHeight: (stage: MapStage, x: number, z: number, currentY: number, stepUp?: number) => number;
 }
 
+export class SpatialBoxGrid<T extends { minX: number; maxX: number; minZ: number; maxZ: number }> {
+  private readonly cellSize: number;
+  private readonly invCell: number;
+  private readonly minX: number;
+  private readonly minZ: number;
+  private readonly cols: number;
+  private readonly rows: number;
+  private readonly cells: Array<number[] | undefined>;
+  private readonly items: readonly T[];
+  private readonly stamps: Uint32Array;
+  private currentStamp = 0;
+
+  constructor(items: readonly T[], halfSpan: number, cellSize = 8) {
+    this.items = items;
+    this.cellSize = cellSize;
+    this.invCell = 1 / cellSize;
+    this.minX = -halfSpan;
+    this.minZ = -halfSpan;
+    this.cols = Math.max(1, Math.ceil((halfSpan * 2) / cellSize));
+    this.rows = this.cols;
+    this.cells = new Array(this.cols * this.rows);
+    this.stamps = new Uint32Array(items.length);
+
+    for (let i = 0; i < items.length; i++) {
+      const b = items[i];
+      const gx0 = this.clampCol(Math.floor((b.minX - this.minX) * this.invCell));
+      const gx1 = this.clampCol(Math.floor((b.maxX - this.minX) * this.invCell));
+      const gz0 = this.clampRow(Math.floor((b.minZ - this.minZ) * this.invCell));
+      const gz1 = this.clampRow(Math.floor((b.maxZ - this.minZ) * this.invCell));
+      for (let gz = gz0; gz <= gz1; gz++) {
+        const rowOff = gz * this.cols;
+        for (let gx = gx0; gx <= gx1; gx++) {
+          const idx = rowOff + gx;
+          let bucket = this.cells[idx];
+          if (!bucket) {
+            bucket = [];
+            this.cells[idx] = bucket;
+          }
+          bucket.push(i);
+        }
+      }
+    }
+  }
+
+  private clampCol(gx: number): number {
+    return gx < 0 ? 0 : gx >= this.cols ? this.cols - 1 : gx;
+  }
+
+  private clampRow(gz: number): number {
+    return gz < 0 ? 0 : gz >= this.rows ? this.rows - 1 : gz;
+  }
+
+  private nextStamp(): number {
+    this.currentStamp = (this.currentStamp + 1) >>> 0;
+    if (this.currentStamp === 0) {
+      this.stamps.fill(0);
+      this.currentStamp = 1;
+    }
+    return this.currentStamp;
+  }
+
+  /** Iterates every unique box whose cell footprint overlaps [minX..maxX] x [minZ..maxZ]. Return true from cb to stop early. */
+  public queryAABB(minX: number, maxX: number, minZ: number, maxZ: number, cb: (item: T) => boolean | void): boolean {
+    if (this.items.length === 0) return false;
+    const gx0 = this.clampCol(Math.floor((minX - this.minX) * this.invCell));
+    const gx1 = this.clampCol(Math.floor((maxX - this.minX) * this.invCell));
+    const gz0 = this.clampRow(Math.floor((minZ - this.minZ) * this.invCell));
+    const gz1 = this.clampRow(Math.floor((maxZ - this.minZ) * this.invCell));
+    const stamp = this.nextStamp();
+    for (let gz = gz0; gz <= gz1; gz++) {
+      const rowOff = gz * this.cols;
+      for (let gx = gx0; gx <= gx1; gx++) {
+        const bucket = this.cells[rowOff + gx];
+        if (!bucket) continue;
+        for (let k = 0; k < bucket.length; k++) {
+          const idx = bucket[k];
+          if (this.stamps[idx] === stamp) continue;
+          this.stamps[idx] = stamp;
+          if (cb(this.items[idx]) === true) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /** Traverses only grid cells along the 2D segment (ax,az)->(bx,bz) inflated by pad using fast DDA stepping. */
+  public querySegment(
+    ax: number,
+    az: number,
+    bx: number,
+    bz: number,
+    pad: number,
+    cb: (item: T) => boolean
+  ): boolean {
+    if (this.items.length === 0) return false;
+    const minX = (ax < bx ? ax : bx) - pad;
+    const maxX = (ax > bx ? ax : bx) + pad;
+    const minZ = (az < bz ? az : bz) - pad;
+    const maxZ = (az > bz ? az : bz) + pad;
+    const gxMin = this.clampCol(Math.floor((minX - this.minX) * this.invCell));
+    const gxMax = this.clampCol(Math.floor((maxX - this.minX) * this.invCell));
+    const gzMin = this.clampRow(Math.floor((minZ - this.minZ) * this.invCell));
+    const gzMax = this.clampRow(Math.floor((maxZ - this.minZ) * this.invCell));
+
+    // Short segments (<= 2x2 cell bounding box): direct cell loop is faster than DDA setup
+    if (gxMax - gxMin <= 2 && gzMax - gzMin <= 2) {
+      return this.queryAABB(minX, maxX, minZ, maxZ, cb);
+    }
+
+    const stamp = this.nextStamp();
+    const visitCell = (gx: number, gz: number): boolean => {
+      if (gx < 0 || gx >= this.cols || gz < 0 || gz >= this.rows) return false;
+      const bucket = this.cells[gz * this.cols + gx];
+      if (!bucket) return false;
+      for (let k = 0; k < bucket.length; k++) {
+        const idx = bucket[k];
+        if (this.stamps[idx] === stamp) continue;
+        this.stamps[idx] = stamp;
+        if (cb(this.items[idx])) return true;
+      }
+      return false;
+    };
+
+    // Fast supercover 2D DDA with optional 1-cell padding halo when pad > 0
+    const padCells = pad > 0 ? 1 : 0;
+    const fx0 = (ax - this.minX) * this.invCell;
+    const fz0 = (az - this.minZ) * this.invCell;
+    const fx1 = (bx - this.minX) * this.invCell;
+    const fz1 = (bz - this.minZ) * this.invCell;
+    let cx = this.clampCol(Math.floor(fx0));
+    let cz = this.clampRow(Math.floor(fz0));
+    const endX = this.clampCol(Math.floor(fx1));
+    const endZ = this.clampRow(Math.floor(fz1));
+
+    const dx = fx1 - fx0;
+    const dz = fz1 - fz0;
+    const stepX = dx >= 0 ? 1 : -1;
+    const stepZ = dz >= 0 ? 1 : -1;
+    const tDeltaX = dx !== 0 ? Math.abs(1 / dx) : 1e9;
+    const tDeltaZ = dz !== 0 ? Math.abs(1 / dz) : 1e9;
+    let tMaxX = dx !== 0 ? ((dx > 0 ? Math.floor(fx0) + 1 - fx0 : fx0 - Math.floor(fx0)) * tDeltaX) : 1e9;
+    let tMaxZ = dz !== 0 ? ((dz > 0 ? Math.floor(fz0) + 1 - fz0 : fz0 - Math.floor(fz0)) * tDeltaZ) : 1e9;
+
+    const maxSteps = (gxMax - gxMin) + (gzMax - gzMin) + 4;
+    for (let s = 0; s <= maxSteps; s++) {
+      if (padCells === 0) {
+        if (visitCell(cx, cz)) return true;
+      } else {
+        for (let oz = -1; oz <= 1; oz++) {
+          for (let ox = -1; ox <= 1; ox++) {
+            if (visitCell(cx + ox, cz + oz)) return true;
+          }
+        }
+      }
+      if (cx === endX && cz === endZ) break;
+      if (tMaxX < tMaxZ) {
+        cx += stepX;
+        tMaxX += tDeltaX;
+      } else if (tMaxZ < tMaxX) {
+        cz += stepZ;
+        tMaxZ += tDeltaZ;
+      } else {
+        // Exact corner crossing: visit both adjacent cells
+        if (visitCell(cx + stepX, cz)) return true;
+        if (visitCell(cx, cz + stepZ)) return true;
+        cx += stepX;
+        cz += stepZ;
+        tMaxX += tDeltaX;
+        tMaxZ += tDeltaZ;
+      }
+      if (cx < gxMin - 1 || cx > gxMax + 1 || cz < gzMin - 1 || cz > gzMax + 1) break;
+    }
+    return false;
+  }
+}
+
 export class FlowFieldNav {
   private static readonly MAX_CELLS = 160 * 160;
   private cellSize = 1.0;
   private halfSpan = 56;
   private gridW = 112;
-  private blocked = new Uint8Array(FlowFieldNav.MAX_CELLS);
-  private cellHouseIdx = new Int16Array(FlowFieldNav.MAX_CELLS);
+  private blocked: Uint8Array;
+  private cellHouseIdx: Int16Array;
   private dist = new Int16Array(FlowFieldNav.MAX_CELLS);
   private dirX = new Float32Array(FlowFieldNav.MAX_CELLS);
   private dirZ = new Float32Array(FlowFieldNav.MAX_CELLS);
@@ -204,6 +384,36 @@ export class FlowFieldNav {
   private lastCell = -1;
   private lastGoalHouseIdx = -1;
   private lastMultiSig = '';
+  private bakeGen = 0;
+
+  constructor(sharedSource?: FlowFieldNav) {
+    if (sharedSource) {
+      this.blocked = sharedSource.blocked;
+      this.cellHouseIdx = sharedSource.cellHouseIdx;
+      this.syncStaticGridFrom(sharedSource);
+    } else {
+      this.blocked = new Uint8Array(FlowFieldNav.MAX_CELLS);
+      this.cellHouseIdx = new Int16Array(FlowFieldNav.MAX_CELLS);
+    }
+  }
+
+  public getBakeGen(): number {
+    return this.bakeGen;
+  }
+
+  /** Shares the already-baked static walkability & house-membership grid from the primary FlowFieldNav with zero re-bake cost. */
+  public syncStaticGridFrom(source: FlowFieldNav): void {
+    this.cellSize = source.cellSize;
+    this.halfSpan = source.halfSpan;
+    this.gridW = source.gridW;
+    this.blocked = source.blocked;
+    this.cellHouseIdx = source.cellHouseIdx;
+    this.stageHouses = source.stageHouses;
+    this.bakeGen = source.bakeGen;
+    this.lastCell = -1;
+    this.lastGoalHouseIdx = -1;
+    this.lastMultiSig = '';
+  }
 
   private toGrid(v: number): number {
     return Math.max(0, Math.min(this.gridW - 1, Math.floor((v + this.halfSpan) / this.cellSize)));
@@ -357,6 +567,7 @@ export class FlowFieldNav {
     this.lastCell = -1;
     this.lastGoalHouseIdx = -1;
     this.lastMultiSig = '';
+    this.bakeGen++;
   }
 
   public update(px: number, pz: number, force = false, goalIsElevated = false): void {
@@ -4438,6 +4649,46 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     7: obstacles.filter((o) => o.mapStage === 7),
   };
 
+  const stageObstacleGrids: Record<MapStage, SpatialBoxGrid<ObstacleBox>> = {
+    1: new SpatialBoxGrid(stageObstacles[1], 64, 8),
+    2: new SpatialBoxGrid(stageObstacles[2], 64, 8),
+    3: new SpatialBoxGrid(stageObstacles[3], 64, 8),
+    4: new SpatialBoxGrid(stageObstacles[4], 64, 8),
+    5: new SpatialBoxGrid(stageObstacles[5], 64, 8),
+    6: new SpatialBoxGrid(stageObstacles[6], 64, 8),
+    7: new SpatialBoxGrid(stageObstacles[7], 128, 10),
+  };
+
+  const stageWindowGrids: Record<MapStage, SpatialBoxGrid<AABB3D>> = {
+    1: new SpatialBoxGrid(stageWindowOccluders[1], 64, 8),
+    2: new SpatialBoxGrid(stageWindowOccluders[2], 64, 8),
+    3: new SpatialBoxGrid(stageWindowOccluders[3], 64, 8),
+    4: new SpatialBoxGrid(stageWindowOccluders[4], 64, 8),
+    5: new SpatialBoxGrid(stageWindowOccluders[5], 64, 8),
+    6: new SpatialBoxGrid(stageWindowOccluders[6], 64, 8),
+    7: new SpatialBoxGrid(stageWindowOccluders[7], 128, 10),
+  };
+
+  const stageDoors: Record<MapStage, InteractiveDoor[]> = {
+    1: doors.filter((d) => d.mapStage === 1),
+    2: doors.filter((d) => d.mapStage === 2),
+    3: doors.filter((d) => d.mapStage === 3),
+    4: doors.filter((d) => d.mapStage === 4),
+    5: doors.filter((d) => d.mapStage === 5),
+    6: doors.filter((d) => d.mapStage === 6),
+    7: doors.filter((d) => d.mapStage === 7),
+  };
+
+  const stageHouseZones: Record<MapStage, HouseZone[]> = {
+    1: houseZones.filter((h) => h.mapStage === 1),
+    2: houseZones.filter((h) => h.mapStage === 2),
+    3: houseZones.filter((h) => h.mapStage === 3),
+    4: houseZones.filter((h) => h.mapStage === 4),
+    5: houseZones.filter((h) => h.mapStage === 5),
+    6: houseZones.filter((h) => h.mapStage === 6),
+    7: houseZones.filter((h) => h.mapStage === 7),
+  };
+
   const stageLights: Record<MapStage, FlickerLight[]> = {
     1: flickeringLights.filter((l) => l.mapStage === 1),
     2: flickeringLights.filter((l) => l.mapStage === 2),
@@ -4452,10 +4703,14 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     mapGroups,
     obstacles,
     stageObstacles,
+    stageObstacleGrids,
     stageWindowOccluders,
+    stageWindowGrids,
     doors,
+    stageDoors,
     houseSpots,
     houseZones,
+    stageHouseZones,
     flickeringLights,
     stageLights,
     pooledLights,
