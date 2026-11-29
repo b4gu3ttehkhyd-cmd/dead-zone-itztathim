@@ -5168,7 +5168,7 @@ export class DeadZoneEngine {
     } else {
       this.velY = 0;
     }
-    this.showToast(this.devFlight ? 'INFINITE FLIGHT: ON ([SPACE] Up / [CTRL] Down)' : 'INFINITE FLIGHT: OFF');
+    this.showToast(this.devFlight ? 'INFINITE FLIGHT: ON ([SPACE] Up / [T] Down)' : 'INFINITE FLIGHT: OFF');
     this.emitHud();
   }
 
@@ -5256,7 +5256,7 @@ export class DeadZoneEngine {
     } else if (this.isCoopHost()) {
       this.sendWorldSnapshot();
     }
-    this.showToast(this.devFreezeZombies ? 'FREEZE ALL ZOMBIES: ON' : 'FREEZE ALL ZOMBIES: OFF');
+    this.showToast(this.devFreezeZombies ? 'FREEZE ALL SPECTERS: ON' : 'FREEZE ALL SPECTERS: OFF');
     this.emitHud();
   }
 
@@ -5453,7 +5453,7 @@ export class DeadZoneEngine {
     if (!this.canUseDevTools()) return;
     if (this.isCoopClient()) {
       this.net.send({ type: 'admin:world_action', action: { kind: 'kill_all', clearWaveQueue } });
-      this.showToast(clearWaveQueue ? 'Sent Wave Clear to Host' : 'Sent Kill All Zombies to Host');
+      this.showToast(clearWaveQueue ? 'Sent Wave Clear to Host' : 'Sent Kill All Specters to Host');
       return;
     }
     if (clearWaveQueue) {
@@ -5464,7 +5464,7 @@ export class DeadZoneEngine {
     }
     if (this.isCoopHost()) this.sendWorldSnapshot();
     this.sfx.playExplosion(1.4);
-    this.showToast(clearWaveQueue ? 'Wave Cleared!' : 'Eliminated All Active Zombies!');
+    this.showToast(clearWaveQueue ? 'Wave Cleared!' : 'Eliminated All Active Specters!');
     this.emitHud();
   }
 
@@ -5540,7 +5540,7 @@ export class DeadZoneEngine {
           this.damageZombie(z, z.hp + 999999, false, true, z.rig.group.position.clone(), false);
         }
         this.sfx.playExplosion(1.4);
-        this.showToast(`Admin ${adminName} ${action.clearWaveQueue ? 'cleared the wave!' : 'eliminated all zombies!'}`, 2.6);
+        this.showToast(`Admin ${adminName} ${action.clearWaveQueue ? 'cleared the wave!' : 'eliminated all specters!'}`, 2.6);
         break;
       }
       case 'spawn_zombie': {
@@ -5552,7 +5552,7 @@ export class DeadZoneEngine {
       }
       case 'freeze_zombies': {
         this.coopAdminFreeze = action.enabled;
-        this.showToast(`Admin ${adminName}: ${action.enabled ? 'Zombies Frozen!' : 'Zombies Unfrozen!'}`, 2.5);
+        this.showToast(`Admin ${adminName}: ${action.enabled ? 'Specters Frozen!' : 'Specters Unfrozen!'}`, 2.5);
         break;
       }
       case 'random_event': {
@@ -5839,7 +5839,7 @@ export class DeadZoneEngine {
           this.onGround = false;
         }
         this.sfx.playPowerup();
-        const flyControlsHint = this.isMobile ? 'Hold ASCEND / DESCEND' : '[SPACE] Up / [CTRL] Down';
+        const flyControlsHint = this.isMobile ? 'Hold ASCEND / DESCEND' : '[SPACE] Up / [T] Down';
         this.showToast(
           `${sender}: ${this.grantedFlight ? `Infinite Flight GRANTED! (${flyControlsHint})` : 'Infinite Flight Removed'}`,
           3.0
@@ -6926,7 +6926,7 @@ export class DeadZoneEngine {
     this.sfx.playPowerup();
     this.showBanner(
       cfg.name.toUpperCase(),
-      id === 'flight' ? `Active for ${dur.toFixed(1)}s — [SPACE] Up / [CTRL] Down` : `Active for ${dur.toFixed(1)}s`,
+      id === 'flight' ? `Active for ${dur.toFixed(1)}s — [SPACE] Up / [T] Down` : `Active for ${dur.toFixed(1)}s`,
       'cyan'
     );
     this.emitHud();
@@ -7710,7 +7710,7 @@ export class DeadZoneEngine {
       this.bounty = {
         kind,
         wave: waveNum,
-        title: `Eliminate ${target} Zombies`,
+        title: `Eliminate ${target} Specters`,
         progress: 0,
         target,
         reward: baseReward,
@@ -9083,8 +9083,8 @@ export class DeadZoneEngine {
         const flyUp = allowLocalControl && (this.keys.has('Space') || this.mobileFlyDir > 0);
         const flyDown =
           allowLocalControl &&
-          (this.keys.has('ControlLeft') ||
-            this.keys.has('ControlRight') ||
+          (this.keys.has('KeyT') ||
+            this.keys.has('ArrowDown') ||
             this.mobileFlyDir < 0);
         const vSpd = 12 * Math.max(1, devSpdMult * 0.65);
         if (flyUp && !flyDown) {

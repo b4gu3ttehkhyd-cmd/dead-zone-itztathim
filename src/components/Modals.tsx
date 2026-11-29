@@ -1135,10 +1135,10 @@ export const Modals: React.FC<ModalsProps> = ({
                       </span>
                     </div>
                     <div className="mt-2 font-display text-sm tracking-wide text-[#fdeaea]">
-                      SHATTERED FRONTIER VALLEY (WAVE 61)
+                      MACRO-GRID HORIZON (WAVE 61)
                     </div>
                     <p className="mt-1 text-[11px] leading-snug text-[#fdeaea]/65">
-                      Massive 228m × 228m open valley (4× arena) with 4 sky zip-lines, 8 jump pads, 10 barrels &amp; 5 traps.
+                      Massive 228m × 228m macro-grid expanse (4× arena) with 4 sky zip-lines, 8 jump pads, 10 barrels &amp; 5 traps.
                     </p>
                   </div>
                 </div>
@@ -2134,7 +2134,7 @@ export const Modals: React.FC<ModalsProps> = ({
             <p className="mt-1 text-[11px] font-semibold text-[#e62e2e]/90">
               {hud.wave >= 61
                 ? `Sector 7: ${MAP_NAMES[hud.mapStage]} (Huge 228m × 228m Map)`
-                : `Sector ${hud.mapStage}: ${MAP_NAMES[hud.mapStage]} • Huge Frontier Valley map unlocks at Wave 61 (${61 - hud.wave} waves away)`}
+                : `Sector ${hud.mapStage}: ${MAP_NAMES[hud.mapStage]} • Macro-Grid Horizon unlocks at Wave 61 (${61 - hud.wave} waves away)`}
             </p>
             {(hud.coop.roomCode || hud.coop.connecting || hud.coop.error) && (
               <div className="mt-3 border border-[rgba(230,46,46,0.38)] bg-[#1b0a0a] p-3 text-center">
@@ -3027,7 +3027,7 @@ export const Modals: React.FC<ModalsProps> = ({
                           </span>
                         </div>
                         <p className="mt-1 max-w-xl text-xs text-[#fdeaea]/70">
-                          Eliminate zombies with each firearm to rank up your permanent Weapon Mastery. Each rank grants permanent passive buffs including extra damage, faster tactical reloads, tighter recoil control, and headshot multipliers.
+                          Eliminate specters with each firearm to rank up your permanent Weapon Mastery. Each rank grants permanent passive buffs including extra damage, faster tactical reloads, tighter recoil control, and headshot multipliers.
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2 text-center">
@@ -4052,7 +4052,7 @@ export const Modals: React.FC<ModalsProps> = ({
               {[
                 ['FINAL SCORE', hud.score.toLocaleString()],
                 ['WAVE REACHED', hud.wave],
-                ['ZOMBIES KILLED', hud.kills],
+                ['SPECTERS KILLED', hud.kills],
                 ['HEADSHOTS', hud.headshots],
               ].map(([label, val]) => (
                 <div key={String(label)} className="bg-[#1b0a0a] p-3">
@@ -4710,7 +4710,7 @@ export const Modals: React.FC<ModalsProps> = ({
                   </div>
                 ) : (
                   <div className="mt-3 grid grid-cols-1 gap-x-6 gap-y-1.5 border border-[rgba(230,46,46,0.24)] bg-[#1b0a0a] p-3 text-xs text-[#fdeaea]/75 sm:grid-cols-2 sm:p-3.5">
-                    <div><span className="font-mono font-bold text-[#e62e2e]">WASD / Shift / Space / Ctrl</span> — Move, Sprint, Jump / Flight Up &amp; Down</div>
+                    <div><span className="font-mono font-bold text-[#e62e2e]">WASD / Shift / Space / T</span> — Move, Sprint, Jump / Flight Up &amp; Down</div>
                     <div><span className="font-mono font-bold text-[#e62e2e]">LMB or F / RMB or C</span> — Fire (Hold Railgun) / Aim (ADS)</div>
                     <div><span className="font-mono font-bold text-[#e62e2e]">1–0, - / Scroll</span> — Switch Weapons</div>
                     <div><span className="font-mono font-bold text-[#e62e2e]">Q / X / Z / G / V</span> — Ability / EMP / Shove / Frag / C4 Mine</div>

@@ -3818,8 +3818,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                       {(hud.devFlight || hud.abilityFlightActive) && (
                         <span className="border border-cyan-400/50 bg-[#1b0a0a] px-1 py-0.5 text-cyan-200">
                           {hud.devFlight
-                            ? 'FLIGHT (SPACE/Q)'
-                            : `AERO FLIGHT ${hud.abilityActiveTimer.toFixed(1)}s (SPACE/Q)`}
+                            ? 'FLIGHT (SPACE/T)'
+                            : `AERO FLIGHT ${hud.abilityActiveTimer.toFixed(1)}s (SPACE/T)`}
                         </span>
                       )}
                       {hud.devSpeedMult > 1 && (
@@ -4443,8 +4443,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 </div>
                 <div className="mt-0.5 font-mono text-[10px] text-[#fdeaea]/55">
                   {hud.mapStage === 7
-                    ? '228m × 228m HUGE VALLEY • 12 HOUSES'
-                    : '108m × 108m SECTOR • HUGE MAP AT WAVE 61'}{' '}
+                    ? '228m × 228m MACRO-GRID • 6 BUNKERS'
+                    : '108m × 108m SECTOR • MACRO-GRID AT WAVE 61'}{' '}
                   • POS X:
                   {hud.playerCoords.x} Z:{hud.playerCoords.z} ({hud.playerCoords.heading})
                 </div>
@@ -4482,7 +4482,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 </span>
                 <span className="flex items-center gap-1">
                   <span className="inline-block h-2 w-2 bg-[#e62e2e]" />
-                  ZOMBIES ({hud.zombiesRemaining})
+                  SPECTERS ({hud.zombiesRemaining})
                 </span>
                 <span className="flex items-center gap-1 text-amber-300">
                   <span className="inline-block h-2 w-2 border border-amber-400 bg-amber-500/40" />

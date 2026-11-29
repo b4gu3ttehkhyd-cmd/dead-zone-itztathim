@@ -6,7 +6,13 @@ import {
   validateSectorSimLayout,
   validateSpecterPixelMask,
 } from './tacticalTheme.ts';
-import type { MapStage, ZombieTypeKey } from './config.ts';
+import {
+  ABILITIES,
+  MAP_NAMES,
+  ZOMBIE_TYPES,
+  type MapStage,
+  type ZombieTypeKey,
+} from './config.ts';
 
 const ALL_STAGES: MapStage[] = [1, 2, 3, 4, 5, 6, 7];
 const ALL_ARCHETYPES: ZombieTypeKey[] = [
@@ -44,4 +50,28 @@ test('all 7 Tactical Grid Simulation sectors pass spawn, centerpiece, and bounds
 test('every sector theme maintains distinct non-empty simulation identity', () => {
   const titles = new Set(ALL_STAGES.map((s) => SECTOR_SIM_THEMES[s].simTitle));
   assert.equal(titles.size, 7, 'Each of the 7 sectors must have a unique simulation title');
+});
+
+test('MAP_NAMES, ZOMBIE_TYPES, and flight control copy reflect Simulation Sectors, Specters, and [T] descent', () => {
+  const expectedMapNames = [
+    'Crimson Grid Command',
+    'Containment Ring Grid',
+    'Helix Telemetry Matrix',
+    'Obsidian Fault Matrix',
+    'Zero-Kelvin Vector',
+    'Astrolabe Crucible',
+    'Macro-Grid Horizon',
+  ];
+  assert.deepEqual(
+    ALL_STAGES.map((s) => MAP_NAMES[s]),
+    expectedMapNames
+  );
+
+  for (const key of ALL_ARCHETYPES) {
+    const displayName = ZOMBIE_TYPES[key].name;
+    assert.ok(!/zombie|shambler|necromancer|executioner|spitter/i.test(displayName), `Unexpected legacy enemy name: ${displayName}`);
+  }
+
+  assert.match(ABILITIES.flight.desc, /\[T\] Down/);
+  assert.doesNotMatch(ABILITIES.flight.desc, /\[CTRL\]/i);
 });

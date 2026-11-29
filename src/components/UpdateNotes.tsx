@@ -10,12 +10,12 @@ export interface GameUpdateSection {
 }
 
 export const LATEST_UPDATE_HEADLINE =
-  'Update #66: Tactical Glitch Specters, 7-Sector Grid Simulation Overhaul & Crimson-Obsidian UI';
+  'Update #66: Tactical Glitch Specters, 7 Renamed Simulation Sectors & Flight Keybind [T]';
 
 export const LATEST_UPDATE_HIGHLIGHTS: string[] = [
-  'Tactical Glitch Specter Enemy Remake: Reimagined all 9 hostiles (6 classes + 3 bosses) as angular obsidian-carbon entities encased in glowing crimson wireframe shells with floating segmented joints and crisp pixel-art LED visor masks.',
-  'Full 7-Sector Tactical Grid Simulation Redesign: Rebuilt every map from Sector 1 to Sector 7 with dark obsidian vector grid terrain, red-edged architectural cover, redesigned tactical floorplans, breachable simulation bunkers, and a crimson meridian sky dome.',
-  'Crimson-Obsidian UI, Left-Hand Keybinds & Co-op Chat (/): Unified the horizontal menu, Armory, HUD, and tactical minimap, moved active combat abilities closer to the left hand, added Roblox-style `/` Co-op Squad Chat, and synced dead-zone-3d-singlefile.html.',
+  'Tactical Glitch Specter Enemy Remake & Renaming: Reimagined and renamed all 9 hostiles (Glitch Stalker, Vector Dasher, Corrosive Node, Triage Daemon, Phase Hunter, Siege Monolith, Overlord-01 Specter, Daemon Architect, and Titan Sentinel) across HUD, Armory, Admin Dev Menu, and Titles.',
+  '7 Renamed Tactical Grid Simulation Sectors: Rebuilt and renamed every arena (Crimson Grid Command, Containment Ring Grid, Helix Telemetry Matrix, Obsidian Fault Matrix, Zero-Kelvin Vector, Astrolabe Crucible, and Macro-Grid Horizon).',
+  'Safe Flight Down Keybind ([T] / ↓) & Crimson-Obsidian UI: Moved Flight Descent off Ctrl onto [T] (and Down Arrow) so Ctrl+W never closes tabs, reworked left-hand keybinds, added `/` Co-op Chat, and synced dead-zone-3d-singlefile.html.',
 ];
 
 export const LATEST_BUG_FIXES: string[] = [
@@ -94,15 +94,15 @@ export const BUG_FIX_SECTIONS: GameUpdateSection[] = [
 export const GAME_UPDATE_SECTIONS: GameUpdateSection[] = [
   {
     id: 'update-66-glitch-specters-tactical-grid',
-    category: 'UPDATE #66 · VISUAL & MAP REMAKE',
-    title: 'Tactical Glitch Specters, Full 7-Sector Grid Simulation Overhaul & Co-op Chat',
+    category: 'UPDATE #66 · VISUAL, MAP & NOMENCLATURE REMAKE',
+    title: 'Tactical Glitch Specters, 7 Simulation Sectors & Safe Flight Down [T]',
     summary:
-      'Completely reimagined every enemy silhouette and all 7 playable 3D arenas to match the Crimson-Obsidian Tactical Terminal identity, paired with left-hand PC keybindings and live Co-op Squad Chat.',
+      'Reimagined every hostile and arena to match the Crimson-Obsidian Tactical Terminal identity, renamed all maps and enemies into Tactical Grid Specters, and moved Flight Down onto [T] / Down Arrow.',
     changes: [
-      'Tactical Glitch Specters (All 9 Archetypes): Replaced classic green zombies with angular obsidian-hull Tactical Glitch Specters featuring crimson/class wireframe shells, floating segmented limbs with glowing octahedron joints, subtle periodic head micro-glitches, and unique 12×12 LED pixel-art visor masks for Shamblers, Sprinters, Spitters, Healers, Leapers, Tanks, and all 3 Bosses.',
-      'Full 7-Sector Tactical Grid Simulation Redesign: Rebuilt Sectors 1 through 7 with dark obsidian tactical grid floors, crisp red vector-edged cover, breachable simulation bunkers with optical shoot-through windows, laser perimeter pylons, crimson meridian sky dome, and custom layouts + animated centerpieces for every sector.',
-      'Crimson-Obsidian Minimap & PBR Studio Reflections: Restyled the radar/expanded map to match the crimson-obsidian grid layout and added pre-baked PBR environment reflections for crisp metallic edge highlights.',
-      'Reworked Left-Hand Keybindings & Co-op Chat (/): Kept F, C, and B intact while bringing EMP (Q), Abilities (E), Shove (Z), and C4 Mines (V) right next to WASD, added `/` Roblox-style Co-op Squad Chat, and synced the standalone dead-zone-3d-singlefile.html bundle.',
+      'Tactical Glitch Specters (All 9 Classes & Bosses Renamed): Replaced zombies with angular obsidian-hull Specters featuring wireframe shells, floating octahedron joints, and 12×12 LED visor masks — Glitch Stalker, Vector Dasher, Corrosive Node, Triage Daemon, Phase Hunter, Siege Monolith, OVERLORD-01 SPECTER, DAEMON ARCHITECT, and TITAN SENTINEL.',
+      '7 Renamed Simulation Sectors: Rebuilt and renamed Sectors 1–7 into Crimson Grid Command, Containment Ring Grid, Helix Telemetry Matrix, Obsidian Fault Matrix, Zero-Kelvin Vector, Astrolabe Crucible, and Macro-Grid Horizon with breachable bunkers, optical shoot-through windows, and animated centerpieces.',
+      'Flight Down Rebound to [T] / Down Arrow: Replaced Ctrl flight descent with [T] (plus Down Arrow) to prevent accidental Ctrl+W browser tab closes while sprinting or flying forward.',
+      'Crimson-Obsidian Minimap, Left-Hand Keybinds & Co-op Chat (/): Restyled radar/map visuals, kept F/C/B intact with Q/E/Z/V beside WASD, added `/` Co-op Squad Chat, and synced dead-zone-3d-singlefile.html.',
     ],
   },
   {

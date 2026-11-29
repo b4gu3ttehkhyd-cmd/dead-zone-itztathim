@@ -34,6 +34,7 @@ import {
   HudSnapshot,
   isAdminDeveloper,
   LeaderboardEntry,
+  MAP_NAMES,
   RANDOM_EVENT_ORDER,
   RANDOM_EVENTS,
   ZOMBIE_TYPES,
@@ -371,7 +372,7 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                 <ToggleCard
                   active={hud.devFlight}
                   label="Infinite Flight"
-                  hint="[SPACE] Fly Up · [CTRL] Fly Down"
+                  hint="[SPACE] Fly Up · [T] Fly Down"
                   icon={<Plane className="h-4 w-4" />}
                   onClick={() => engine.devToggleFlight()}
                 />
@@ -405,8 +406,8 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                 />
                 <ToggleCard
                   active={hud.devFreezeZombies}
-                  label="Freeze All Zombies"
-                  hint="Stops zombie movement, spawns & attacks"
+                  label="Freeze All Specters"
+                  hint="Stops specter movement, spawns & attacks"
                   icon={<Snowflake className="h-4 w-4" />}
                   onClick={() => engine.devToggleFreezeZombies()}
                 />
@@ -1177,17 +1178,10 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                   <span>SWITCH SECTOR MAP (ACTIVE: SECTOR {hud.mapStage})</span>
                 </div>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                  {(
-                    [
-                      { s: 1, name: 'SECTOR 1: SUBURBAN' },
-                      { s: 2, name: 'SECTOR 2: BIO-LAB' },
-                      { s: 3, name: 'SECTOR 3: DARK CORE' },
-                      { s: 4, name: 'SECTOR 4: OBSIDIAN RIFT' },
-                      { s: 5, name: 'SECTOR 5: CRYO SPIRE' },
-                      { s: 6, name: 'SECTOR 6: ASTRAL VOID' },
-                      { s: 7, name: 'SECTOR 7: FRONTIER VALLEY' },
-                    ] as const
-                  ).map((m) => (
+                  {([1, 2, 3, 4, 5, 6, 7] as const).map((s) => ({
+                    s,
+                    name: `SECTOR ${s}: ${MAP_NAMES[s].toUpperCase()}`,
+                  })).map((m) => (
                     <button
                       key={m.s}
                       type="button"
@@ -1291,7 +1285,7 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
                   onClick={() => engine.devKillAllZombies(false)}
                   className="cursor-pointer border border-[#e62e2e]/70 bg-[#e62e2e]/15 py-2.5 font-mono text-xs font-bold text-[#fdeaea] uppercase transition hover:bg-[#e62e2e] hover:text-[#140808]"
                 >
-                  KILL ALL ACTIVE ZOMBIES ({hud.zombiesRemaining})
+                  KILL ALL ACTIVE SPECTERS ({hud.zombiesRemaining})
                 </button>
                 <button
                   type="button"
@@ -1304,7 +1298,7 @@ export const AdminDevMenu: React.FC<AdminDevMenuProps> = ({
 
               <div className="border border-[rgba(230,46,46,0.28)] bg-[#1b0a0a] p-3">
                 <div className="mb-2 flex items-center justify-between gap-2">
-                  <span className="font-mono text-xs font-bold tracking-[0.1em] text-[#e62e2e] uppercase">SPAWN ZOMBIE / BOSS</span>
+                  <span className="font-mono text-xs font-bold tracking-[0.1em] text-[#e62e2e] uppercase">SPAWN SPECTER / BOSS</span>
                   <div className="flex items-center gap-1 border border-[rgba(230,46,46,0.34)] bg-[#140808] p-0.5">
                     {([1, 5] as const).map((cnt) => (
                       <button
