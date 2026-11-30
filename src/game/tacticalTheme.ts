@@ -1917,7 +1917,33 @@ export const WEAPON_THEME_PROFILES: Record<WeaponId, WeaponThemeProfile> = {
     shellStyle: 'none',
     impactRingScale: 0.9,
   },
+  poopgun: {
+    id: 'poopgun',
+    wireHex: 0x84cc16,
+    accentGlowHex: 0xa3e635,
+    tracerOuterHex: 0x84cc16,
+    tracerCoreHex: 0x713f12,
+    tracerRadius: 0.04,
+    tracerLife: 0.16,
+    muzzleScale: 1.28,
+    muzzlePrimaryHex: 0x84cc16,
+    muzzleCoreHex: 0x92400e,
+    shellStyle: 'none',
+    impactRingScale: 0.62,
+  },
 };
+
+export const POOP_GUN_VFX = {
+  swirlBaseHex: 0x6b3e1b,
+  swirlDarkHex: 0x4a250b,
+  swirlLightHex: 0x8b5a2b,
+  stinkGreenHex: 0x84cc16,
+  stinkFogHex: 0x65a30d,
+  puddleHex: 0x5c3317,
+  porcelainHex: 0xf1f5f9,
+  plungerRedHex: 0xdc2626,
+  flyHex: 0x111827,
+} as const;
 
 export const RAILGUN_SIM_VFX = {
   chargeBaseHex: 0xe62e2e,

@@ -28,7 +28,8 @@ export type WeaponId =
   | 'sniper'
   | 'lmg'
   | 'rpg'
-  | 'railgun';
+  | 'railgun'
+  | 'poopgun';
 
 export type ArmorId = 'tier0' | 'tier1' | 'tier2' | 'tier3' | 'tier4' | 'tier5' | 'tier6' | 'tier7';
 export type BioPerkId = 'agility' | 'stamina' | 'regen' | 'scavenger';
@@ -83,6 +84,7 @@ export interface WeaponDef {
   isLauncher?: boolean;
   isRailgun?: boolean;
   isShotgun?: boolean;
+  isPoopGun?: boolean;
   headshotMult?: number;
   range?: number;
 }
@@ -108,6 +110,7 @@ export const WEAPON_ORDER: WeaponId[] = [
   'lmg',
   'rpg',
   'railgun',
+  'poopgun',
 ];
 
 export const WEAPONS: Record<WeaponId, WeaponDef> = {
@@ -337,6 +340,28 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     recoilPitch: 0.015,
     isRailgun: true,
     headshotMult: 2.2,
+  },
+  poopgun: {
+    id: 'poopgun',
+    keyNum: '=',
+    shortName: 'POOP GUN',
+    name: 'Plunger-9000 Tactical Poop Cannon',
+    desc: 'Pneumatic porcelain blaster firing googly-eyed swirling turds that SPLAT, stink-stun specters, and leave toxic puddles!',
+    cost: 10000,
+    damage: 760,
+    blastRadius: 7.0,
+    fireRate: 0.42,
+    magSize: 12,
+    maxReserve: 96,
+    reloadTime: 1.85,
+    pellets: 1,
+    pierceCount: 1,
+    spread: 0.014,
+    adsFov: 50,
+    recoil: 0.055,
+    recoilPitch: 0.009,
+    isPoopGun: true,
+    headshotMult: 2.0,
   },
 };
 
@@ -621,6 +646,7 @@ export function createDefaultWeaponCamos(): Record<WeaponId, CamoId> {
     lmg: 'default',
     rpg: 'default',
     railgun: 'default',
+    poopgun: 'default',
   };
 }
 
@@ -982,6 +1008,7 @@ export const MYSTERY_POOL: Array<{ id: WeaponId; weight: number }> = [
   { id: 'lmg', weight: 6 },
   { id: 'rpg', weight: 5 },
   { id: 'railgun', weight: 4 },
+  { id: 'poopgun', weight: 3 },
 ];
 
 export type MapStage = 1 | 2 | 3 | 4 | 5 | 6 | 7;
@@ -1182,6 +1209,7 @@ export function createDefaultWeaponKills(): Record<WeaponId, number> {
     lmg: 0,
     rpg: 0,
     railgun: 0,
+    poopgun: 0,
   };
 }
 
@@ -1198,6 +1226,7 @@ export function createDefaultWeaponHeadshots(): Record<WeaponId, number> {
     lmg: 0,
     rpg: 0,
     railgun: 0,
+    poopgun: 0,
   };
 }
 

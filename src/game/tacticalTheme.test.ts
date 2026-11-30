@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   OPERATOR_VISUAL_SPECS,
+  POOP_GUN_VFX,
   PROJECTILE_SIM_VFX,
   RAILGUN_SIM_VFX,
   SECTOR_SIM_THEMES,
@@ -63,13 +64,19 @@ test('player, admin, and squadmate operator specs have valid 12x12 tactical viso
   assert.equal(OPERATOR_VISUAL_SPECS.player.wireHex, 0xe62e2e);
 });
 
-test('all 11 weapons have complete Tactical Simulation theme profiles and crimson-vector railgun/projectile palettes', () => {
+test('all 12 weapons (including Poop Gun) have complete Tactical Simulation theme profiles and palettes', () => {
   const res = validateWeaponThemeProfiles(WEAPON_ORDER);
   assert.equal(res.valid, true, `Weapon profiles failed: ${res.errors.join(', ')}`);
+  assert.equal(WEAPON_ORDER.length, 12);
   assert.equal(Object.keys(WEAPON_THEME_PROFILES).length, WEAPON_ORDER.length);
   assert.equal(WEAPON_THEME_PROFILES.railgun.shellStyle, 'none');
   assert.equal(WEAPON_THEME_PROFILES.rpg.shellStyle, 'none');
+  assert.equal(WEAPON_THEME_PROFILES.poopgun.shellStyle, 'none');
   assert.equal(WEAPON_THEME_PROFILES.shotgun.shellStyle, 'crimson_hull');
+  assert.equal(WEAPONS.poopgun.isPoopGun, true);
+  assert.equal(WEAPONS.poopgun.cost, 10000);
+  assert.equal(WEAPONS.poopgun.keyNum, '=');
+  assert.equal(POOP_GUN_VFX.swirlBaseHex, 0x6b3e1b);
   assert.equal(AMMO_MODS.none.hex, 0xff2438);
   assert.equal(RAILGUN_SIM_VFX.beamPrimaryHex, 0xff2438);
   assert.equal(PROJECTILE_SIM_VFX.rocketWarheadHex, 0xe62e2e);

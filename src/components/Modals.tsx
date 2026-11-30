@@ -360,6 +360,7 @@ const WEAPON_CLASS_TAG: Record<WeaponId, string> = {
   lmg: 'HEAVY LMG',
   rpg: 'LAUNCHER',
   railgun: 'PROTOTYPE',
+  poopgun: 'BIO-PLUNGER',
 };
 
 const CAMO_RARITY_STYLE: Record<CamoRarity, string> = {
@@ -3062,7 +3063,7 @@ export const Modals: React.FC<ModalsProps> = ({
                         <div className="border border-[rgba(230,46,46,0.28)] bg-[#140808] px-3 py-1.5">
                           <div className="font-mono text-[9px] text-[#fdeaea]/55">APEX MASTERS</div>
                           <div className="font-mono text-base font-black tabular-nums text-amber-300">
-                            {WEAPON_ORDER.filter((id) => getWeaponMasteryRank(hud.stats.weaponKills?.[id] ?? 0) === 5).length}/11
+                            {WEAPON_ORDER.filter((id) => getWeaponMasteryRank(hud.stats.weaponKills?.[id] ?? 0) === 5).length}/{WEAPON_ORDER.length}
                           </div>
                         </div>
                       </div>
@@ -3563,7 +3564,7 @@ export const Modals: React.FC<ModalsProps> = ({
                   <div className="border border-[rgba(230,46,46,0.34)] bg-[#1b0a0a] p-3">
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                       <span className="font-mono text-[11px] font-bold tracking-[0.14em] text-[#e62e2e] uppercase">
-                        SELECT WEAPON TO CUSTOMIZE (11 WEAPONS)
+                        SELECT WEAPON TO CUSTOMIZE ({WEAPON_ORDER.length} WEAPONS)
                       </span>
                       <span className="font-mono text-[11px] text-[#fdeaea]/60">
                         ACTIVE FINISH:{' '}
@@ -3730,7 +3731,7 @@ export const Modals: React.FC<ModalsProps> = ({
                             onClick={() => engine.applyCamoToAllWeapons(previewCamoId)}
                             className="cursor-pointer border border-[rgba(230,46,46,0.35)] bg-[#140808] px-2.5 py-2 font-mono text-[10px] font-bold text-[#fdeaea] uppercase transition hover:border-[#e62e2e] hover:bg-[#e62e2e]/15"
                           >
-                            APPLY TO ALL 11
+                            APPLY TO ALL {WEAPON_ORDER.length}
                           </button>
                           <button
                             type="button"

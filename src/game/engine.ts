@@ -4,6 +4,7 @@ import {
   computeElevationRampWaypoint,
   computePerimeterDoorWaypoint,
   getConnectedRampGoals,
+  POOP_GUN_VFX,
   PROJECTILE_SIM_VFX,
   RAILGUN_SIM_VFX,
   SECTOR_SIM_THEMES,
@@ -173,7 +174,7 @@ interface DyingZombie {
 }
 
 interface Projectile {
-  kind: 'rocket' | 'grenade' | 'acid' | 'npc_rocket';
+  kind: 'rocket' | 'grenade' | 'acid' | 'npc_rocket' | 'poop' | 'npc_poop';
   mesh: THREE.Object3D;
   vel: THREE.Vector3;
   damage: number;
@@ -1179,6 +1180,70 @@ export class DeadZoneEngine {
     const core = new THREE.Mesh(this.particleGeo, this.projectileCoreMat);
     core.scale.setScalar(0.75);
     g.add(hull, wire, core);
+    return g;
+  }
+
+  private createPoopProjectileMesh(scale = 1.0): THREE.Group {
+    const g = new THREE.Group();
+    const poopMat = new THREE.MeshStandardMaterial({
+      color: POOP_GUN_VFX.swirlBaseHex,
+      emissive: 0x261204,
+      emissiveIntensity: 0.25,
+      roughness: 0.34,
+      metalness: 0.06,
+    });
+    const darkPoopMat = new THREE.MeshStandardMaterial({
+      color: POOP_GUN_VFX.swirlDarkHex,
+      roughness: 0.42,
+      metalness: 0.04,
+    });
+    const eyeWhiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const pupilMat = new THREE.MeshBasicMaterial({ color: 0x09090b });
+    const stinkWireMat = new THREE.LineBasicMaterial({
+      color: POOP_GUN_VFX.stinkGreenHex,
+      transparent: true,
+      opacity: 0.72,
+    });
+
+    // Classic 3-tier soft-serve swirled poop stack + curly tip
+    const baseCoil = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.085, 7, 12), darkPoopMat);
+    baseCoil.rotation.x = Math.PI / 2;
+    baseCoil.position.y = -0.11;
+    const midCoil = new THREE.Mesh(new THREE.TorusGeometry(0.125, 0.072, 7, 12), poopMat);
+    midCoil.rotation.x = Math.PI / 2;
+    midCoil.position.y = 0.015;
+    const topCoil = new THREE.Mesh(new THREE.TorusGeometry(0.072, 0.052, 6, 10), poopMat);
+    topCoil.rotation.x = Math.PI / 2;
+    topCoil.position.y = 0.12;
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.068, 0.14, 7), poopMat);
+    tip.position.set(0.018, 0.21, 0);
+    tip.rotation.z = -0.28;
+    const coreFill = new THREE.Mesh(new THREE.SphereGeometry(0.17, 8, 7), poopMat);
+    coreFill.scale.set(1.05, 0.9, 1.05);
+    coreFill.position.y = -0.02;
+
+    // Hilarious slightly-derpy cartoon googly eyes facing forward (-Z)
+    const leftEye = new THREE.Mesh(new THREE.SphereGeometry(0.052, 8, 7), eyeWhiteMat);
+    leftEye.position.set(-0.072, 0.04, -0.165);
+    const rightEye = new THREE.Mesh(new THREE.SphereGeometry(0.056, 8, 7), eyeWhiteMat);
+    rightEye.position.set(0.075, 0.055, -0.16);
+    const leftPupil = new THREE.Mesh(new THREE.SphereGeometry(0.024, 6, 6), pupilMat);
+    leftPupil.position.set(-0.06, 0.052, -0.212);
+    const rightPupil = new THREE.Mesh(new THREE.SphereGeometry(0.024, 6, 6), pupilMat);
+    rightPupil.position.set(0.088, 0.042, -0.21);
+
+    // Subtle stink-green aura ring + 2 tiny buzzing flies orbiting the projectile
+    const stinkRing = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.OctahedronGeometry(0.28, 0)),
+      stinkWireMat
+    );
+    const fly1 = new THREE.Mesh(new THREE.SphereGeometry(0.022, 5, 5), pupilMat);
+    fly1.position.set(0.27, 0.16, 0.06);
+    const fly2 = new THREE.Mesh(new THREE.SphereGeometry(0.02, 5, 5), pupilMat);
+    fly2.position.set(-0.26, 0.08, 0.12);
+
+    g.add(baseCoil, midCoil, topCoil, tip, coreFill, leftEye, rightEye, leftPupil, rightPupil, stinkRing, fly1, fly2);
+    if (scale !== 1.0) g.scale.setScalar(scale);
     return g;
   }
 
@@ -3397,6 +3462,8 @@ export class DeadZoneEngine {
       } else if (fx.kind === 'lightning') {
         this.spawnBeam(start, end, fx.color || 0xc084fc, 0.032, 0.14);
         this.spawnBeam(start, end, 0xfdeaea, 0.012, 0.1);
+      } else if (fx.kind === 'poop') {
+        this.triggerPoopSplatVisualsOnly(end, fx.radius ?? 5.2);
       } else if (fx.kind === 'rpg' || fx.kind === 'grenade') {
         this.triggerExplosionVisualsOnly(end, fx.radius ?? 8, fx.color || PROJECTILE_SIM_VFX.rocketBlastHex);
       } else if (fx.kind === 'bullet') {
@@ -5181,7 +5248,16 @@ export class DeadZoneEngine {
     const magSize = Math.round(w.magSize * (1 + u.mag * 0.25));
     const reloadTime = Math.max(0.9, w.reloadTime * 1.2 * Math.pow(0.9, u.reload));
     const range = w.isShotgun ? 18 : id === 'sniper' || id === 'railgun' ? 42 : 30;
-    return { dmg, fireRate, magSize, reloadTime, range, isLauncher: !!w.isLauncher, isRailgun: !!w.isRailgun };
+    return {
+      dmg,
+      fireRate,
+      magSize,
+      reloadTime,
+      range,
+      isLauncher: !!w.isLauncher,
+      isRailgun: !!w.isRailgun,
+      isPoopGun: !!w.isPoopGun,
+    };
   }
 
   private rebuildNpcWeaponMesh(): void {
@@ -6381,7 +6457,11 @@ export class DeadZoneEngine {
     this.reloadTotal = stats.reloadTime;
     this.reloadTimer = stats.reloadTime;
     this.railgunCharge = 0;
-    this.sfx.playReload();
+    if (this.currentWeapon === 'poopgun') {
+      this.sfx.playToiletFlush();
+    } else {
+      this.sfx.playReload();
+    }
     if (this.isCoopActive()) this.sendLocalNetState(false, true);
   }
 
@@ -6595,8 +6675,42 @@ export class DeadZoneEngine {
         ? this.tmpV5.copy(this.weaponRig.muzzlePoint).applyMatrix4(this.weaponHolder.matrixWorld)
         : this.camera.getWorldPosition(this.tmpV5);
 
-    if (!stats.isLauncher) {
+    if (!stats.isLauncher && !stats.isPoopGun) {
       this.spawnShellCasing(!!stats.isShotgun);
+    }
+
+    if (stats.isPoopGun) {
+      const camOrigin = this.camera.getWorldPosition(this.tmpV6);
+      const camDir = this.tmpV7.copy(this.tmpUnitFwd).applyQuaternion(this.camera.getWorldQuaternion(this.tmpQ)).normalize();
+      let poopOrigin = camOrigin;
+      let poopDir = camDir;
+      if (this.thirdPerson) {
+        const aimTarget = this.getCrosshairTargetPoint(75, this.tmpV9);
+        poopOrigin = this.tmpV8.copy(muzzleWorld);
+        poopDir = aimTarget.sub(poopOrigin).normalize();
+      }
+      const mesh = this.createPoopProjectileMesh(1.08);
+      mesh.position.copy(poopOrigin).addScaledVector(poopDir, this.thirdPerson ? 0.3 : 0.85);
+      mesh.quaternion.setFromUnitVectors(this.tmpUnitFwd, poopDir);
+      this.scene.add(mesh);
+      const lobVel = poopDir.clone().multiplyScalar(30);
+      lobVel.y += 2.8;
+      this.projectiles.push({
+        kind: 'poop',
+        mesh,
+        vel: lobVel,
+        damage: stats.damage * this.getActiveDamageMult(),
+        radius: stats.blastRadius || 5.2,
+        life: 3.4,
+        isPlayer: true,
+      });
+      // Puff of stink-green fumes from the plunger bell!
+      this.spawnParticles(muzzleWorld, POOP_GUN_VFX.stinkGreenHex, 4);
+      if (this.weaponAmmo[id] === 0) {
+        if (this.weaponReserve[id] > 0) this.startReload();
+        else this.notifyOutOfAmmo(id);
+      }
+      return;
     }
 
     if (stats.isLauncher) {
@@ -9034,6 +9148,161 @@ export class DeadZoneEngine {
       if (!b.intact || b.mapStage !== this.mapStage || b.chainDelay > 0) continue;
       if (Math.hypot(b.x - pos.x, b.z - pos.z) <= radius + 0.9) {
         b.chainDelay = 0.16 + Math.random() * 0.08;
+      }
+    }
+  }
+
+  private triggerPoopSplatVisualsOnly(pos: THREE.Vector3, radius: number): void {
+    this.sfx.playPoopSplat(radius / 5);
+    const distToPlayer = pos.distanceTo(this.playerPivot.position);
+    if (distToPlayer < radius * 2.5) {
+      this.addCameraShake((1 - distToPlayer / (radius * 2.5)) * 0.18);
+    }
+
+    // Persistent messy 3D brown splat puddle on the ground / deck surface!
+    const groundY = this.world.getGroundHeight(this.mapStage, pos.x, pos.z, pos.y + 0.35, 0.9);
+    const puddleGroup = new THREE.Group();
+    puddleGroup.position.set(pos.x, groundY + 0.04, pos.z);
+    const puddleMat = new THREE.MeshStandardMaterial({
+      color: POOP_GUN_VFX.puddleHex,
+      roughness: 0.28,
+      metalness: 0.06,
+      transparent: true,
+      opacity: 0.92,
+    });
+    const mainBlob = new THREE.Mesh(
+      new THREE.CylinderGeometry(radius * 0.34, radius * 0.38, 0.06, 11),
+      puddleMat
+    );
+    puddleGroup.add(mainBlob);
+    for (let b = 0; b < 5; b++) {
+      const ang = (b / 5) * Math.PI * 2 + Math.random() * 0.6;
+      const dist = radius * (0.24 + Math.random() * 0.22);
+      const subBlob = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.28 + Math.random() * 0.28, 0.34 + Math.random() * 0.28, 0.05, 8),
+        puddleMat
+      );
+      subBlob.position.set(Math.cos(ang) * dist, 0.005, Math.sin(ang) * dist);
+      puddleGroup.add(subBlob);
+    }
+    this.scene.add(puddleGroup);
+    this.fxList.push({
+      mesh: puddleGroup,
+      life: 6.0,
+      maxLife: 6.0,
+      fade: true,
+    });
+
+    // Expanding toxic stink-green shockwave ring
+    const stinkRing = new THREE.Mesh(
+      this.explosionRingGeo,
+      new THREE.MeshBasicMaterial({
+        color: POOP_GUN_VFX.stinkGreenHex,
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      })
+    );
+    stinkRing.rotation.x = Math.PI / 2;
+    stinkRing.position.set(pos.x, Math.max(0.18, groundY + 0.15), pos.z);
+    this.scene.add(stinkRing);
+    this.fxList.push({ mesh: stinkRing, life: 0.45, maxLife: 0.45, grow: radius * 1.15, fade: true, easeOut: true });
+
+    // Rising green stink clouds!
+    for (let s = 0; s < 5; s++) {
+      const fume = new THREE.Mesh(
+        this.smokeGeo,
+        new THREE.MeshBasicMaterial({
+          color: s % 2 === 0 ? POOP_GUN_VFX.stinkGreenHex : POOP_GUN_VFX.stinkFogHex,
+          transparent: true,
+          opacity: 0.56,
+          depthWrite: false,
+        })
+      );
+      fume.position.set(
+        pos.x + (Math.random() - 0.5) * 1.6,
+        pos.y + 0.35,
+        pos.z + (Math.random() - 0.5) * 1.6
+      );
+      this.scene.add(fume);
+      this.fxList.push({
+        mesh: fume,
+        life: 0.95,
+        maxLife: 0.95,
+        grow: 2.8,
+        fade: true,
+        vel: new THREE.Vector3((Math.random() - 0.5) * 1.8, 2.2 + Math.random() * 1.9, (Math.random() - 0.5) * 1.8),
+        spinVel: new THREE.Vector3(1.5, 2.2, 1.3),
+      });
+    }
+
+    // Splattering chocolate-brown chunks & stink sparks!
+    this.spawnParticles(pos, POOP_GUN_VFX.swirlBaseHex, 16);
+    this.spawnParticles(pos, POOP_GUN_VFX.stinkGreenHex, 10);
+  }
+
+  private triggerPoopSplat(
+    pos: THREE.Vector3,
+    radius: number,
+    maxDamage: number,
+    isPlayerCredit: boolean,
+    rewardTargetId?: string
+  ): void {
+    this.triggerPoopSplatVisualsOnly(pos, radius);
+    const rSq = radius * radius;
+    let splattedCount = 0;
+    let splatKills = 0;
+    for (let i = 0; i < this.zombies.length; i++) {
+      const z = this.zombies[i];
+      if (z.hp <= 0) continue;
+      const zPos = z.rig.group.position;
+      const dSq = zPos.distanceToSquared(pos);
+      if (dSq > rSq) continue;
+      splattedCount++;
+      const dist = Math.sqrt(dSq);
+      const falloff = 1 - (dist / radius) * 0.48;
+      const dmg = Math.round(maxDamage * falloff);
+      // Stink-stun slow + comedic backward slip + dramatic flinch!
+      z.slowTimer = Math.max(z.slowTimer, 4.0);
+      z.flinchTimer = Math.max(z.flinchTimer, 0.42);
+      const dx = zPos.x - pos.x;
+      const dz = zPos.z - pos.z;
+      const len = Math.hypot(dx, dz) || 1;
+      z.knockVel.set((dx / len) * 11 * falloff, 0, (dz / len) * 11 * falloff);
+      const wasAlive = z.hp > 0;
+      this.damageZombie(
+        z,
+        dmg,
+        false,
+        true,
+        this.tmpV6.set(zPos.x, zPos.y + 1.25, zPos.z),
+        isPlayerCredit,
+        false,
+        rewardTargetId
+      );
+      if (wasAlive && z.hp <= 0) splatKills++;
+      // Tint surviving hit specters stinky brown-green briefly
+      if (z.hp > 0) {
+        z.hitFlash = 0.25;
+        for (let m = 0; m < z.rig.hitMaterials.length; m++) {
+          z.rig.hitMaterials[m].emissive.setHex(POOP_GUN_VFX.stinkFogHex);
+        }
+      }
+    }
+
+    if (isPlayerCredit && (splattedCount >= 2 || splatKills >= 1)) {
+      const quips = [
+        `SPLAT! ${splattedCount} SPECTERS STINK-STUNNED!`,
+        'ROYAL FLUSH! DIRECT DOOKIE HIT!',
+        'PLUNGER JUSTICE! CLEANUP ON AISLE 2!',
+        'BIO-HAZARD SPLAT! THEY CANNOT HANDLE THE STINK!',
+      ];
+      if (splattedCount >= 3) {
+        this.showToast(`MEGA SPLAT x${splattedCount}! SPECTERS DISGUSTED!`, 2.0);
+      } else if (Math.random() < 0.55) {
+        this.showToast(quips[Math.floor(Math.random() * quips.length)], 1.8);
       }
     }
   }
@@ -11961,7 +12230,24 @@ export class DeadZoneEngine {
 
       const start = this.tmpV6.set(nPos.x, nPos.y + 1.35, nPos.z);
       const end = this.tmpV7.set(bzPos.x, bzPos.y + 1.25, bzPos.z);
-      if (st.isLauncher) {
+      if (st.isPoopGun) {
+        const dir = this.tmpV8.copy(end).sub(start).normalize();
+        const mesh = this.createPoopProjectileMesh(0.92);
+        mesh.position.copy(start);
+        mesh.quaternion.setFromUnitVectors(this.tmpUnitFwd, dir);
+        this.scene.add(mesh);
+        const lobVel = dir.clone().multiplyScalar(25);
+        lobVel.y += 2.2;
+        this.projectiles.push({
+          kind: 'npc_poop',
+          mesh,
+          vel: lobVel,
+          damage: st.dmg,
+          radius: 4.8,
+          life: 3.2,
+          isPlayer: false,
+        });
+      } else if (st.isLauncher) {
         const dir = this.tmpV8.copy(end).sub(start).normalize();
         const mesh = this.createVectorRocketMesh(0.85);
         mesh.position.copy(start);
@@ -12003,6 +12289,17 @@ export class DeadZoneEngine {
         p.vel.y -= (this.isLowGravityActive() ? 7.2 : 18) * dt;
         p.mesh.rotation.x += dt * 7.5;
         p.mesh.rotation.y += dt * 5.2;
+      } else if (p.kind === 'poop' || p.kind === 'npc_poop') {
+        p.vel.y -= (this.isLowGravityActive() ? 5.2 : 13.5) * dt;
+        p.mesh.rotation.x += dt * 8.5;
+        p.mesh.rotation.z += dt * 6.2;
+        if (this.fxList.length < 110 && Math.random() < 0.72) {
+          this.spawnParticles(
+            p.mesh.position,
+            Math.random() < 0.55 ? POOP_GUN_VFX.stinkGreenHex : POOP_GUN_VFX.swirlBaseHex,
+            1
+          );
+        }
       } else if ((p.kind === 'rocket' || p.kind === 'npc_rocket') && this.fxList.length < 110 && Math.random() < 0.65) {
         this.spawnParticles(p.mesh.position, Math.random() < 0.4 ? PROJECTILE_SIM_VFX.rocketCoreHex : PROJECTILE_SIM_VFX.rocketWireHex, 1);
       }
@@ -12061,7 +12358,7 @@ export class DeadZoneEngine {
             }
           }
         }
-      } else if (!hit && (p.kind === 'rocket' || p.kind === 'npc_rocket')) {
+      } else if (!hit && (p.kind === 'rocket' || p.kind === 'npc_rocket' || p.kind === 'poop' || p.kind === 'npc_poop')) {
         for (let zi = 0; zi < this.zombies.length; zi++) {
           const z = this.zombies[zi];
           if (z.hp <= 0) continue;
@@ -12079,7 +12376,43 @@ export class DeadZoneEngine {
       }
 
       if (hit) {
-        if (p.kind === 'rocket' || p.kind === 'grenade' || p.kind === 'npc_rocket') {
+        if (p.kind === 'poop' || p.kind === 'npc_poop') {
+          if (this.isCoopClient() && p.isPlayer) {
+            this.triggerPoopSplatVisualsOnly(mPos, p.radius);
+            this.applyClientExplosionHitVisuals(mPos, p.radius);
+            this.net.send({
+              type: 'combat:shoot_fx',
+              fx: {
+                kind: 'poop',
+                start: [mPos.x, mPos.y, mPos.z],
+                end: [mPos.x, mPos.y, mPos.z],
+                color: POOP_GUN_VFX.stinkGreenHex,
+                radius: p.radius,
+              },
+            });
+            this.net.send({
+              type: 'combat:explosion_req',
+              pos: [mPos.x, mPos.y, mPos.z],
+              radius: p.radius,
+              maxDamage: Math.round(p.damage),
+              colorHex: POOP_GUN_VFX.stinkGreenHex,
+            });
+          } else {
+            this.triggerPoopSplat(mPos, p.radius, p.damage, p.isPlayer);
+            if (this.isCoopHost()) {
+              this.net.send({
+                type: 'combat:shoot_fx',
+                fx: {
+                  kind: 'poop',
+                  start: [mPos.x, mPos.y, mPos.z],
+                  end: [mPos.x, mPos.y, mPos.z],
+                  color: POOP_GUN_VFX.stinkGreenHex,
+                  radius: p.radius,
+                },
+              });
+            }
+          }
+        } else if (p.kind === 'rocket' || p.kind === 'grenade' || p.kind === 'npc_rocket') {
           const blastHex = p.kind === 'grenade' ? PROJECTILE_SIM_VFX.grenadeBlastHex : PROJECTILE_SIM_VFX.rocketBlastHex;
           if (this.isCoopClient() && p.isPlayer) {
             this.triggerExplosionVisualsOnly(mPos, p.radius, blastHex);
@@ -13753,6 +14086,7 @@ export class DeadZoneEngine {
       Digit9: 'lmg',
       Digit0: 'rpg',
       Minus: 'railgun',
+      Equal: 'poopgun',
     };
     if (wepByKey[e.code]) this.equipWeapon(wepByKey[e.code]);
     else if (e.code === 'Tab') {

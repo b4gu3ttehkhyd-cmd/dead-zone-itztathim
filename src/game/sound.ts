@@ -443,10 +443,124 @@ export class SoundEngine {
         this.playNoise(0.07, 1500, 0.12 * boost, 'bandpass');
         this.playTone(290, 95, 0.06, 0.09 * boost, 'square');
         break;
+      case 'poopgun':
+        this.playPoopCannonFire(boost);
+        break;
       default:
         this.playNoise(0.11, 1150, 0.16 * boost, 'bandpass');
         this.playTone(240, 75, 0.09, 0.13 * boost, 'triangle');
     }
+  }
+
+  private playPoopCannonFire(boost = 1.0): void {
+    if (!this.sfxEnabled) return;
+    this.init();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    // Hilarious fluttering raspberry / fart oscillator + rubber plunger "THOOP!" pop
+    const osc = this.ctx.createOscillator();
+    const lfo = this.ctx.createOscillator();
+    const lfoGain = this.ctx.createGain();
+    const filt = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
+
+    osc.type = 'sawtooth';
+    const startPitch = 148 + Math.random() * 28;
+    osc.frequency.setValueAtTime(startPitch, now);
+    osc.frequency.exponentialRampToValueAtTime(64, now + 0.18);
+    osc.frequency.exponentialRampToValueAtTime(42, now + 0.34);
+
+    // Classic comical flutter modulation (26-34 Hz raspberry wobble)
+    lfo.type = 'square';
+    lfo.frequency.setValueAtTime(28 + Math.random() * 7, now);
+    lfoGain.gain.setValueAtTime(34, now);
+    lfo.connect(lfoGain).connect(osc.frequency);
+
+    filt.type = 'bandpass';
+    filt.frequency.setValueAtTime(340, now);
+    filt.frequency.exponentialRampToValueAtTime(160, now + 0.32);
+    filt.Q.setValueAtTime(2.6, now);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.28 * boost, now + 0.018);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+
+    osc.connect(filt).connect(gain).connect(this.ctx.destination);
+    osc.start(now);
+    lfo.start(now);
+    osc.stop(now + 0.37);
+    lfo.stop(now + 0.37);
+
+    // Hollow rubber plunger "THOOP!" pop at launch
+    this.playTone(170, 520, 0.065, 0.18 * boost, 'sine');
+    // Wet pressurized sputter noise
+    this.playNoise(0.22, 480, 0.18 * boost, 'bandpass');
+  }
+
+  public playPoopSplat(scale = 1): void {
+    if (!this.sfxEnabled) return;
+    this.init();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const vol = Math.min(1.25, Math.max(0.7, scale));
+    // Wet squishy splat-squelch noise sweep
+    const len = Math.max(1, Math.floor(this.ctx.sampleRate * 0.28));
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.32));
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const filt = this.ctx.createBiquadFilter();
+    filt.type = 'bandpass';
+    filt.frequency.setValueAtTime(980, now);
+    filt.frequency.exponentialRampToValueAtTime(190, now + 0.25);
+    filt.Q.setValueAtTime(3.2, now);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.32 * vol, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.27);
+    src.connect(filt).connect(g).connect(this.ctx.destination);
+    src.start(now);
+
+    // Bubbly cartoon squelch bloops
+    this.playTone(280, 95, 0.14, 0.22 * vol, 'triangle');
+    setTimeout(() => this.playTone(420, 180, 0.08, 0.12 * vol, 'sine'), 55);
+  }
+
+  public playToiletFlush(): void {
+    if (!this.sfxEnabled) return;
+    this.init();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    // Metallic flush handle clack
+    this.playTone(720, 460, 0.055, 0.12, 'square');
+    // Swirling toilet flush whoosh sweeping downward then refilling
+    const dur = 1.05;
+    const len = Math.max(1, Math.floor(this.ctx.sampleRate * dur));
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const t = i / len;
+      const env = Math.sin(Math.min(1, t * 4.5) * (Math.PI / 2)) * (1 - t * 0.72);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const filt = this.ctx.createBiquadFilter();
+    filt.type = 'bandpass';
+    filt.frequency.setValueAtTime(1250, now + 0.04);
+    filt.frequency.exponentialRampToValueAtTime(260, now + 0.75);
+    filt.frequency.linearRampToValueAtTime(620, now + dur);
+    filt.Q.setValueAtTime(2.2, now);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.22, now + 0.12);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    src.connect(filt).connect(g).connect(this.ctx.destination);
+    src.start(now + 0.04);
+    // Funny final gulping glug!
+    setTimeout(() => this.playTone(190, 82, 0.14, 0.14, 'sine'), 640);
   }
 
   public playHit(isHeadshot = false): void {

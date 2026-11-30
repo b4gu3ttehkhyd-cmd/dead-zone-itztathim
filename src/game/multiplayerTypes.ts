@@ -182,7 +182,7 @@ export interface WorldSnapshotPayload {
 export interface ShootFxPayload {
   seq?: number;
   fromId?: string;
-  kind: 'bullet' | 'railgun' | 'rpg' | 'grenade' | 'melee' | 'emp' | 'acid' | 'turret' | 'shockwave' | 'lightning';
+  kind: 'bullet' | 'railgun' | 'rpg' | 'poop' | 'grenade' | 'melee' | 'emp' | 'acid' | 'turret' | 'shockwave' | 'lightning';
   start: [number, number, number];
   end: [number, number, number];
   color: number;

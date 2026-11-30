@@ -25,6 +25,7 @@ import {
 } from './textures';
 import {
   OPERATOR_VISUAL_SPECS,
+  POOP_GUN_VFX,
   RAILGUN_SIM_VFX,
   SECTOR_SIM_THEMES,
   SPECTER_VISUAL_SPECS,
@@ -1230,6 +1231,164 @@ export function buildWeaponViewmodel(weaponId: WeaponId, includeSight = true, ca
       muzzleZ = -0.84;
       break;
     }
+    case 'poopgun': {
+      // Plunger-9000 Tactical Poop Cannon: Porcelain Cistern + Chrome Flush Lever + Clear Poop Hopper + Rubber Plunger Bell + Hanging TP Roll Foregrip!
+      const porcelainMat =
+        camoId === 'default'
+          ? getSharedMat('poopgun:porcelain', () =>
+              new THREE.MeshStandardMaterial({
+                color: POOP_GUN_VFX.porcelainHex,
+                roughness: 0.16,
+                metalness: 0.08,
+              })
+            )
+          : camo.primary;
+      const plungerMat = getSharedMat('poopgun:plunger', () =>
+        new THREE.MeshStandardMaterial({
+          color: POOP_GUN_VFX.plungerRedHex,
+          roughness: 0.42,
+          metalness: 0.12,
+        })
+      );
+      const pipeMat =
+        camoId === 'default'
+          ? getSharedMat('poopgun:pipe', () =>
+              new THREE.MeshStandardMaterial({
+                color: 0xb45309,
+                roughness: 0.36,
+                metalness: 0.72,
+              })
+            )
+          : camo.secondary;
+      const poopMat = getSharedMat('poopgun:nugget', () =>
+        new THREE.MeshStandardMaterial({
+          color: POOP_GUN_VFX.swirlBaseHex,
+          roughness: 0.34,
+          metalness: 0.05,
+        })
+      );
+      const stinkGlowMat = getSharedMat('poopgun:stinkGlow', () =>
+        new THREE.MeshBasicMaterial({
+          color: POOP_GUN_VFX.stinkGreenHex,
+          toneMapped: false,
+        })
+      );
+      const glassMat = getSharedMat('poopgun:hopperGlass', () =>
+        new THREE.MeshStandardMaterial({
+          color: 0xd9f99d,
+          transparent: true,
+          opacity: 0.32,
+          roughness: 0.1,
+          metalness: 0.1,
+        })
+      );
+      const tpWhiteMat = getSharedMat('poopgun:tpWhite', () =>
+        new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          roughness: 0.85,
+          metalness: 0.0,
+        })
+      );
+      const cardboardMat = getSharedMat('poopgun:cardboard', () =>
+        new THREE.MeshStandardMaterial({
+          color: 0x92400e,
+          roughness: 0.9,
+          metalness: 0.0,
+        })
+      );
+
+      // Porcelain Toilet Cistern Main Receiver & Lid
+      g.add(box(0.098, 0.118, 0.34, porcelainMat, 0, -0.004, -0.04));
+      g.add(wireBox(0.102, 0.122, 0.344, wireHex, 0, -0.004, -0.04, 0.72));
+      g.add(box(0.108, 0.018, 0.356, porcelainMat, 0, 0.06, -0.04));
+      g.add(wireBox(0.112, 0.02, 0.36, wireHex, 0, 0.06, -0.04, 0.78));
+      // Porcelain Buttstock
+      g.add(box(0.062, 0.112, 0.22, porcelainMat, 0, -0.022, 0.24));
+      g.add(box(0.066, 0.118, 0.024, plungerMat, 0, -0.022, 0.355));
+
+      // Chrome Toilet Flush Lever on the left side of the tank!
+      const flushMount = box(0.016, 0.024, 0.024, camo.silver, -0.056, 0.032, 0.05);
+      const flushArm = box(0.056, 0.011, 0.012, camo.silver, -0.082, 0.032, 0.05);
+      flushArm.rotation.z = 0.22;
+      const flushHandle = box(0.014, 0.018, 0.052, camo.silver, -0.104, 0.04, 0.028);
+      g.add(flushMount, flushArm, flushHandle);
+
+      // Clear Glass Stink-Pressurized Poop Ammo Hopper on top with 3 little swirled nuggets inside!
+      const hopper = new THREE.Mesh(
+        cacheGeo('poopgun:hopper', () => new THREE.CylinderGeometry(0.046, 0.042, 0.115, 10)),
+        glassMat
+      );
+      hopper.position.set(0, 0.122, -0.11);
+      g.add(hopper);
+      g.add(wireCyl(0.048, 0.044, 0.118, 8, wireHex, 0, 0.122, -0.11, 0, 0.65));
+      // Brass hopper cap
+      g.add(cyl(0.05, 0.05, 0.016, 10, pipeMat, 0, 0.184, -0.11, 0));
+      // Visible swirled poop nuggets inside the hopper
+      for (let n = 0; n < 3; n++) {
+        const ny = 0.088 + n * 0.028;
+        const nug = new THREE.Mesh(geoSphere(0.022 - n * 0.003, 7, 6), poopMat);
+        nug.scale.set(1.2, 0.68, 1.2);
+        nug.position.set((n % 2 === 0 ? -0.008 : 0.009), ny, -0.11 + (n - 1) * 0.008);
+        g.add(nug);
+      }
+
+      // Heavy Brass Sewer Pipe Barrel + Twin Glowing Stink-Green Pressure Tubes
+      g.add(cyl(0.034, 0.036, 0.42, 10, pipeMat, 0, 0.008, -0.41));
+      g.add(wireCyl(0.038, 0.04, 0.422, 8, wireHex, 0, 0.008, -0.41, Math.PI / 2, 0.72));
+      [-1, 1].forEach((side) => {
+        g.add(cyl(0.009, 0.009, 0.36, 6, stinkGlowMat, side * 0.046, 0.008, -0.37));
+      });
+      // Brass pipe collar clamps
+      [-0.28, -0.46].forEach((cz) => {
+        g.add(cyl(0.044, 0.044, 0.026, 10, camo.silver, 0, 0.008, cz));
+      });
+
+      // Iconic Flared Crimson Rubber Plunger Muzzle Bell!
+      const plungerBell = new THREE.Mesh(
+        cacheGeo('poopgun:bell', () => new THREE.CylinderGeometry(0.095, 0.036, 0.14, 12)),
+        plungerMat
+      );
+      plungerBell.rotation.x = Math.PI / 2;
+      plungerBell.position.set(0, 0.008, -0.68);
+      g.add(plungerBell);
+      const plungerRim = new THREE.Mesh(geoTorus(0.094, 0.011, 6, 12), plungerMat);
+      plungerRim.position.set(0, 0.008, -0.75);
+      const stinkRing = new THREE.Mesh(geoTorus(0.098, 0.005, 6, 12), stinkGlowMat);
+      stinkRing.position.set(0, 0.008, -0.748);
+      g.add(plungerRim, stinkRing);
+
+      // Hanging Toilet Paper Roll Foregrip underneath the sewer barrel!
+      g.add(box(0.012, 0.042, 0.014, camo.silver, -0.044, -0.048, -0.4));
+      g.add(box(0.012, 0.042, 0.014, camo.silver, 0.044, -0.048, -0.4));
+      const tpAxle = new THREE.Mesh(geoCyl(0.006, 0.006, 0.096, 8), camo.silver);
+      tpAxle.rotation.z = Math.PI / 2;
+      tpAxle.position.set(0, -0.068, -0.4);
+      const tpRoll = new THREE.Mesh(geoCyl(0.034, 0.034, 0.076, 10), tpWhiteMat);
+      tpRoll.rotation.z = Math.PI / 2;
+      tpRoll.position.set(0, -0.068, -0.4);
+      const tpCore = new THREE.Mesh(geoCyl(0.013, 0.013, 0.08, 8), cardboardMat);
+      tpCore.rotation.z = Math.PI / 2;
+      tpCore.position.set(0, -0.068, -0.4);
+      // Dangling toilet paper square hanging down off the roll
+      const tpSheet = box(0.072, 0.068, 0.004, tpWhiteMat, 0, -0.102, -0.432);
+      tpSheet.rotation.x = 0.16;
+      g.add(tpAxle, tpRoll, tpCore, tpSheet);
+
+      // Funny Mini Swirled Poop Iron Sight on top of the barrel!
+      if (includeSight) {
+        const sightRing = new THREE.Mesh(geoTorus(0.022, 0.004, 6, 10), stinkGlowMat);
+        sightRing.position.set(0, 0.094, -0.34);
+        const sightPost = box(0.008, 0.03, 0.01, camo.silver, 0, 0.066, -0.34);
+        const tinyPoopDot = new THREE.Mesh(geoCone(0.007, 0.014, 6), poopMat);
+        tinyPoopDot.position.set(0, 0.092, -0.34);
+        g.add(sightRing, sightPost, tinyPoopDot);
+      }
+
+      g.add(buildTriggerAndGrip(-0.11, 0.04));
+      adsOffset.set(0, -0.094, -0.22);
+      muzzleZ = -0.77;
+      break;
+    }
   }
 
   const skinKit = attachWeaponSkinKit(g, weaponId, camoId, camo);
@@ -1295,6 +1454,7 @@ const WEAPON_SKIN_ANCHORS: Record<WeaponId, WeaponSkinAnchor> = {
   lmg: { halfW: 0.055, bodyY: -0.008, midZ: -0.14, barrelZ: -0.46, muzzleZ: -0.8, spanZ: 0.38, scale: 1.1 },
   rpg: { halfW: 0.056, bodyY: 0.0, midZ: -0.14, barrelZ: -0.42, muzzleZ: -0.66, spanZ: 0.38, scale: 1.05 },
   railgun: { halfW: 0.054, bodyY: 0.004, midZ: -0.16, barrelZ: -0.48, muzzleZ: -0.8, spanZ: 0.42, scale: 1.08 },
+  poopgun: { halfW: 0.056, bodyY: 0.004, midZ: -0.12, barrelZ: -0.42, muzzleZ: -0.72, spanZ: 0.36, scale: 1.02 },
 };
 
 function createSkinEnergyShader(
