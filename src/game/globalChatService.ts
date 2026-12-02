@@ -35,7 +35,6 @@ import {
   type GlobalChatMessage,
 } from './globalChatUtils';
 import {
-  canUseLocalExpressBackend,
   getServerSessionToken,
   isCustomSessionActive,
   withTimeout,
@@ -45,6 +44,8 @@ import {
   deleteGlobalChatViaFirestoreRest,
   fetchGlobalChatViaFirestoreRest,
 } from './firestoreRestFallback';
+import { resolveExpressApiBase } from './coopRelayUtils';
+import { globalChatPeerRelay } from './globalChatPeerRelay';
 
 async function buildAuthHeaders(includeJson = false): Promise<Headers> {
   const headers = new Headers();
@@ -66,8 +67,10 @@ async function buildAuthHeaders(includeJson = false): Promise<Headers> {
 let globalChatFirestoreForbidden = false;
 
 /**
- * Subscribe to Global Menu Chat messages in real time via Firestore + Express SSE.
- * Both channels deduplicate cleanly by message id so messages appear instantly and persist.
+ * Subscribe to Global Menu Chat messages in real time across:
+ * 1. Express API + SSE (same-origin OR FULL SCREEN `blob:` popout via `window.__DZ_API_BASE__`)
+ * 2. Cross-network PeerJS Global Chat Hub + localStorage cache (works on Google Sites / standalone HTML)
+ * 3. Firestore (when permitted & within quota)
  */
 export function subscribeGlobalChat(
   onData: (messages: GlobalChatMessage[]) => void,
@@ -76,12 +79,29 @@ export function subscribeGlobalChat(
 ): Unsubscribe {
   let firestoreMessages: GlobalChatMessage[] = [];
   let expressMessages: GlobalChatMessage[] = [];
+  let peerRelayMessages: GlobalChatMessage[] = [];
   let disposed = false;
+
+  const apiBase = resolveExpressApiBase();
+  const hasExpressBackend = apiBase !== null;
 
   const emitCombined = () => {
     if (disposed) return;
-    onData(mergeGlobalChatMessages([expressMessages, firestoreMessages], MAX_GLOBAL_CHAT_HISTORY));
+    onData(
+      mergeGlobalChatMessages(
+        [expressMessages, peerRelayMessages, firestoreMessages],
+        MAX_GLOBAL_CHAT_HISTORY
+      )
+    );
   };
+
+  // Always subscribe to the PeerJS Global Chat Hub + local cache so Google Sites /
+  // standalone HTML / popout players receive live cross-network chat even when
+  // Express or Firestore globalChat rules aren't available.
+  const unsubPeerRelay = globalChatPeerRelay.subscribe((msgs) => {
+    peerRelayMessages = msgs;
+    emitCombined();
+  });
 
   let unsubFirestore: Unsubscribe | null = null;
   let firestoreRestTimer: number | null = null;
@@ -92,7 +112,7 @@ export function subscribeGlobalChat(
       disposed ||
       !auth.currentUser ||
       globalChatFirestoreForbidden ||
-      canUseLocalExpressBackend()
+      hasExpressBackend
     ) {
       return;
     }
@@ -164,7 +184,8 @@ export function subscribeGlobalChat(
           }
           if (isFirestorePermissionDeniedError(err)) {
             globalChatFirestoreForbidden = true;
-            if (canUseLocalExpressBackend()) return;
+            // PeerJS relay + Express handle global chat cleanly — never crash UI on undeployed rules
+            return;
           }
           if (isFirestoreTransientError(err)) {
             startFirestoreRestChatPolling();
@@ -195,18 +216,21 @@ export function subscribeGlobalChat(
       }
     }
     expressMessages = next;
+    globalChatPeerRelay.seedMessages(next);
     emitCombined();
   };
 
-  if (canUseLocalExpressBackend()) {
+  if (hasExpressBackend) {
+    const fetchCredentials: RequestCredentials = apiBase ? 'omit' : 'same-origin';
+
     const pollExpress = async () => {
       try {
-        const resp = await fetch('/api/global-chat', { credentials: 'same-origin' });
+        const resp = await fetch(`${apiBase}/api/global-chat`, { credentials: fetchCredentials });
         if (!resp.ok) return;
         const json = (await resp.json()) as { messages?: unknown[] };
         applyExpressPayload(json);
       } catch {
-        // Ignore if Express API is unavailable (e.g. standalone HTML build)
+        // Ignore if Express API is temporarily unreachable
       }
     };
 
@@ -218,10 +242,10 @@ export function subscribeGlobalChat(
       try {
         const headers = await buildAuthHeaders(false);
         if (disposed || controller.signal.aborted) return;
-        const resp = await fetch('/api/global-chat/stream', {
+        const resp = await fetch(`${apiBase}/api/global-chat/stream`, {
           headers,
           signal: controller.signal,
-          credentials: 'same-origin',
+          credentials: fetchCredentials,
         });
         if (!resp.ok || !resp.body) {
           throw new Error(`Global chat SSE unavailable (${resp.status})`);
@@ -279,6 +303,7 @@ export function subscribeGlobalChat(
 
   return () => {
     disposed = true;
+    unsubPeerRelay();
     unsubFirestore?.();
     if (firestoreRestTimer !== null) window.clearInterval(firestoreRestTimer);
     sseAbort?.abort();
@@ -289,6 +314,8 @@ export function subscribeGlobalChat(
 
 /**
  * Send a Global Menu Chat message strictly using the signed-in player's account displayName.
+ * Works across Cloud Run, FULL SCREEN `blob:` popouts (via `__DZ_API_BASE__`),
+ * and Google Sites / standalone HTML (via cross-network PeerJS Global Chat Hub).
  */
 export async function sendGlobalChatMessage(
   profile: PlayerProfileData,
@@ -315,15 +342,18 @@ export async function sendGlobalChatMessage(
     createdAtMs,
   };
 
+  const apiBase = resolveExpressApiBase();
   let expressOk = false;
   let expressError: string | null = null;
-  if (canUseLocalExpressBackend()) {
+  let expressRateLimited = false;
+
+  if (apiBase !== null) {
     try {
       const headers = await buildAuthHeaders(true);
-      const resp = await fetch('/api/global-chat', {
+      const resp = await fetch(`${apiBase}/api/global-chat`, {
         method: 'POST',
         headers,
-        credentials: 'same-origin',
+        credentials: apiBase ? 'omit' : 'same-origin',
         body: JSON.stringify({
           id: message.id,
           uid: message.uid,
@@ -338,14 +368,25 @@ export async function sendGlobalChatMessage(
       } else {
         const body = (await resp.json().catch(() => null)) as { error?: string } | null;
         expressError = body?.error || `Chat server error (${resp.status})`;
+        if (resp.status === 429 || resp.status === 400) {
+          expressRateLimited = true;
+        }
       }
     } catch (err) {
       expressError = err instanceof Error ? err.message : 'Unable to reach chat server.';
     }
   }
 
-  let firestoreOk = false;
-  let firestoreError: Error | null = null;
+  // Respect explicit validation/rate-limit errors from Express
+  if (expressRateLimited && expressError) {
+    throw new Error(expressError);
+  }
+
+  // Publish immediately to the cross-network PeerJS Global Chat Hub + local cache
+  // so messages appear instantly everywhere (including FULL SCREEN popouts & Google Sites).
+  globalChatPeerRelay.publishMessage(message);
+
+  // Best-effort Firestore mirror when permitted & within quota
   if (
     auth.currentUser &&
     auth.currentUser.uid === sender.uid &&
@@ -357,7 +398,7 @@ export async function sendGlobalChatMessage(
         try {
           const fbToken = await withTimeout(auth.currentUser.getIdToken(), 2500, null);
           if (fbToken) {
-            firestoreOk = await createGlobalChatViaFirestoreRest(fbToken, {
+            await createGlobalChatViaFirestoreRest(fbToken, {
               id: message.id,
               uid: message.uid,
               displayName: message.displayName,
@@ -381,49 +422,14 @@ export async function sendGlobalChatMessage(
           text: message.text,
           createdAt: serverTimestamp(),
         });
-        firestoreOk = true;
       } catch (err) {
         if (isFirestoreQuotaError(err)) {
           markFirestoreQuotaExceeded();
-          if (!expressOk) {
-            try {
-              const fbToken = await withTimeout(auth.currentUser.getIdToken(), 2500, null);
-              if (fbToken) {
-                firestoreOk = await createGlobalChatViaFirestoreRest(fbToken, {
-                  id: message.id,
-                  uid: message.uid,
-                  displayName: message.displayName,
-                  equippedTitle: message.equippedTitle ?? null,
-                  equippedTitles: message.equippedTitles ?? [],
-                  text: message.text,
-                });
-              }
-            } catch {
-              // Ignore transient REST error
-            }
-          }
         } else if (isFirestorePermissionDeniedError(err)) {
           globalChatFirestoreForbidden = true;
-          if (!expressOk) {
-            try {
-              handleFirestoreError(err, OperationType.CREATE, `globalChat/${message.id}`);
-            } catch (wrapped) {
-              firestoreError = wrapped instanceof Error ? wrapped : new Error(String(wrapped));
-            }
-          }
-        } else if (!expressOk || !isFirestoreTransientError(err)) {
-          try {
-            handleFirestoreError(err, OperationType.CREATE, `globalChat/${message.id}`);
-          } catch (wrapped) {
-            firestoreError = wrapped instanceof Error ? wrapped : new Error(String(wrapped));
-          }
         }
       }
     }
-  }
-
-  if (!expressOk && !firestoreOk) {
-    throw new Error(expressError || firestoreError?.message || 'Failed to send global chat message.');
   }
 
   return message;
@@ -437,13 +443,17 @@ export async function deleteGlobalChatMessage(messageId: string, actorUid: strin
   const cleanUid = sanitizeGlobalChatId(actorUid);
   if (!cleanId) return;
 
-  if (canUseLocalExpressBackend()) {
+  // Remove immediately from PeerJS Global Chat Hub & local cache
+  globalChatPeerRelay.deleteMessage(cleanId);
+
+  const apiBase = resolveExpressApiBase();
+  if (apiBase !== null) {
     try {
       const headers = await buildAuthHeaders(false);
-      await fetch(`/api/global-chat/${encodeURIComponent(cleanId)}?uid=${encodeURIComponent(cleanUid)}`, {
+      await fetch(`${apiBase}/api/global-chat/${encodeURIComponent(cleanId)}?uid=${encodeURIComponent(cleanUid)}`, {
         method: 'DELETE',
         headers,
-        credentials: 'same-origin',
+        credentials: apiBase ? 'omit' : 'same-origin',
       });
     } catch {
       // Ignore if Express backend isn't mounted
@@ -452,7 +462,7 @@ export async function deleteGlobalChatMessage(messageId: string, actorUid: strin
 
   if (auth.currentUser && !isCustomSessionActive() && !globalChatFirestoreForbidden) {
     if (isFirestoreQuotaCooldownActive()) {
-      if (!canUseLocalExpressBackend()) {
+      if (apiBase === null) {
         try {
           const fbToken = await withTimeout(auth.currentUser.getIdToken(), 2000, null);
           if (fbToken) {
@@ -469,21 +479,11 @@ export async function deleteGlobalChatMessage(messageId: string, actorUid: strin
     } catch (err) {
       if (isFirestoreQuotaError(err)) {
         markFirestoreQuotaExceeded();
-        if (!canUseLocalExpressBackend()) {
-          try {
-            const fbToken = await withTimeout(auth.currentUser.getIdToken(), 2000, null);
-            if (fbToken) {
-              await deleteGlobalChatViaFirestoreRest(fbToken, cleanId);
-            }
-          } catch {
-            // Ignore transient REST error
-          }
-        }
         return;
       }
       if (isFirestorePermissionDeniedError(err)) {
         globalChatFirestoreForbidden = true;
-        if (canUseLocalExpressBackend()) return;
+        return;
       }
       if (isFirestoreTransientError(err)) {
         return;

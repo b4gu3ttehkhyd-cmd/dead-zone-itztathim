@@ -13,16 +13,16 @@ export interface GameUpdateSection {
 export const LATEST_UPDATE_HEADLINE = GAME_UPDATE_TITLE;
 
 export const LATEST_UPDATE_HIGHLIGHTS: string[] = [
-  'NEW Cluck-O-Matic Rubber Chicken Cannon (Key [ · $3,200): Launches shrieking, googly-eyed 3D rubber chickens that tumble through the air, detonate in a burst of flying feathers, panic-stun & knock back Specter crowds, and feature custom screaming rubber-chicken SFX plus full Co-op sync!',
-  'Global Menu Chat & Intelligence Layout: Chat live with all operators from the Main Menu using your account callsign and equipped titles, positioned directly below the Intelligence Report in the right command column.',
-  'Armory & Full-Bundle Upgrade: Now 15 upgradeable weapons across all 7 sectors—including the Cluck-O-Matic Chicken Gun, Plunger-9000 Poop Cannon ($10,000), Vine-Boom Bass Cannon, and Jupiter 2011 Anomaly Cannon—fully synced into the standalone single-file HTML export.',
+  '30 Hz Adaptive Co-op Sync Engine: Upgraded world snapshot rate from ~22 Hz to 30 Hz with authoritative host zombie velocity, smooth decaying extrapolation, and 45 Hz P2P / 33 Hz relay player tracking for noticeably tighter movement and aiming.',
+  'Co-op Relay Bridge & 3× Lower Upload Lag: Added an automatic WebSocket /ws relay bridge alongside direct WebRTC P2P so teammates behind strict NATs or school firewalls connect reliably, with single-upload server fan-out cutting Host upload bandwidth up to 3× in 4-player squads.',
+  'Event-Driven Presence & Global Menu Chat Relay: Online Players now writes only on real state transitions (join, leave, match start, lobby return, or hosting) and Global Menu Chat syncs reliably even across standalone builds and cloud quota limits.',
 ];
 
 export const LATEST_BUG_FIXES: string[] = [
-  'Fixed Vite dev WebSocket ("WebSocket closed without opened") console errors by disabling unused HMR sockets and routing Co-op /ws upgrades cleanly.',
-  'Fixed Co-op multiplayer weapon sync so teammates holding the Chicken Gun, Poop Gun, Vine Boom, or Jupiter 2011 display their real 3D weapon models instead of reverting to P17.',
-  'Added automatic Firestore quota circuit-breaker & fallback so sign-in, profiles, version checks, leaderboards, and Global Chat keep running smoothly with zero errors even when free-tier cloud quota is reached.',
-  'Retained full Update #68 Healing Bot FlowField pathfinding and InstancedMesh FPS optimizations across all 7 sectors.',
+  'Fixed Co-op snapshot burst storms during shotgun blasts, RPG explosions, and multi-kills by coalescing rapid event triggers onto a 22ms burst floor and eliminating redundant static door/pickup/turret re-syncs.',
+  'Fixed Co-op room join failures where guests stuck on connecting or dropped behind NAT firewalls by running automatic /ws relay fallback in parallel with WebRTC P2P.',
+  'Fixed zombie teleporting/jitter on uneven Wi-Fi by sending quantized host velocities, suppressing bunched-packet velocity spikes, adding relay socket backpressure guards, and reducing client loadout serialization churn.',
+  'Fixed Global Menu Chat send failures when Firestore quota is reached by routing through a CORS-enabled server relay and resilient peer-to-peer chat bridge.',
 ];
 
 export const BUG_FIX_HEADLINE = 'Complete Bug Fixes Log (From the Start)';
@@ -92,6 +92,19 @@ export const BUG_FIX_SECTIONS: GameUpdateSection[] = [
 ];
 
 export const GAME_UPDATE_SECTIONS: GameUpdateSection[] = [
+  {
+    id: 'update-71-coop-sync-relay',
+    category: 'UPDATE #71 · 30 HZ CO-OP SYNC, RELAY BRIDGE & LAG REDUCTION',
+    title: '30 Hz Adaptive Co-op Sync, Firewall-Proof Relay Joining & Lower Lag',
+    summary:
+      'Overhauled Co-op networking with a 30 Hz adaptive snapshot engine, automatic /ws relay fallback for reliable room joins, single-upload squad broadcast fan-out, and event-driven cloud presence.',
+    changes: [
+      '30 Hz Adaptive Co-op World Sync & Burst Coalescing: Boosted host world snapshots from ~22 Hz (45ms) to 30 Hz (33ms) while coalescing multi-hit shotgun/explosion bursts onto a 22ms floor and throttling redundant static door/pickup/turret refreshes from every 225ms to ~1s.',
+      'Smooth Host-Velocity Extrapolation & Backpressure Guards: Transmits quantized host zombie velocities with jitter-safe velocity reconciliation and decaying lead curves, plus WebSocket/DataChannel buffer backpressure dropping so slow connections never build up bufferbloat lag.',
+      'Firewall-Proof Co-op Room Joining & 3× Lower Relay Upload: Added a transparent /ws relay bridge alongside WebRTC P2P so players behind strict NATs connect reliably, with server-side single-serialization fan-out cutting Host relay bandwidth by 3× in 4-player squads.',
+      'Global Menu Chat & Event-Driven Presence: Eliminated Global Chat send failures during cloud quota limits via server/P2P relay fallback and switched Online Players writes to event-driven transitions instead of 45s polling loops.',
+    ],
+  },
   {
     id: 'update-70-chicken-gun-global-chat',
     category: 'UPDATE #70 · CLUCK-O-MATIC CHICKEN GUN & STABILITY',

@@ -94,6 +94,8 @@ export interface NetZombieSnap {
   y: number;
   z: number;
   ry: number;
+  vx?: number;
+  vz?: number;
   hp: number;
   mhp: number;
   enraged?: boolean;

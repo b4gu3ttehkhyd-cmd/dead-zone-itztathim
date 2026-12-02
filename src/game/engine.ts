@@ -122,6 +122,12 @@ import {
   WorldSnapshotPayload,
 } from './multiplayerTypes';
 import { CoopNetClient } from './netClient';
+import {
+  computeAdaptiveSyncIntervals,
+  computeExtrapolationLeadSec,
+  estimateJitterSafeVelocity,
+  shouldFlushWorldSnapshot,
+} from './netSyncUtils';
 import { SoundEngine } from './sound';
 import { BLOOM_TEXTURES, createBloomHalo } from './textures';
 
@@ -160,6 +166,9 @@ interface ZombieEntity {
   clientVelX?: number;
   clientVelZ?: number;
   clientNetMs?: number;
+  hostSnapPrevX?: number;
+  hostSnapPrevZ?: number;
+  hostSnapPrevMs?: number;
   cachedHasLOS?: boolean;
   losTargetKey?: string;
 }
@@ -902,6 +911,8 @@ export class DeadZoneEngine {
   private revivedByProgress: { byName: string; progress: number; ttl: number } | null = null;
   private netStateAccum = 0;
   private netSnapshotAccum = 0;
+  private lastWorldSnapshotSentMs = 0;
+  private worldSnapshotDirty = false;
   private netStateSeq = 0;
   private netSnapshotSeq = 0;
   private netStaticSyncCounter = 0;
@@ -1926,7 +1937,7 @@ export class DeadZoneEngine {
   private sendLocalCoopLoadout(force = false, restored = false): void {
     if (!this.isCoopClient()) return;
     const now = performance.now();
-    if (!force && now - this.lastCoopLoadoutSentAt < 350) return;
+    if (!force && now - this.lastCoopLoadoutSentAt < 2000) return;
     const loadout = this.exportLocalCoopPlayerSnapshot();
     const sig = JSON.stringify(loadout);
     if (!force && sig === this.lastCoopLoadoutSig && now - this.lastCoopLoadoutSentAt < 5000) return;
@@ -4083,7 +4094,27 @@ export class DeadZoneEngine {
   }
 
   private sendWorldSnapshot(forceFull = false): void {
-    if (!this.isCoopHost()) return;
+    if (!this.isCoopHost() || this.coopState.players.length <= 1) return;
+    const nowMs = performance.now();
+    const pressure = this.net.getTransportPressure();
+    const intervals = computeAdaptiveSyncIntervals(pressure.usingRelay, pressure.maxBufferedBytes);
+    if (
+      !shouldFlushWorldSnapshot({
+        nowMs,
+        lastSentMs: this.lastWorldSnapshotSentMs,
+        forceFull,
+        dirty: true,
+        worldSnapshotMs: intervals.worldSnapshotMs,
+        worldBurstFloorMs: intervals.worldBurstFloorMs,
+      })
+    ) {
+      this.worldSnapshotDirty = true;
+      return;
+    }
+    this.netSnapshotAccum = 0;
+    this.worldSnapshotDirty = false;
+    this.lastWorldSnapshotSentMs = nowMs;
+
     const boss = this.zombies.find((z) => z.isBoss && z.hp > 0);
     const allDowned =
       this.localDowned &&
@@ -4094,23 +4125,44 @@ export class DeadZoneEngine {
       this.coopFreezeTimer > 0 ||
       (this.abilityActiveId === 'freeze' && this.abilityActiveTimer > 0);
     const q = (v: number) => Math.round(v * 100) / 100;
-    const isFullTick = forceFull || this.netStaticSyncCounter % 5 === 0;
+    const qv = (v: number) => Math.round(v * 10) / 10;
+    const isFullTick = forceFull || this.netStaticSyncCounter % 30 === 0;
     this.netStaticSyncCounter++;
 
     const zombies: NetZombieSnap[] = [];
     const maxZ = Math.min(80, this.zombies.length);
     for (let i = 0; i < maxZ; i++) {
       const z = this.zombies[i];
+      const zx = z.rig.group.position.x;
+      const zz = z.rig.group.position.z;
+      let zVx = 0;
+      let zVz = 0;
+      if (z.hostSnapPrevMs !== undefined && z.hostSnapPrevX !== undefined && z.hostSnapPrevZ !== undefined) {
+        const dtHost = (nowMs - z.hostSnapPrevMs) * 0.001;
+        if (dtHost >= 0.015 && dtHost <= 0.4) {
+          zVx = THREE.MathUtils.clamp((zx - z.hostSnapPrevX) / dtHost, -18, 18);
+          zVz = THREE.MathUtils.clamp((zz - z.hostSnapPrevZ) / dtHost, -18, 18);
+        }
+      }
+      z.hostSnapPrevX = zx;
+      z.hostSnapPrevZ = zz;
+      z.hostSnapPrevMs = nowMs;
+      const qVx = qv(zVx);
+      const qVz = qv(zVz);
       const zSnap: NetZombieSnap = {
         id: z.id,
         t: z.typeKey,
-        x: q(z.rig.group.position.x),
+        x: q(zx),
         y: q(z.rig.group.position.y),
-        z: q(z.rig.group.position.z),
+        z: q(zz),
         ry: q(z.rig.group.rotation.y),
         hp: Math.max(0, Math.round(z.hp)),
         mhp: Math.round(z.maxHp),
       };
+      if (Math.abs(qVx) >= 0.2 || Math.abs(qVz) >= 0.2) {
+        zSnap.vx = qVx;
+        zSnap.vz = qVz;
+      }
       if (z.enraged) zSnap.enraged = true;
       if (z.slowTimer > 0) zSnap.slow = true;
       if (z.burnTimer > 0) zSnap.burn = true;
@@ -4470,8 +4522,8 @@ export class DeadZoneEngine {
           leapTime: 0,
           leapDur: 0,
           burnFxCd: 0,
-          clientVelX: 0,
-          clientVelZ: 0,
+          clientVelX: typeof zs.vx === 'number' && Number.isFinite(zs.vx) ? zs.vx : 0,
+          clientVelZ: typeof zs.vz === 'number' && Number.isFinite(zs.vz) ? zs.vz : 0,
           clientNetMs: nowMs,
         };
         this.zombies.push(z);
@@ -4496,15 +4548,19 @@ export class DeadZoneEngine {
           z.rig.group.position.set(zs.x, zs.y, zs.z);
           z.clientVelX = 0;
           z.clientVelZ = 0;
-        } else if (dtSec > 0.004 && dtSec < 0.45) {
-          const invDt = 1 / dtSec;
-          const vx = THREE.MathUtils.clamp(dx * invDt, -18, 18);
-          const vz = THREE.MathUtils.clamp(dz * invDt, -18, 18);
-          z.clientVelX = (z.clientVelX ?? 0) * 0.4 + vx * 0.6;
-          z.clientVelZ = (z.clientVelZ ?? 0) * 0.4 + vz * 0.6;
         } else {
-          z.clientVelX = 0;
-          z.clientVelZ = 0;
+          const est = estimateJitterSafeVelocity({
+            prevVx: z.clientVelX ?? 0,
+            prevVz: z.clientVelZ ?? 0,
+            dx,
+            dz,
+            dtSec,
+            hostVx: zs.vx,
+            hostVz: zs.vz,
+            maxSpeed: 18,
+          });
+          z.clientVelX = est.vx;
+          z.clientVelZ = est.vz;
         }
         z.clientNetMs = nowMs;
         z.hp = zs.hp;
@@ -10001,7 +10057,7 @@ export class DeadZoneEngine {
   }
 
   private sendLocalNetState(walking = false, force = false): void {
-    if (!this.isCoopActive()) return;
+    if (!this.isCoopActive() || this.coopState.players.length <= 1) return;
     const q = (v: number) => Math.round(v * 100) / 100;
     const qr = (v: number) => Math.round(v * 1000) / 1000;
     const rawX = this.playerPivot.position.x;
@@ -11353,17 +11409,28 @@ export class DeadZoneEngine {
     this.updateFx(dt);
     this.updateWorldInteractables(dt, elapsed, timeFrozen);
 
-    // Network State & World Snapshot Broadcasts (60 Hz player / ~22 Hz world snapshot)
-    if (this.isCoopActive()) {
+    // Adaptive Network State & World Snapshot Broadcasts (up to 45 Hz P2P / 33 Hz relay player, 30 Hz world snapshot)
+    if (this.isCoopActive() && this.coopState.players.length > 1) {
+      const pressure = this.net.getTransportPressure();
+      const intervals = computeAdaptiveSyncIntervals(pressure.usingRelay, pressure.maxBufferedBytes);
       this.netStateAccum += dt;
-      if (this.netStateAccum >= 0.016) {
+      if (this.netStateAccum >= intervals.playerStateMs * 0.001) {
         this.netStateAccum = 0;
         this.sendLocalNetState(mLen > 0);
       }
       if (this.isCoopHost()) {
         this.netSnapshotAccum += dt;
-        if (this.netSnapshotAccum >= 0.045) {
-          this.netSnapshotAccum = 0;
+        const nowMs = performance.now();
+        if (
+          shouldFlushWorldSnapshot({
+            nowMs,
+            lastSentMs: this.lastWorldSnapshotSentMs,
+            forceFull: false,
+            dirty: this.worldSnapshotDirty,
+            worldSnapshotMs: intervals.worldSnapshotMs,
+            worldBurstFloorMs: intervals.worldBurstFloorMs,
+          })
+        ) {
           this.sendWorldSnapshot();
         }
       }
@@ -11691,8 +11758,8 @@ export class DeadZoneEngine {
   private updateClientZombiesVisuals(dt: number, timeFrozen = false): void {
     const camPos = this.camera.getWorldPosition(this.tmpV3);
     const nowMs = performance.now();
-    const posAlpha = 1 - Math.exp(-18 * dt);
-    const yawAlpha = 1 - Math.exp(-16 * dt);
+    const posAlpha = 1 - Math.exp(-24 * dt);
+    const yawAlpha = 1 - Math.exp(-22 * dt);
     for (const z of this.zombies) {
       const zPos = z.rig.group.position;
       z.rig.hpBarBg.lookAt(camPos);
@@ -11717,8 +11784,10 @@ export class DeadZoneEngine {
         }
       }
 
-      // Frame-rate independent exponential smoothing + velocity lead toward host snapshot
-      const leadSec = timeFrozen ? 0 : Math.min(0.055, Math.max(0, (nowMs - (z.clientNetMs ?? nowMs)) * 0.001));
+      // Frame-rate independent exponential smoothing + smooth decaying velocity lead toward host snapshot
+      const leadSec = timeFrozen
+        ? 0
+        : computeExtrapolationLeadSec((nowMs - (z.clientNetMs ?? nowMs)) * 0.001, 0.065, 0.045);
       const goalX = z.lastPos.x + (z.clientVelX ?? 0) * leadSec;
       const goalZ = z.lastPos.z + (z.clientVelZ ?? 0) * leadSec;
       zPos.x += (goalX - zPos.x) * posAlpha;

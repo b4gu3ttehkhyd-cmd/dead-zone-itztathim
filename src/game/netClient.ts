@@ -26,6 +26,8 @@ import {
 } from './multiplayerTypes';
 import { sanitizeDeployableKind } from './coopSaveUtils';
 import { appendChatMessageIdempotent, sanitizeChatText } from './coopChatUtils';
+import { resolveCoopWsUrl, type RelayEnvelope } from './coopRelayUtils';
+import { shouldDropFastFrameForBackpressure } from './netSyncUtils';
 
 const CALLSIGN_STORAGE_KEY = 'dz3d_callsign_v1';
 const PEER_ROOM_PREFIX = 'dz3d-swat-v1-';
@@ -34,6 +36,8 @@ const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CONNECT_TIMEOUT_MS = 18000;
 const WEBRTC_HANDSHAKE_TIMEOUT_MS = 20000;
 const GUEST_RETRY_DELAY_MS = 6500;
+const GUEST_RELAY_HEADSTART_MS = 1200;
+const HOST_RELAY_FALLBACK_GRACE_MS = 2500;
 
 const RTC_ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
@@ -151,9 +155,18 @@ function parseIncoming<T>(raw: unknown): T | null {
 const FAST_MSG_TYPES = new Set<string>(['player:state', 'world:snapshot', 'combat:shoot_fx']);
 const FAST_CHANNEL_MAX_BUFFERED_BYTES = 65536;
 
+interface GuestTransportLink {
+  open: boolean;
+  send: (msg: ServerToClientMsg | ClientToServerMsg) => void;
+  close: () => void;
+  isRelay?: boolean;
+  dataChannel?: RTCDataChannel;
+  getBufferedAmount?: () => number;
+}
+
 interface HostGuestEntry {
   id: string;
-  conn: DataConnection;
+  conn: GuestTransportLink;
   fastConn?: DataConnection;
   player: MultiplayerPlayerSummary;
   lastPlayerStateSeq?: number;
@@ -173,14 +186,20 @@ interface HostRoomState {
 
 export class CoopNetClient {
   private peer: Peer | null = null;
-  private guestConn: DataConnection | null = null;
+  private guestConn: GuestTransportLink | null = null;
   private guestFastConn: DataConnection | null = null;
+  private hostRelayWs: WebSocket | null = null;
+  private guestRelayWs: WebSocket | null = null;
+  private hostRelayLinks = new Map<string, GuestTransportLink>();
+  private relayFallbackTimer: number | null = null;
+  private hostRelayFallbackTimer: number | null = null;
+  private pendingGuestFastOpener: (() => void) | null = null;
   private directPeerConns = new Map<string, DataConnection>();
   private hostRoom: HostRoomState | null = null;
   private connectTimer: number | null = null;
   private retryConnectTimer: number | null = null;
   private hostWatchdogTimer: number | null = null;
-  private pendingConnQueues = new WeakMap<DataConnection, Array<ServerToClientMsg | ClientToServerMsg>>();
+  private pendingConnQueues = new WeakMap<GuestTransportLink, Array<ServerToClientMsg | ClientToServerMsg>>();
   private visibilityListener: (() => void) | null = null;
   private sessionSeq = 0;
   private playerStateSeq = 0;
@@ -266,6 +285,14 @@ export class CoopNetClient {
     if (this.retryConnectTimer !== null) {
       window.clearTimeout(this.retryConnectTimer);
       this.retryConnectTimer = null;
+    }
+    if (this.relayFallbackTimer !== null) {
+      window.clearTimeout(this.relayFallbackTimer);
+      this.relayFallbackTimer = null;
+    }
+    if (this.hostRelayFallbackTimer !== null) {
+      window.clearTimeout(this.hostRelayFallbackTimer);
+      this.hostRelayFallbackTimer = null;
     }
   }
 
@@ -358,7 +385,14 @@ export class CoopNetClient {
   }
 
   private syncDirectPeerMesh(players: MultiplayerPlayerSummary[], inGame: boolean): void {
-    if (this.hostRoom || !inGame || !this.peer || this.peer.destroyed || !this.state.selfId) {
+    if (
+      this.hostRoom ||
+      !inGame ||
+      !this.peer ||
+      this.peer.destroyed ||
+      !this.state.selfId ||
+      this.guestConn?.isRelay
+    ) {
       if (this.directPeerConns.size > 0) this.clearDirectPeerMesh();
       return;
     }
@@ -405,6 +439,7 @@ export class CoopNetClient {
     this.clearConnectTimer();
     this.clearHostWatchdog();
     this.clearDirectPeerMesh();
+    this.pendingGuestFastOpener = null;
 
     if (this.hostRoom) {
       for (const guest of this.hostRoom.guests.values()) {
@@ -423,6 +458,29 @@ export class CoopNetClient {
       }
       this.hostRoom.guests.clear();
       this.hostRoom = null;
+    }
+
+    for (const link of this.hostRelayLinks.values()) {
+      link.open = false;
+    }
+    this.hostRelayLinks.clear();
+
+    if (this.hostRelayWs) {
+      try {
+        this.hostRelayWs.close();
+      } catch {
+        // ignore
+      }
+      this.hostRelayWs = null;
+    }
+
+    if (this.guestRelayWs) {
+      try {
+        this.guestRelayWs.close();
+      } catch {
+        // ignore
+      }
+      this.guestRelayWs = null;
     }
 
     if (this.guestFastConn) {
@@ -465,7 +523,7 @@ export class CoopNetClient {
     return id ? new Peer(id, opts) : new Peer(opts);
   }
 
-  private flushConnQueue(conn: DataConnection): void {
+  private flushConnQueue(conn: GuestTransportLink): void {
     const queued = this.pendingConnQueues.get(conn);
     if (!queued || queued.length === 0 || !conn.open) return;
     this.pendingConnQueues.delete(conn);
@@ -478,7 +536,7 @@ export class CoopNetClient {
     }
   }
 
-  private sendToConn(conn: DataConnection, msg: ServerToClientMsg | ClientToServerMsg): void {
+  private sendToConn(conn: GuestTransportLink, msg: ServerToClientMsg | ClientToServerMsg): void {
     if (!conn.open) {
       let q = this.pendingConnQueues.get(conn);
       if (!q) {
@@ -499,16 +557,18 @@ export class CoopNetClient {
   }
 
   private sendFastOrReliable(
-    reliableConn: DataConnection,
+    reliableConn: GuestTransportLink,
     fastConn: DataConnection | undefined | null,
     msg: ServerToClientMsg | ClientToServerMsg
   ): void {
     const isFastMsg = FAST_MSG_TYPES.has(msg.type);
-    const targetConn = isFastMsg && fastConn && fastConn.open ? fastConn : reliableConn;
+    const targetConn: GuestTransportLink =
+      isFastMsg && fastConn && fastConn.open ? fastConn : reliableConn;
     if (isFastMsg) {
       if (!targetConn.open) return;
       const dc = (targetConn as unknown as { dataChannel?: RTCDataChannel }).dataChannel;
-      if (dc && dc.bufferedAmount > FAST_CHANNEL_MAX_BUFFERED_BYTES) {
+      const buffered = dc ? dc.bufferedAmount : (targetConn.getBufferedAmount?.() ?? 0);
+      if (shouldDropFastFrameForBackpressure(buffered, FAST_CHANNEL_MAX_BUFFERED_BYTES)) {
         return;
       }
       try {
@@ -519,6 +579,48 @@ export class CoopNetClient {
       return;
     }
     this.sendToConn(reliableConn, msg);
+  }
+
+  public getTransportPressure(): { usingRelay: boolean; maxBufferedBytes: number } {
+    let usingRelay = false;
+    let maxBufferedBytes = 0;
+
+    if (this.hostRoom) {
+      for (const guest of this.hostRoom.guests.values()) {
+        if (guest.conn.isRelay) {
+          usingRelay = true;
+        }
+        const fastDc = (guest.fastConn as unknown as { dataChannel?: RTCDataChannel } | undefined)?.dataChannel;
+        const reliableDc = (guest.conn as unknown as { dataChannel?: RTCDataChannel }).dataChannel;
+        const buffered =
+          fastDc && guest.fastConn?.open
+            ? fastDc.bufferedAmount
+            : reliableDc
+              ? reliableDc.bufferedAmount
+              : (guest.conn.getBufferedAmount?.() ?? 0);
+        if (buffered > maxBufferedBytes) maxBufferedBytes = buffered;
+      }
+      if (usingRelay && this.hostRelayWs && this.hostRelayWs.readyState === WebSocket.OPEN) {
+        if (this.hostRelayWs.bufferedAmount > maxBufferedBytes) {
+          maxBufferedBytes = this.hostRelayWs.bufferedAmount;
+        }
+      }
+      return { usingRelay, maxBufferedBytes };
+    }
+
+    if (this.guestConn?.isRelay) {
+      usingRelay = true;
+    }
+    const fastDc = (this.guestFastConn as unknown as { dataChannel?: RTCDataChannel } | undefined)?.dataChannel;
+    const reliableDc = (this.guestConn as unknown as { dataChannel?: RTCDataChannel } | null)?.dataChannel;
+    const guestBuffered =
+      fastDc && this.guestFastConn?.open
+        ? fastDc.bufferedAmount
+        : reliableDc
+          ? reliableDc.bufferedAmount
+          : (this.guestConn?.getBufferedAmount?.() ?? this.guestRelayWs?.bufferedAmount ?? 0);
+    if (guestBuffered > maxBufferedBytes) maxBufferedBytes = guestBuffered;
+    return { usingRelay, maxBufferedBytes };
   }
 
   // ==================== HOST EMBEDDED ROOM ROUTER ====================
@@ -572,9 +674,33 @@ export class CoopNetClient {
     if (excludeId !== room.hostId) {
       this.handleServerMessage(msg);
     }
+    let hasRelayTargets = false;
     for (const guest of room.guests.values()) {
       if (excludeId && guest.id === excludeId) continue;
+      if (guest.conn.isRelay) {
+        hasRelayTargets = true;
+        continue;
+      }
       this.sendFastOrReliable(guest.conn, guest.fastConn, msg);
+    }
+    if (hasRelayTargets && this.hostRelayWs && this.hostRelayWs.readyState === WebSocket.OPEN) {
+      const isFastMsg = FAST_MSG_TYPES.has(msg.type);
+      if (
+        isFastMsg &&
+        shouldDropFastFrameForBackpressure(this.hostRelayWs.bufferedAmount, FAST_CHANNEL_MAX_BUFFERED_BYTES)
+      ) {
+        return;
+      }
+      const frame: RelayEnvelope = {
+        type: 'relay:broadcast',
+        ...(excludeId ? { excludeGuestId: excludeId } : {}),
+        payload: msg,
+      };
+      try {
+        this.hostRelayWs.send(JSON.stringify(frame));
+      } catch {
+        // ignore closed socket errors
+      }
     }
   }
 
@@ -1359,6 +1485,12 @@ export class CoopNetClient {
         players: msg.players,
         error: null,
       };
+      // Open secondary fast WebRTC channel only AFTER initial room:state confirms join
+      if (!this.hostRoom && this.guestConn && !this.guestConn.isRelay && this.pendingGuestFastOpener) {
+        const openFast = this.pendingGuestFastOpener;
+        this.pendingGuestFastOpener = null;
+        openFast();
+      }
       this.syncDirectPeerMesh(msg.players, msg.inGame);
       this.emitLobby();
       return;
@@ -1519,6 +1651,137 @@ export class CoopNetClient {
     }
   }
 
+  private hostHandleGuestJoin(
+    room: HostRoomState,
+    guestId: string,
+    conn: GuestTransportLink,
+    msg: Extract<ClientToServerMsg, { type: 'room:join' }>
+  ): void {
+    if (room.inGame && room.missionEnded) {
+      this.sendToConn(conn, {
+        type: 'room:error',
+        message: `Match in room "${room.code}" just ended. Wait for Host to return to lobby.`,
+      });
+      window.setTimeout(() => {
+        try {
+          conn.close();
+        } catch {
+          // ignore
+        }
+      }, 600);
+      return;
+    }
+    if (room.guests.size + 1 >= MAX_PLAYERS_PER_ROOM && !room.guests.has(guestId)) {
+      this.sendToConn(conn, {
+        type: 'room:error',
+        message: `Room "${room.code}" is full (4/4 SWAT players).`,
+      });
+      window.setTimeout(() => {
+        try {
+          conn.close();
+        } catch {
+          // ignore
+        }
+      }, 600);
+      return;
+    }
+
+    const guestUpdate =
+      typeof msg.gameUpdate === 'number' && Number.isFinite(msg.gameUpdate)
+        ? Math.floor(msg.gameUpdate)
+        : 0;
+    if (guestUpdate !== GAME_UPDATE_NUMBER) {
+      const guestLabel = guestUpdate > 0 ? `v.${guestUpdate}` : 'older build';
+      const guestIsNewer = guestUpdate > GAME_UPDATE_NUMBER;
+      const mismatchMessage = guestIsNewer
+        ? `WRONG UPDATE — Host is on older Update #${GAME_UPDATE_NUMBER} (${GAME_VERSION_LABEL}), while you are on v.${guestUpdate}. Ask the Host to update their game.`
+        : `WRONG UPDATE — You are not on the right update (${guestLabel}). This squad is running Update #${GAME_UPDATE_NUMBER} (${GAME_VERSION_LABEL}). Update or reload your game to join.`;
+      this.sendToConn(conn, {
+        type: 'room:error',
+        reasonCode: 'version_mismatch',
+        requiredUpdate: GAME_UPDATE_NUMBER,
+        hostUpdate: GAME_UPDATE_NUMBER,
+        message: mismatchMessage,
+      });
+      if (guestIsNewer) {
+        reportVersionMismatchHint({
+          requiredUpdate: guestUpdate,
+          source: 'coop_guest',
+          customMessage: `${sanitizeName(msg.name, 1)} tried to join on Update #${guestUpdate} (v.${guestUpdate}), which is newer than your Update #${GAME_UPDATE_NUMBER} (${GAME_VERSION_LABEL}). Update or reload your game so squadmates can join.`,
+        });
+      }
+      window.setTimeout(() => {
+        try {
+          conn.close();
+        } catch {
+          // ignore
+        }
+      }, 600);
+      return;
+    }
+
+    const existing = room.guests.get(guestId);
+    const slot = existing ? existing.player.slotIndex : this.assignNextHostSlot(room);
+    const guestName = sanitizeName(msg.name, slot);
+    const guestTitleIds = sanitizePlayerTitles(msg.titleIds, msg.titleId);
+    const player: MultiplayerPlayerSummary = {
+      id: guestId,
+      name: guestName,
+      titleId: guestTitleIds[0] ?? null,
+      titleIds: guestTitleIds,
+      slotIndex: slot,
+      badgeColor: SWAT_BADGE_COLORS[slot % SWAT_BADGE_COLORS.length],
+      isHost: false,
+      ready: false,
+      alive: true,
+      downed: false,
+      hp: 100,
+      maxHp: 100,
+      kills: 0,
+      score: 0,
+      weapon: 'p17',
+    };
+    room.guests.set(guestId, { id: guestId, conn, fastConn: existing?.fastConn, player });
+    this.sendToConn(conn, { type: 'welcome', selfId: guestId });
+    if (room.inGame) {
+      const players = this.getHostRoomPlayers(room);
+      // Guarantee guest receives room:state (inGame: true) and match:started BEFORE Host handleLobbyUpdate sends coop:restore_player & world:snapshot
+      this.sendToConn(conn, {
+        type: 'room:state',
+        roomCode: room.code,
+        selfId: guestId,
+        inGame: true,
+        pausedBy: room.pausedBy,
+        players,
+        hostUpdate: GAME_UPDATE_NUMBER,
+      });
+      this.sendToConn(conn, {
+        type: 'match:started',
+        roomCode: room.code,
+        pausedBy: room.pausedBy,
+        players,
+      });
+    }
+    this.hostBroadcastRoomState(room);
+    if (room.chatHistory.length > 0) {
+      this.sendToConn(conn, {
+        type: 'coop:chat_history',
+        messages: room.chatHistory,
+      });
+    }
+    const joinNotice: CoopChatMessage = {
+      id: `sys_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+      senderId: 'system',
+      senderName: 'SYSTEM',
+      badgeColor: 0x66bb6a,
+      isSystem: true,
+      text: `${player.name} joined the squad.`,
+      timestamp: Date.now(),
+    };
+    room.chatHistory = appendChatMessageIdempotent(room.chatHistory, joinNotice);
+    this.hostBroadcast(room, { type: 'coop:chat', message: joinNotice });
+  }
+
   public createRoom(
     callsign: string,
     attempt = 0,
@@ -1533,6 +1796,8 @@ export class CoopNetClient {
     const code = generateRoomCode();
     const hostPeerId = `${PEER_ROOM_PREFIX}${code}`;
     const startInGamePaused = Boolean(options?.startInGamePaused);
+    const wsUrl = resolveCoopWsUrl();
+    let hostRelayReady = false;
 
     this.state = {
       ...this.state,
@@ -1547,41 +1812,11 @@ export class CoopNetClient {
     };
     this.emitLobby();
 
-    this.connectTimer = window.setTimeout(() => {
-      if (this.disposed || this.sessionSeq !== seq) return;
-      this.teardownTransport();
-      this.state = {
-        ...this.state,
-        connecting: false,
-        connected: false,
-        error:
-          'Could not connect to free P2P matchmaking. Your network may block WebRTC or peerjs.com.',
-      };
-      this.emitLobby();
-    }, CONNECT_TIMEOUT_MS);
-
-    let peer: Peer;
-    try {
-      peer = this.makePeer(hostPeerId);
-    } catch {
+    const ensureHostRoomInitialized = (resolvedHostId: string): HostRoomState => {
+      if (this.hostRoom) return this.hostRoom;
       this.clearConnectTimer();
-      this.state = {
-        ...this.state,
-        connecting: false,
-        connected: false,
-        error: 'WebRTC peer networking is not supported in this browser.',
-      };
-      this.emitLobby();
-      return;
-    }
-    this.peer = peer;
-
-    peer.on('open', (id) => {
-      if (this.disposed || this.sessionSeq !== seq) return;
-      this.clearConnectTimer();
-
       const hostPlayer: MultiplayerPlayerSummary = {
-        id,
+        id: resolvedHostId,
         name: clean,
         titleId: this.selfTitleIds[0] ?? null,
         titleIds: [...this.selfTitleIds],
@@ -1597,14 +1832,13 @@ export class CoopNetClient {
         score: 0,
         weapon: 'p17',
       };
-
       const room: HostRoomState = {
         code,
-        hostId: id,
+        hostId: resolvedHostId,
         hostPlayer,
         inGame: startInGamePaused,
         missionEnded: false,
-        pausedBy: startInGamePaused ? { id, name: clean } : null,
+        pausedBy: startInGamePaused ? { id: resolvedHostId, name: clean } : null,
         objectiveClaimedWave: 0,
         guests: new Map(),
         chatHistory: [],
@@ -1613,6 +1847,185 @@ export class CoopNetClient {
       this.startHostWatchdog();
       this.hostBroadcastRoomState(room);
       options?.onRoomReady?.(code);
+      return room;
+    };
+
+    // Open transparent /ws Relay Bridge alongside PeerJS so guests behind strict NAT / school firewalls join reliably
+    if (wsUrl && typeof WebSocket !== 'undefined') {
+      try {
+        const ws = new WebSocket(wsUrl);
+        this.hostRelayWs = ws;
+
+        const sendRelay = (frame: RelayEnvelope) => {
+          if (ws.readyState !== WebSocket.OPEN) return;
+          try {
+            ws.send(JSON.stringify(frame));
+          } catch {
+            // ignore
+          }
+        };
+
+        ws.addEventListener('open', () => {
+          if (this.disposed || this.sessionSeq !== seq || this.hostRelayWs !== ws) {
+            try {
+              ws.close();
+            } catch {
+              // ignore
+            }
+            return;
+          }
+          sendRelay({ type: 'relay:host', code, hostId: hostPeerId });
+        });
+
+        ws.addEventListener('message', (ev) => {
+          if (this.disposed || this.sessionSeq !== seq || this.hostRelayWs !== ws) return;
+          const raw = parseIncoming<RelayEnvelope>(ev.data);
+          if (!raw || typeof raw.type !== 'string') return;
+
+          if (raw.type === 'relay:hosted') {
+            hostRelayReady = true;
+            if (!this.hostRoom && this.hostRelayFallbackTimer === null) {
+              this.hostRelayFallbackTimer = window.setTimeout(() => {
+                this.hostRelayFallbackTimer = null;
+                if (this.disposed || this.sessionSeq !== seq || this.hostRoom) return;
+                ensureHostRoomInitialized(hostPeerId);
+              }, HOST_RELAY_FALLBACK_GRACE_MS);
+            }
+            return;
+          }
+
+          if (raw.type === 'relay:guest_connected') {
+            const guestId = raw.guestId;
+            const link: GuestTransportLink = {
+              open: true,
+              isRelay: true,
+              getBufferedAmount: () => ws.bufferedAmount,
+              send: (payload) => {
+                if (!link.open || ws.readyState !== WebSocket.OPEN) return;
+                sendRelay({ type: 'relay:to_guest', guestId, payload });
+              },
+              close: () => {
+                if (!link.open) return;
+                link.open = false;
+                this.hostRelayLinks.delete(guestId);
+                sendRelay({ type: 'relay:close_guest', guestId });
+              },
+            };
+            this.hostRelayLinks.set(guestId, link);
+            return;
+          }
+
+          if (raw.type === 'relay:from_guest') {
+            const room = ensureHostRoomInitialized(hostPeerId);
+            const guestId = raw.guestId;
+            let link = this.hostRelayLinks.get(guestId);
+            if (!link) {
+              link = {
+                open: true,
+                isRelay: true,
+                getBufferedAmount: () => ws.bufferedAmount,
+                send: (payload) => {
+                  if (!link?.open || ws.readyState !== WebSocket.OPEN) return;
+                  sendRelay({ type: 'relay:to_guest', guestId, payload });
+                },
+                close: () => {
+                  if (!link || !link.open) return;
+                  link.open = false;
+                  this.hostRelayLinks.delete(guestId);
+                  sendRelay({ type: 'relay:close_guest', guestId });
+                },
+              };
+              this.hostRelayLinks.set(guestId, link);
+            }
+            const msg = parseIncoming<ClientToServerMsg>(raw.payload);
+            if (!msg || typeof msg.type !== 'string') return;
+            if (msg.type === 'room:join') {
+              this.hostHandleGuestJoin(room, guestId, link, msg);
+              return;
+            }
+            if (!room.guests.has(guestId)) return;
+            this.hostHandleClientMessage(room, guestId, msg);
+            return;
+          }
+
+          if (raw.type === 'relay:guest_disconnected') {
+            const guestId = raw.guestId;
+            const link = this.hostRelayLinks.get(guestId);
+            if (link) {
+              link.open = false;
+              this.hostRelayLinks.delete(guestId);
+            }
+            if (this.hostRoom) {
+              const current = this.hostRoom.guests.get(guestId);
+              if (current && (!link || current.conn === link)) {
+                this.hostRemoveGuest(this.hostRoom, guestId);
+              }
+            }
+          }
+        });
+
+        ws.addEventListener('close', () => {
+          if (this.hostRelayWs === ws) {
+            this.hostRelayWs = null;
+          }
+          hostRelayReady = false;
+          for (const [guestId, link] of this.hostRelayLinks) {
+            link.open = false;
+            if (this.hostRoom && this.hostRoom.guests.get(guestId)?.conn === link) {
+              this.hostRemoveGuest(this.hostRoom, guestId);
+            }
+          }
+          this.hostRelayLinks.clear();
+        });
+
+        ws.addEventListener('error', () => {
+          // Non-fatal: PeerJS direct P2P still operates cleanly
+        });
+      } catch {
+        this.hostRelayWs = null;
+      }
+    }
+
+    this.connectTimer = window.setTimeout(() => {
+      if (this.disposed || this.sessionSeq !== seq) return;
+      if (hostRelayReady && this.hostRelayWs && this.hostRelayWs.readyState === WebSocket.OPEN) {
+        ensureHostRoomInitialized(hostPeerId);
+        return;
+      }
+      this.teardownTransport();
+      this.state = {
+        ...this.state,
+        connecting: false,
+        connected: false,
+        error:
+          'Could not connect to matchmaking. Check your internet connection or try again.',
+      };
+      this.emitLobby();
+    }, CONNECT_TIMEOUT_MS);
+
+    let peer: Peer | null = null;
+    try {
+      peer = this.makePeer(hostPeerId);
+    } catch {
+      if (this.hostRelayWs) {
+        // Relay can still host the room even if WebRTC is disabled
+        return;
+      }
+      this.clearConnectTimer();
+      this.state = {
+        ...this.state,
+        connecting: false,
+        connected: false,
+        error: 'WebRTC peer networking is not supported in this browser.',
+      };
+      this.emitLobby();
+      return;
+    }
+    this.peer = peer;
+
+    peer.on('open', (id) => {
+      if (this.disposed || this.sessionSeq !== seq) return;
+      ensureHostRoomInitialized(id);
     });
 
     peer.on('connection', (conn) => {
@@ -1679,129 +2092,7 @@ export class CoopNetClient {
         if (!msg || typeof msg.type !== 'string') return;
 
         if (msg.type === 'room:join') {
-          if (room.inGame && room.missionEnded) {
-            this.sendToConn(conn, {
-              type: 'room:error',
-              message: `Match in room "${room.code}" just ended. Wait for Host to return to lobby.`,
-            });
-            window.setTimeout(() => {
-              try {
-                conn.close();
-              } catch {
-                // ignore
-              }
-            }, 250);
-            return;
-          }
-          if (room.guests.size + 1 >= MAX_PLAYERS_PER_ROOM && !room.guests.has(guestId)) {
-            this.sendToConn(conn, {
-              type: 'room:error',
-              message: `Room "${room.code}" is full (4/4 SWAT players).`,
-            });
-            window.setTimeout(() => {
-              try {
-                conn.close();
-              } catch {
-                // ignore
-              }
-            }, 250);
-            return;
-          }
-
-          const guestUpdate =
-            typeof msg.gameUpdate === 'number' && Number.isFinite(msg.gameUpdate)
-              ? Math.floor(msg.gameUpdate)
-              : 0;
-          if (guestUpdate !== GAME_UPDATE_NUMBER) {
-            const guestLabel = guestUpdate > 0 ? `v.${guestUpdate}` : 'older build';
-            const guestIsNewer = guestUpdate > GAME_UPDATE_NUMBER;
-            const mismatchMessage = guestIsNewer
-              ? `WRONG UPDATE — Host is on older Update #${GAME_UPDATE_NUMBER} (${GAME_VERSION_LABEL}), while you are on v.${guestUpdate}. Ask the Host to update their game.`
-              : `WRONG UPDATE — You are not on the right update (${guestLabel}). This squad is running Update #${GAME_UPDATE_NUMBER} (${GAME_VERSION_LABEL}). Update or reload your game to join.`;
-            this.sendToConn(conn, {
-              type: 'room:error',
-              reasonCode: 'version_mismatch',
-              requiredUpdate: GAME_UPDATE_NUMBER,
-              hostUpdate: GAME_UPDATE_NUMBER,
-              message: mismatchMessage,
-            });
-            if (guestIsNewer) {
-              reportVersionMismatchHint({
-                requiredUpdate: guestUpdate,
-                source: 'coop_guest',
-                customMessage: `${sanitizeName(msg.name, 1)} tried to join on Update #${guestUpdate} (v.${guestUpdate}), which is newer than your Update #${GAME_UPDATE_NUMBER} (${GAME_VERSION_LABEL}). Update or reload your game so squadmates can join.`,
-              });
-            }
-            window.setTimeout(() => {
-              try {
-                conn.close();
-              } catch {
-                // ignore
-              }
-            }, 250);
-            return;
-          }
-
-          const existing = room.guests.get(guestId);
-          const slot = existing ? existing.player.slotIndex : this.assignNextHostSlot(room);
-          const guestName = sanitizeName(msg.name, slot);
-          const guestTitleIds = sanitizePlayerTitles(msg.titleIds, msg.titleId);
-          const player: MultiplayerPlayerSummary = {
-            id: guestId,
-            name: guestName,
-            titleId: guestTitleIds[0] ?? null,
-            titleIds: guestTitleIds,
-            slotIndex: slot,
-            badgeColor: SWAT_BADGE_COLORS[slot % SWAT_BADGE_COLORS.length],
-            isHost: false,
-            ready: false,
-            alive: true,
-            downed: false,
-            hp: 100,
-            maxHp: 100,
-            kills: 0,
-            score: 0,
-            weapon: 'p17',
-          };
-          room.guests.set(guestId, { id: guestId, conn, fastConn: existing?.fastConn, player });
-          this.sendToConn(conn, { type: 'welcome', selfId: guestId });
-          if (room.inGame) {
-            const players = this.getHostRoomPlayers(room);
-            // Guarantee guest receives room:state (inGame: true) and match:started BEFORE Host handleLobbyUpdate sends coop:restore_player & world:snapshot
-            this.sendToConn(conn, {
-              type: 'room:state',
-              roomCode: room.code,
-              selfId: guestId,
-              inGame: true,
-              pausedBy: room.pausedBy,
-              players,
-              hostUpdate: GAME_UPDATE_NUMBER,
-            });
-            this.sendToConn(conn, {
-              type: 'match:started',
-              roomCode: room.code,
-              pausedBy: room.pausedBy,
-              players,
-            });
-          }
-          this.hostBroadcastRoomState(room);
-          if (room.chatHistory.length > 0) {
-            this.sendToConn(conn, {
-              type: 'coop:chat_history',
-              messages: room.chatHistory,
-            });
-          }
-          const joinNotice: CoopChatMessage = {
-            id: `sys_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
-            senderId: 'system',
-            senderName: 'SYSTEM',
-            badgeColor: 0x66bb6a,
-            isSystem: true,
-            text: `${player.name} joined the squad.`,
-            timestamp: Date.now(),
-          };
-          room.chatHistory = appendChatMessageIdempotent(room.chatHistory, joinNotice);
-          this.hostBroadcast(room, { type: 'coop:chat', message: joinNotice });
+          this.hostHandleGuestJoin(room, guestId, conn, msg);
           return;
         }
 
@@ -1835,6 +2126,13 @@ export class CoopNetClient {
       const errType = (err as { type?: string } | null)?.type ?? '';
       if (errType === 'unavailable-id' && attempt < 4) {
         this.createRoom(clean, attempt + 1, options);
+        return;
+      }
+      // Keep room alive if /ws relay is ready or connecting
+      if (this.hostRelayWs && (this.hostRelayWs.readyState === WebSocket.OPEN || this.hostRelayWs.readyState === WebSocket.CONNECTING)) {
+        if (hostRelayReady) {
+          ensureHostRoomInitialized(hostPeerId);
+        }
         return;
       }
       // If host room is already running and it's only a signaling hiccup, keep active match alive
@@ -1880,7 +2178,12 @@ export class CoopNetClient {
     this.teardownTransport();
     const seq = this.sessionSeq;
     const targetPeerId = `${PEER_ROOM_PREFIX}${cleanCode}`;
+    const wsUrl = resolveCoopWsUrl();
     let peerUnavailableRetries = 0;
+    let peerTerminalError: string | null = null;
+    let relayAttempted = false;
+    let relayFailed = !wsUrl || typeof WebSocket === 'undefined';
+    let relayErrorMessage: string | null = null;
 
     this.state = {
       ...this.state,
@@ -1895,29 +2198,294 @@ export class CoopNetClient {
     };
     this.emitLobby();
 
+    const failJoinIfBothUnavailable = (fallbackMsg: string) => {
+      if (this.disposed || this.sessionSeq !== seq || this.state.roomCode) return;
+      if (this.guestConn?.open) return;
+      this.teardownTransport();
+      this.state = {
+        ...this.state,
+        connecting: false,
+        connected: false,
+        roomCode: null,
+        isHost: false,
+        inGame: false,
+        pausedBy: null,
+        players: [],
+        error: fallbackMsg,
+      };
+      this.emitLobby();
+    };
+
     const armTimeout = (ms: number) => {
       if (this.connectTimer !== null) {
         window.clearTimeout(this.connectTimer);
       }
       this.connectTimer = window.setTimeout(() => {
-        if (this.disposed || this.sessionSeq !== seq) return;
-        this.teardownTransport();
-        this.state = {
-          ...this.state,
-          connecting: false,
-          connected: false,
-          error: `Timed out joining "${cleanCode}". Verify the code is open or try a less restrictive network.`,
-        };
-        this.emitLobby();
+        if (this.disposed || this.sessionSeq !== seq || this.state.roomCode) return;
+        failJoinIfBothUnavailable(
+          peerTerminalError ||
+            relayErrorMessage ||
+            `Timed out joining "${cleanCode}". Verify the code is open or try again.`
+        );
       }, ms);
     };
 
     armTimeout(CONNECT_TIMEOUT_MS);
 
-    let peer: Peer;
+    const closePendingRelay = () => {
+      if (this.relayFallbackTimer !== null) {
+        window.clearTimeout(this.relayFallbackTimer);
+        this.relayFallbackTimer = null;
+      }
+      if (this.guestRelayWs && !this.guestConn?.isRelay) {
+        try {
+          this.guestRelayWs.close();
+        } catch {
+          // ignore
+        }
+        this.guestRelayWs = null;
+      }
+    };
+
+    const startGuestRelayJoin = () => {
+      if (
+        this.disposed ||
+        this.sessionSeq !== seq ||
+        this.state.roomCode ||
+        relayAttempted ||
+        !wsUrl ||
+        typeof WebSocket === 'undefined'
+      ) {
+        return;
+      }
+      if (this.guestConn && this.guestConn.open && !this.guestConn.isRelay) {
+        return;
+      }
+      relayAttempted = true;
+      const relayGuestId = `rg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+
+      let ws: WebSocket;
+      try {
+        ws = new WebSocket(wsUrl);
+      } catch {
+        relayFailed = true;
+        if (peerTerminalError) failJoinIfBothUnavailable(peerTerminalError);
+        return;
+      }
+      this.guestRelayWs = ws;
+
+      const sendRelay = (frame: RelayEnvelope) => {
+        if (ws.readyState !== WebSocket.OPEN) return;
+        try {
+          ws.send(JSON.stringify(frame));
+        } catch {
+          // ignore
+        }
+      };
+
+      let relayLink: GuestTransportLink | null = null;
+
+      ws.addEventListener('open', () => {
+        if (this.disposed || this.sessionSeq !== seq || this.guestRelayWs !== ws) {
+          try {
+            ws.close();
+          } catch {
+            // ignore
+          }
+          return;
+        }
+        sendRelay({ type: 'relay:join', code: cleanCode, guestId: relayGuestId });
+      });
+
+      ws.addEventListener('message', (ev) => {
+        if (this.disposed || this.sessionSeq !== seq || this.guestRelayWs !== ws) return;
+        const raw = parseIncoming<RelayEnvelope>(ev.data);
+        if (!raw || typeof raw.type !== 'string') return;
+
+        if (raw.type === 'relay:joined') {
+          // If direct PeerJS already opened and joined, drop relay cleanly
+          if (this.guestConn && this.guestConn.open && !this.guestConn.isRelay) {
+            try {
+              ws.close();
+            } catch {
+              // ignore
+            }
+            this.guestRelayWs = null;
+            return;
+          }
+          // Relay won the race — tear down stalled P2P attempts without resetting sessionSeq
+          this.clearConnectTimer();
+          this.pendingGuestFastOpener = null;
+          if (this.guestFastConn) {
+            try {
+              this.guestFastConn.close();
+            } catch {
+              // ignore
+            }
+            this.guestFastConn = null;
+          }
+          if (this.guestConn && !this.guestConn.isRelay) {
+            try {
+              this.guestConn.close();
+            } catch {
+              // ignore
+            }
+            this.guestConn = null;
+          }
+          if (this.peer) {
+            try {
+              this.peer.destroy();
+            } catch {
+              // ignore
+            }
+            this.peer = null;
+          }
+
+          relayLink = {
+            open: true,
+            isRelay: true,
+            getBufferedAmount: () => ws.bufferedAmount,
+            send: (payload) => {
+              if (!relayLink?.open || ws.readyState !== WebSocket.OPEN) return;
+              sendRelay({ type: 'relay:to_host', code: cleanCode, payload });
+            },
+            close: () => {
+              if (relayLink) relayLink.open = false;
+              try {
+                ws.close();
+              } catch {
+                // ignore
+              }
+            },
+          };
+          this.guestConn = relayLink;
+          this.sendToConn(relayLink, {
+            type: 'room:join',
+            code: cleanCode,
+            name: cleanName,
+            titleId: this.selfTitleIds[0] ?? null,
+            titleIds: [...this.selfTitleIds],
+            gameUpdate: GAME_UPDATE_NUMBER,
+          });
+          return;
+        }
+
+        if (raw.type === 'relay:from_host') {
+          if (!relayLink || this.guestConn !== relayLink) return;
+          const msg = parseIncoming<ServerToClientMsg>(raw.payload);
+          if (!msg || typeof msg.type !== 'string') return;
+          this.handleServerMessage(msg);
+          return;
+        }
+
+        if (raw.type === 'relay:error') {
+          relayFailed = true;
+          relayErrorMessage =
+            raw.reason === 'not_found'
+              ? `Room "${cleanCode}" was not found. Make sure the Host created it first.`
+              : raw.message || `Could not join room "${cleanCode}".`;
+          this.guestRelayWs = null;
+          try {
+            ws.close();
+          } catch {
+            // ignore
+          }
+          if (peerTerminalError || !this.peer || this.peer.destroyed) {
+            failJoinIfBothUnavailable(peerTerminalError || relayErrorMessage);
+          }
+          return;
+        }
+
+        if (raw.type === 'relay:closed') {
+          if (!relayLink || this.guestConn !== relayLink) return;
+          relayLink.open = false;
+          const wasInRoom = Boolean(this.state.roomCode);
+          const existingErr = this.state.error;
+          this.teardownTransport();
+          this.state = {
+            ...this.state,
+            connected: false,
+            connecting: false,
+            roomCode: null,
+            isHost: false,
+            inGame: false,
+            pausedBy: null,
+            players: [],
+            error:
+              existingErr ??
+              (wasInRoom
+                ? 'Host closed the room or connection dropped.'
+                : `Could not connect to room "${cleanCode}".`),
+          };
+          this.emitLobby();
+        }
+      });
+
+      ws.addEventListener('close', () => {
+        if (this.disposed || this.sessionSeq !== seq) return;
+        if (this.guestRelayWs === ws) {
+          this.guestRelayWs = null;
+        }
+        if (relayLink && this.guestConn === relayLink) {
+          relayLink.open = false;
+          const wasInRoom = Boolean(this.state.roomCode);
+          const existingErr = this.state.error;
+          this.teardownTransport();
+          this.state = {
+            ...this.state,
+            connected: false,
+            connecting: false,
+            roomCode: null,
+            isHost: false,
+            inGame: false,
+            pausedBy: null,
+            players: [],
+            error:
+              existingErr ??
+              (wasInRoom
+                ? 'Host closed the room or connection dropped.'
+                : `Could not connect to room "${cleanCode}".`),
+          };
+          this.emitLobby();
+          return;
+        }
+        relayFailed = true;
+        if (peerTerminalError || !this.peer || this.peer.destroyed) {
+          failJoinIfBothUnavailable(
+            peerTerminalError || relayErrorMessage || `Could not connect to room "${cleanCode}".`
+          );
+        }
+      });
+
+      ws.addEventListener('error', () => {
+        relayFailed = true;
+        if (this.guestRelayWs === ws) {
+          this.guestRelayWs = null;
+        }
+        if (peerTerminalError || !this.peer || this.peer.destroyed) {
+          failJoinIfBothUnavailable(
+            peerTerminalError || relayErrorMessage || `Could not connect to room "${cleanCode}".`
+          );
+        }
+      });
+    };
+
+    // Give direct P2P a brief head-start, then automatically engage the /ws relay if P2P hasn't opened yet
+    if (wsUrl && typeof WebSocket !== 'undefined') {
+      this.relayFallbackTimer = window.setTimeout(() => {
+        this.relayFallbackTimer = null;
+        startGuestRelayJoin();
+      }, GUEST_RELAY_HEADSTART_MS);
+    }
+
+    let peer: Peer | null = null;
     try {
       peer = this.makePeer();
     } catch {
+      if (wsUrl && typeof WebSocket !== 'undefined') {
+        startGuestRelayJoin();
+        return;
+      }
       this.clearConnectTimer();
       this.state = {
         ...this.state,
@@ -1931,7 +2499,16 @@ export class CoopNetClient {
     this.peer = peer;
 
     const openGuestFastConnection = () => {
-      if (this.disposed || this.sessionSeq !== seq || this.peer !== peer || peer.destroyed) return;
+      if (
+        this.disposed ||
+        this.sessionSeq !== seq ||
+        this.peer !== peer ||
+        !peer ||
+        peer.destroyed ||
+        this.guestConn?.isRelay
+      ) {
+        return;
+      }
       if (this.guestFastConn) {
         try {
           this.guestFastConn.close();
@@ -1967,7 +2544,16 @@ export class CoopNetClient {
     };
 
     const openGuestDataConnection = (attempt: number) => {
-      if (this.disposed || this.sessionSeq !== seq || this.peer !== peer || peer.destroyed) return;
+      if (
+        this.disposed ||
+        this.sessionSeq !== seq ||
+        this.peer !== peer ||
+        !peer ||
+        peer.destroyed ||
+        this.guestConn?.isRelay
+      ) {
+        return;
+      }
 
       if (this.guestFastConn) {
         try {
@@ -1978,7 +2564,7 @@ export class CoopNetClient {
         this.guestFastConn = null;
       }
 
-      if (this.guestConn) {
+      if (this.guestConn && !this.guestConn.isRelay) {
         try {
           this.guestConn.close();
         } catch {
@@ -1987,12 +2573,11 @@ export class CoopNetClient {
         this.guestConn = null;
       }
 
-      const conn = peer.connect(
-        targetPeerId,
-        attempt === 0
-          ? { reliable: true, serialization: 'json' }
-          : { reliable: true }
-      );
+      // Always keep JSON serialization across retries so frames never break on BinaryPack
+      const conn = peer.connect(targetPeerId, {
+        reliable: true,
+        serialization: 'json',
+      });
       this.guestConn = conn;
 
       if (attempt === 0) {
@@ -2001,7 +2586,7 @@ export class CoopNetClient {
         }
         this.retryConnectTimer = window.setTimeout(() => {
           this.retryConnectTimer = null;
-          if (this.disposed || this.sessionSeq !== seq) return;
+          if (this.disposed || this.sessionSeq !== seq || this.guestConn?.isRelay) return;
           if (this.guestConn === conn && !conn.open) {
             openGuestDataConnection(1);
           }
@@ -2011,6 +2596,9 @@ export class CoopNetClient {
       conn.on('open', () => {
         if (this.disposed || this.sessionSeq !== seq || this.guestConn !== conn) return;
         this.clearConnectTimer();
+        closePendingRelay();
+        // Wait for room:state confirmation before opening secondary fast channel (avoids simultaneous ICE race)
+        this.pendingGuestFastOpener = openGuestFastConnection;
         this.sendToConn(conn, {
           type: 'room:join',
           code: cleanCode,
@@ -2019,7 +2607,6 @@ export class CoopNetClient {
           titleIds: [...this.selfTitleIds],
           gameUpdate: GAME_UPDATE_NUMBER,
         });
-        openGuestFastConnection();
       });
 
       conn.on('data', (raw) => {
@@ -2033,6 +2620,10 @@ export class CoopNetClient {
         if (this.disposed || this.sessionSeq !== seq || this.guestConn !== conn) return;
         const wasInRoom = Boolean(this.state.roomCode);
         const existingErr = this.state.error;
+        if (!wasInRoom && !existingErr && !relayFailed) {
+          startGuestRelayJoin();
+          return;
+        }
         this.teardownTransport();
         this.state = {
           ...this.state,
@@ -2054,6 +2645,11 @@ export class CoopNetClient {
 
       conn.on('error', () => {
         if (this.disposed || this.sessionSeq !== seq || this.guestConn !== conn) return;
+        if (!this.state.roomCode && !relayFailed) {
+          peerTerminalError = `Connection to room "${cleanCode}" failed. A firewall may be blocking P2P.`;
+          startGuestRelayJoin();
+          return;
+        }
         this.teardownTransport();
         this.state = {
           ...this.state,
@@ -2071,13 +2667,13 @@ export class CoopNetClient {
     };
 
     peer.on('open', () => {
-      if (this.disposed || this.sessionSeq !== seq) return;
+      if (this.disposed || this.sessionSeq !== seq || this.guestConn?.isRelay) return;
       armTimeout(WEBRTC_HANDSHAKE_TIMEOUT_MS);
       openGuestDataConnection(0);
     });
 
     peer.on('connection', (incomingConn) => {
-      if (this.disposed || this.sessionSeq !== seq || this.peer !== peer) {
+      if (this.disposed || this.sessionSeq !== seq || this.peer !== peer || this.guestConn?.isRelay) {
         try {
           incomingConn.close();
         } catch {
@@ -2104,40 +2700,42 @@ export class CoopNetClient {
 
     peer.on('error', (err) => {
       if (this.disposed || this.sessionSeq !== seq) return;
+      if (this.guestConn?.isRelay) return;
       const errType = (err as { type?: string } | null)?.type ?? '';
       // Ignore transient signaling errors once already connected via DataChannel
       if (this.guestConn?.open && (errType === 'network' || errType === 'disconnected')) {
         return;
       }
       // If Host is just finishing opening a saved Co-op room, retry once briefly
-      if (errType === 'peer-unavailable' && peerUnavailableRetries < 1 && !peer.destroyed) {
+      if (errType === 'peer-unavailable' && peerUnavailableRetries < 1 && peer && !peer.destroyed) {
         peerUnavailableRetries++;
+        if (!relayFailed) {
+          startGuestRelayJoin();
+        }
         window.setTimeout(() => {
-          if (!this.disposed && this.sessionSeq === seq && !peer.destroyed) {
+          if (!this.disposed && this.sessionSeq === seq && peer && !peer.destroyed && !this.guestConn?.isRelay) {
             openGuestDataConnection(0);
           }
         }, 1800);
         return;
       }
-      this.teardownTransport();
       const message =
         errType === 'peer-unavailable'
           ? `Room "${cleanCode}" was not found. Make sure the Host created it first.`
           : errType === 'webrtc'
             ? 'Direct P2P WebRTC was blocked by this network firewall.'
             : 'Could not reach free P2P matchmaking server. Check your internet connection.';
-      this.state = {
-        ...this.state,
-        connecting: false,
-        connected: false,
-        roomCode: null,
-        isHost: false,
-        inGame: false,
-        pausedBy: null,
-        players: [],
-        error: message,
-      };
-      this.emitLobby();
+      peerTerminalError = message;
+
+      // Fall back to /ws server relay before giving up
+      if (!relayFailed) {
+        startGuestRelayJoin();
+        if (this.guestRelayWs) {
+          return;
+        }
+      }
+
+      failJoinIfBothUnavailable(message);
     });
   }
 

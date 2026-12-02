@@ -1,9 +1,9 @@
 import type { CoopChatMessage, MultiplayerLobbyState } from './multiplayerTypes';
 
-export const GAME_UPDATE_NUMBER = 70;
+export const GAME_UPDATE_NUMBER = 71;
 export const GAME_VERSION_LABEL = `v.${GAME_UPDATE_NUMBER}`;
 export const GAME_UPDATE_TITLE =
-  'Update #70: Cluck-O-Matic Chicken Gun, Global Menu Chat & Stability Overhaul';
+  'Update #71: 30 Hz Adaptive Co-op Sync, Relay Bridge & Global Chat Reliability';
 
 export type VersionMismatchSource = 'cloud' | 'server' | 'coop_host' | 'coop_guest' | 'admin_preview';
 

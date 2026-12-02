@@ -43,6 +43,15 @@ import {
   type GlobalChatMessage,
 } from './src/game/globalChatUtils.ts';
 import { isRequestFromAdmin, registerProfileRoutes } from './src/server/profileRoutes.ts';
+import {
+  sanitizeRelayPeerId,
+  sanitizeRelayRoomCode,
+  type RelayEnvelope,
+} from './src/game/coopRelayUtils.ts';
+import {
+  isVolatileFastPayload,
+  shouldDropFastFrameForBackpressure,
+} from './src/game/netSyncUtils.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -510,6 +519,18 @@ async function startServer(): Promise<void> {
     }
   };
 
+  // Allow FULL SCREEN blob: popout tabs (via window.__DZ_API_BASE__) to use Global Chat API & SSE
+  app.use('/api/global-chat', (req, res, next) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
+
   app.get('/api/global-chat/stream', (req, res) => {
     if (req.destroyed || res.writableEnded) return;
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -637,7 +658,8 @@ async function startServer(): Promise<void> {
 
   const wss = new WebSocketServer({
     noServer: true,
-    maxPayload: 96 * 1024,
+    maxPayload: 256 * 1024,
+    perMessageDeflate: false,
   });
 
   server.on('upgrade', (req, socket, head) => {
@@ -655,8 +677,55 @@ async function startServer(): Promise<void> {
     socket.destroy();
   });
 
+  interface RelayRoom {
+    code: string;
+    hostWs: WebSocket;
+    hostId: string;
+    guests: Map<string, WebSocket>;
+  }
+  const relayRooms = new Map<string, RelayRoom>();
+  const sendRelay = (targetWs: WebSocket, frame: RelayEnvelope) => {
+    if (targetWs.readyState !== WebSocket.OPEN) return;
+    try {
+      targetWs.send(JSON.stringify(frame));
+    } catch {
+      // ignore broken socket
+    }
+  };
+
   wss.on('connection', (ws) => {
     const id = crypto.randomUUID();
+    let hostedRelayCode: string | null = null;
+    let joinedRelayCode: string | null = null;
+    let joinedRelayGuestId: string | null = null;
+
+    const cleanupRelayMembership = () => {
+      if (hostedRelayCode) {
+        const rr = relayRooms.get(hostedRelayCode);
+        if (rr && rr.hostWs === ws) {
+          for (const guestWs of rr.guests.values()) {
+            sendRelay(guestWs, { type: 'relay:closed', reason: 'host_disconnected' });
+          }
+          rr.guests.clear();
+          relayRooms.delete(hostedRelayCode);
+        }
+        hostedRelayCode = null;
+      }
+      if (joinedRelayCode && joinedRelayGuestId) {
+        const rr = relayRooms.get(joinedRelayCode);
+        if (rr && rr.guests.get(joinedRelayGuestId) === ws) {
+          rr.guests.delete(joinedRelayGuestId);
+          sendRelay(rr.hostWs, {
+            type: 'relay:guest_disconnected',
+            code: rr.code,
+            guestId: joinedRelayGuestId,
+          });
+        }
+        joinedRelayCode = null;
+        joinedRelayGuestId = null;
+      }
+    };
+
     const conn: ClientConn = {
       id,
       ws,
@@ -698,6 +767,137 @@ async function startServer(): Promise<void> {
         return;
       }
       if (!msg || typeof msg.type !== 'string') return;
+
+      // ==================== TRANSPARENT CO-OP P2P FALLBACK RELAY ====================
+      const rawType = (msg as unknown as { type: string }).type;
+      if (rawType.startsWith('relay:')) {
+        const r = msg as unknown as Record<string, unknown>;
+        if (rawType === 'relay:host') {
+          const code = sanitizeRelayRoomCode(r.code);
+          const hostId = sanitizeRelayPeerId(r.hostId) || `relay-host-${id.slice(0, 8)}`;
+          if (code.length < 4) {
+            sendRelay(ws, { type: 'relay:error', reason: 'invalid_code', message: 'Invalid relay room code.' });
+            return;
+          }
+          cleanupRelayMembership();
+          const prev = relayRooms.get(code);
+          if (prev && prev.hostWs !== ws && prev.hostWs.readyState === WebSocket.OPEN) {
+            sendRelay(ws, { type: 'relay:error', code, reason: 'code_in_use', message: 'Room code already active.' });
+            return;
+          }
+          relayRooms.set(code, { code, hostWs: ws, hostId, guests: new Map() });
+          hostedRelayCode = code;
+          sendRelay(ws, { type: 'relay:hosted', code });
+          return;
+        }
+
+        if (rawType === 'relay:join') {
+          const code = sanitizeRelayRoomCode(r.code);
+          const guestId = sanitizeRelayPeerId(r.guestId) || `relay-guest-${id.slice(0, 10)}`;
+          const rr = relayRooms.get(code);
+          if (!rr || rr.hostWs.readyState !== WebSocket.OPEN) {
+            sendRelay(ws, {
+              type: 'relay:error',
+              code,
+              reason: 'not_found',
+              message: `Room "${code}" was not found on server relay.`,
+            });
+            return;
+          }
+          cleanupRelayMembership();
+          const existingGuestWs = rr.guests.get(guestId);
+          if (existingGuestWs && existingGuestWs !== ws) {
+            sendRelay(existingGuestWs, { type: 'relay:closed', reason: 'replaced' });
+          }
+          rr.guests.set(guestId, ws);
+          joinedRelayCode = code;
+          joinedRelayGuestId = guestId;
+          sendRelay(ws, { type: 'relay:joined', code, guestId });
+          sendRelay(rr.hostWs, { type: 'relay:guest_connected', code, guestId });
+          return;
+        }
+
+        if (rawType === 'relay:to_host') {
+          if (!joinedRelayCode || !joinedRelayGuestId) return;
+          const rr = relayRooms.get(joinedRelayCode);
+          if (!rr || rr.hostWs.readyState !== WebSocket.OPEN) {
+            sendRelay(ws, { type: 'relay:closed', reason: 'host_disconnected' });
+            return;
+          }
+          if (
+            isVolatileFastPayload(r.payload) &&
+            shouldDropFastFrameForBackpressure(rr.hostWs.bufferedAmount, 96 * 1024)
+          ) {
+            return;
+          }
+          sendRelay(rr.hostWs, {
+            type: 'relay:from_guest',
+            guestId: joinedRelayGuestId,
+            payload: r.payload,
+          });
+          return;
+        }
+
+        if (rawType === 'relay:to_guest') {
+          if (!hostedRelayCode) return;
+          const rr = relayRooms.get(hostedRelayCode);
+          if (!rr || rr.hostWs !== ws) return;
+          const targetGuestId = sanitizeRelayPeerId(r.guestId);
+          const targetWs = rr.guests.get(targetGuestId);
+          if (!targetWs || targetWs.readyState !== WebSocket.OPEN) return;
+          if (
+            isVolatileFastPayload(r.payload) &&
+            shouldDropFastFrameForBackpressure(targetWs.bufferedAmount, 96 * 1024)
+          ) {
+            return;
+          }
+          sendRelay(targetWs, {
+            type: 'relay:from_host',
+            payload: r.payload,
+          });
+          return;
+        }
+
+        if (rawType === 'relay:broadcast') {
+          if (!hostedRelayCode) return;
+          const rr = relayRooms.get(hostedRelayCode);
+          if (!rr || rr.hostWs !== ws || rr.guests.size === 0) return;
+          const excludeGuestId = sanitizeRelayPeerId(r.excludeGuestId);
+          const isFast = isVolatileFastPayload(r.payload);
+          // Serialize ONCE for all relay guests (saves 50-67% CPU & memory on 3-4 player squads)
+          const frameStr = JSON.stringify({
+            type: 'relay:from_host',
+            payload: r.payload,
+          } satisfies RelayEnvelope);
+          for (const [gId, guestWs] of rr.guests) {
+            if (excludeGuestId && gId === excludeGuestId) continue;
+            if (guestWs.readyState !== WebSocket.OPEN) continue;
+            if (isFast && shouldDropFastFrameForBackpressure(guestWs.bufferedAmount, 96 * 1024)) {
+              continue;
+            }
+            try {
+              guestWs.send(frameStr);
+            } catch {
+              // ignore broken socket
+            }
+          }
+          return;
+        }
+
+        if (rawType === 'relay:close_guest') {
+          if (!hostedRelayCode) return;
+          const rr = relayRooms.get(hostedRelayCode);
+          if (!rr || rr.hostWs !== ws) return;
+          const targetGuestId = sanitizeRelayPeerId(r.guestId);
+          const targetWs = rr.guests.get(targetGuestId);
+          if (targetWs) {
+            rr.guests.delete(targetGuestId);
+            sendRelay(targetWs, { type: 'relay:closed', reason: 'host_closed' });
+          }
+          return;
+        }
+        return;
+      }
 
       if (msg.type === 'room:create') {
         leaveCurrentRoom(conn);
@@ -1483,6 +1683,7 @@ async function startServer(): Promise<void> {
     });
 
     ws.on('close', () => {
+      cleanupRelayMembership();
       leaveCurrentRoom(conn);
     });
   });
