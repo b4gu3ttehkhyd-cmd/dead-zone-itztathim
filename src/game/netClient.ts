@@ -58,6 +58,9 @@ const VALID_WEAPONS = new Set<string>([
   'rpg',
   'railgun',
   'poopgun',
+  'chickengun',
+  'vineboom',
+  'jupiter2011',
 ]);
 
 const VALID_ARMORS = new Set<string>([

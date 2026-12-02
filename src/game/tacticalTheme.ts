@@ -1931,6 +1931,48 @@ export const WEAPON_THEME_PROFILES: Record<WeaponId, WeaponThemeProfile> = {
     shellStyle: 'none',
     impactRingScale: 0.62,
   },
+  chickengun: {
+    id: 'chickengun',
+    wireHex: 0xfacc15,
+    accentGlowHex: 0xfef08a,
+    tracerOuterHex: 0xfacc15,
+    tracerCoreHex: 0xf97316,
+    tracerRadius: 0.036,
+    tracerLife: 0.14,
+    muzzleScale: 1.24,
+    muzzlePrimaryHex: 0xfacc15,
+    muzzleCoreHex: 0xffffff,
+    shellStyle: 'none',
+    impactRingScale: 0.58,
+  },
+  vineboom: {
+    id: 'vineboom',
+    wireHex: 0xe879f9,
+    accentGlowHex: 0xfbbf24,
+    tracerOuterHex: 0xd946ef,
+    tracerCoreHex: 0xfef08a,
+    tracerRadius: 0.095,
+    tracerLife: 0.28,
+    muzzleScale: 1.65,
+    muzzlePrimaryHex: 0xd946ef,
+    muzzleCoreHex: 0xfef08a,
+    shellStyle: 'none',
+    impactRingScale: 0.88,
+  },
+  jupiter2011: {
+    id: 'jupiter2011',
+    wireHex: 0xf97316,
+    accentGlowHex: 0xfde68a,
+    tracerOuterHex: 0xea580c,
+    tracerCoreHex: 0xfef3c7,
+    tracerRadius: 0.075,
+    tracerLife: 0.26,
+    muzzleScale: 1.72,
+    muzzlePrimaryHex: 0xf97316,
+    muzzleCoreHex: 0xfef3c7,
+    shellStyle: 'none',
+    impactRingScale: 0.96,
+  },
 };
 
 export const POOP_GUN_VFX = {
@@ -1943,6 +1985,21 @@ export const POOP_GUN_VFX = {
   porcelainHex: 0xf1f5f9,
   plungerRedHex: 0xdc2626,
   flyHex: 0x111827,
+} as const;
+
+export const MEME_WEAPONS_VFX = {
+  chickenYellowHex: 0xfacc15,
+  chickenBeakHex: 0xf97316,
+  chickenCombHex: 0xef4444,
+  chickenFeatherHex: 0xfef9c3,
+  vinePrimaryHex: 0xd946ef,
+  vineAccentHex: 0xfbbf24,
+  vineDarkHex: 0x1e1b4b,
+  jupiterBandAHex: 0xd97706,
+  jupiterBandBHex: 0xfde68a,
+  jupiterRedSpotHex: 0xdc2626,
+  jupiterRingHex: 0xfbbf24,
+  jupiterVortexHex: 0xea580c,
 } as const;
 
 export const RAILGUN_SIM_VFX = {

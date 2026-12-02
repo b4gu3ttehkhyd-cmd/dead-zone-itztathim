@@ -1,5 +1,14 @@
 import { doc, onSnapshot, serverTimestamp, setDoc, Timestamp } from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType } from '../firebase';
+import {
+  auth,
+  db,
+  handleFirestoreError,
+  isFirestoreQuotaCooldownActive,
+  isFirestoreQuotaError,
+  isFirestoreTransientError,
+  markFirestoreQuotaExceeded,
+  OperationType,
+} from '../firebase';
 import {
   GAME_UPDATE_NUMBER,
   GAME_UPDATE_TITLE,
@@ -101,7 +110,7 @@ export async function fetchServerVersion(): Promise<GameVersionRecord | null> {
 export function subscribeCloudVersion(
   onUpdate: (record: GameVersionRecord | null) => void
 ): () => void {
-  if (!auth.currentUser) {
+  if (!auth.currentUser || isFirestoreQuotaCooldownActive()) {
     onUpdate(null);
     return () => {};
   }
@@ -116,8 +125,13 @@ export function subscribeCloudVersion(
       onUpdate(sanitizeVersionRecord(snap.data() as Record<string, unknown>));
     },
     (err) => {
+      if (isFirestoreQuotaError(err)) {
+        markFirestoreQuotaExceeded();
+        onUpdate(null);
+        return;
+      }
       const code = (err as { code?: string } | null)?.code ?? '';
-      if (code !== 'permission-denied' && code !== 'unavailable') {
+      if (code !== 'permission-denied' && code !== 'unavailable' && !isFirestoreTransientError(err)) {
         try {
           handleFirestoreError(err, OperationType.GET, 'appMeta/version');
         } catch {

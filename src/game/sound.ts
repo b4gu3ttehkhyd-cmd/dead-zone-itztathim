@@ -446,6 +446,15 @@ export class SoundEngine {
       case 'poopgun':
         this.playPoopCannonFire(boost);
         break;
+      case 'chickengun':
+        this.playChickenFire(boost);
+        break;
+      case 'vineboom':
+        this.playVineBoom(boost);
+        break;
+      case 'jupiter2011':
+        this.playJupiterFire(boost);
+        break;
       default:
         this.playNoise(0.11, 1150, 0.16 * boost, 'bandpass');
         this.playTone(240, 75, 0.09, 0.13 * boost, 'triangle');
@@ -561,6 +570,168 @@ export class SoundEngine {
     src.start(now + 0.04);
     // Funny final gulping glug!
     setTimeout(() => this.playTone(190, 82, 0.14, 0.14, 'sine'), 640);
+  }
+
+  private playChickenFire(boost = 1.0): void {
+    if (!this.sfxEnabled) return;
+    this.init();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    // Unmistakable screaming rubber chicken "BWWAAAA-AAAUUUGHHH!" nasal formant sweep
+    const osc = this.ctx.createOscillator();
+    const lfo = this.ctx.createOscillator();
+    const lfoGain = this.ctx.createGain();
+    const formant = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
+
+    osc.type = 'sawtooth';
+    const peakPitch = 640 + Math.random() * 140;
+    osc.frequency.setValueAtTime(340, now);
+    osc.frequency.exponentialRampToValueAtTime(peakPitch, now + 0.07);
+    osc.frequency.exponentialRampToValueAtTime(490, now + 0.24);
+    osc.frequency.exponentialRampToValueAtTime(210, now + 0.44);
+
+    // Frantic rubber-reed vibrato
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(22 + Math.random() * 6, now);
+    lfoGain.gain.setValueAtTime(26, now);
+    lfo.connect(lfoGain).connect(osc.frequency);
+
+    formant.type = 'bandpass';
+    formant.frequency.setValueAtTime(1450, now);
+    formant.frequency.exponentialRampToValueAtTime(920, now + 0.42);
+    formant.Q.setValueAtTime(4.2, now);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.26 * boost, now + 0.025);
+    gain.gain.setValueAtTime(0.24 * boost, now + 0.22);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
+
+    osc.connect(formant).connect(gain).connect(this.ctx.destination);
+    osc.start(now);
+    lfo.start(now);
+    osc.stop(now + 0.48);
+    lfo.stop(now + 0.48);
+
+    // Pneumatic launch thump
+    this.playTone(190, 90, 0.08, 0.16 * boost, 'triangle');
+  }
+
+  public playChickenImpact(scale = 1): void {
+    if (!this.sfxEnabled) return;
+    const vol = Math.min(1.25, Math.max(0.7, scale));
+    // Comedic rubber-chicken honk + feather burst pop!
+    this.playTone(540, 290, 0.14, 0.2 * vol, 'sawtooth');
+    setTimeout(() => this.playTone(720, 460, 0.09, 0.14 * vol, 'square'), 45);
+    this.playNoise(0.2, 1900, 0.2 * vol, 'bandpass');
+  }
+
+  public playChickenReload(): void {
+    if (!this.sfxEnabled) return;
+    // Double rubber-chicken squeeze squeak!
+    this.playTone(420, 760, 0.09, 0.14, 'sawtooth');
+    setTimeout(() => this.playTone(740, 380, 0.14, 0.14, 'sawtooth'), 140);
+  }
+
+  public playVineBoom(boost = 1.0): void {
+    if (!this.sfxEnabled) return;
+    this.init();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    // Iconic ear-rattling VINE BOOM sub-bass drop + metallic slap transient!
+    const sub = this.ctx.createOscillator();
+    const subGain = this.ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(148, now);
+    sub.frequency.exponentialRampToValueAtTime(52, now + 0.14);
+    sub.frequency.exponentialRampToValueAtTime(28, now + 0.72);
+    subGain.gain.setValueAtTime(0.001, now);
+    subGain.gain.linearRampToValueAtTime(0.38 * boost, now + 0.012);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.78);
+    sub.connect(subGain).connect(this.ctx.destination);
+    sub.start(now);
+    sub.stop(now + 0.8);
+
+    // Overdriven bass punch layer
+    const punch = this.ctx.createOscillator();
+    const punchFilt = this.ctx.createBiquadFilter();
+    const punchGain = this.ctx.createGain();
+    punch.type = 'triangle';
+    punch.frequency.setValueAtTime(210, now);
+    punch.frequency.exponentialRampToValueAtTime(42, now + 0.35);
+    punchFilt.type = 'lowpass';
+    punchFilt.frequency.setValueAtTime(520, now);
+    punchFilt.frequency.exponentialRampToValueAtTime(110, now + 0.38);
+    punchGain.gain.setValueAtTime(0.3 * boost, now);
+    punchGain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+    punch.connect(punchFilt).connect(punchGain).connect(this.ctx.destination);
+    punch.start(now);
+    punch.stop(now + 0.44);
+
+    // Crisp slap transient + booming lowpass noise tail
+    this.playNoise(0.45, 220, 0.28 * boost, 'lowpass');
+    this.playTone(880, 140, 0.045, 0.14 * boost, 'square');
+  }
+
+  public playVineBoomReload(): void {
+    if (!this.sfxEnabled) return;
+    // Comedic DJ record-scratch zip!
+    this.playTone(260, 1280, 0.08, 0.14, 'sawtooth');
+    setTimeout(() => this.playTone(1240, 220, 0.11, 0.15, 'sawtooth'), 95);
+    setTimeout(() => this.playTone(160, 62, 0.16, 0.18, 'sine'), 210);
+  }
+
+  private playJupiterFire(boost = 1.0): void {
+    if (!this.sfxEnabled) return;
+    this.init();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    // Eerie analog-horror "2011 Jupiter Incident" cosmic horn + VHS warble!
+    const horn1 = this.ctx.createOscillator();
+    const horn2 = this.ctx.createOscillator();
+    const filt = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
+    horn1.type = 'sawtooth';
+    horn2.type = 'sawtooth';
+    horn1.frequency.setValueAtTime(110, now);
+    horn1.frequency.exponentialRampToValueAtTime(68, now + 0.42);
+    horn2.frequency.setValueAtTime(115.5, now); // dissonant detune for eerie cosmic vibe
+    horn2.frequency.exponentialRampToValueAtTime(71.5, now + 0.42);
+    filt.type = 'lowpass';
+    filt.frequency.setValueAtTime(1100, now);
+    filt.frequency.exponentialRampToValueAtTime(240, now + 0.44);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.24 * boost, now + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
+    horn1.connect(filt);
+    horn2.connect(filt);
+    filt.connect(gain).connect(this.ctx.destination);
+    horn1.start(now);
+    horn2.start(now);
+    horn1.stop(now + 0.48);
+    horn2.stop(now + 0.48);
+
+    // VHS static ping
+    this.playNoise(0.26, 2600, 0.14 * boost, 'bandpass');
+    this.playTone(1320, 440, 0.18, 0.1 * boost, 'sine');
+  }
+
+  public playJupiterImpact(scale = 1): void {
+    if (!this.sfxEnabled) return;
+    const vol = Math.min(1.3, Math.max(0.75, scale));
+    // Giant gravity-anomaly BWAAAHM + eerie VHS glitch chime
+    this.playTone(92, 26, 0.65, 0.34 * vol, 'sawtooth');
+    this.playTone(97, 29, 0.62, 0.24 * vol, 'triangle');
+    this.playNoise(0.5, 320, 0.3 * vol, 'lowpass');
+    setTimeout(() => this.playTone(1480, 620, 0.2, 0.12 * vol, 'square'), 80);
+  }
+
+  public playJupiterReload(): void {
+    if (!this.sfxEnabled) return;
+    // Retro VHS tape rewind whir + lock clunk
+    this.playTone(320, 1450, 0.22, 0.12, 'sawtooth');
+    setTimeout(() => this.playTone(1450, 480, 0.18, 0.11, 'triangle'), 230);
+    setTimeout(() => this.playTone(220, 110, 0.09, 0.14, 'square'), 430);
   }
 
   public playHit(isHeadshot = false): void {

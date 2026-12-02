@@ -13,16 +13,16 @@ export interface GameUpdateSection {
 export const LATEST_UPDATE_HEADLINE = GAME_UPDATE_TITLE;
 
 export const LATEST_UPDATE_HIGHLIGHTS: string[] = [
-  'Healing Bot Full FlowField Pathfinding: Zombies targeting a Healing Turret now use the exact same doorway-aware BFS FlowField and elevated ramp/catwalk routing as they do for players—so they navigate cleanly around buildings, cover, doors, and rooftops without ever getting stuck.',
-  'Major FPS & Frame-Time Engine Upgrade (Zero Features Removed): Added 2D spatial hash grids for obstacle collision & line-of-sight, a single-draw-call pooled InstancedMesh particle engine, zero-recompile dynamic light pooling for Bosses & Healing Turrets, cached FX materials, staggered distant AI LOS checks, and smoother HUD/lighting cadences.',
-  'Smoother High-Wave Combat: Eliminated mid-wave shader compilation stutters when placing Healing Turrets or spawning Bosses, removed per-frame DOM layout reads on floating damage numbers, and improved adaptive resolution scaling for steady frame rates across every sector.',
+  'NEW Cluck-O-Matic Rubber Chicken Cannon (Key [ · $3,200): Launches shrieking, googly-eyed 3D rubber chickens that tumble through the air, detonate in a burst of flying feathers, panic-stun & knock back Specter crowds, and feature custom screaming rubber-chicken SFX plus full Co-op sync!',
+  'Global Menu Chat & Intelligence Layout: Chat live with all operators from the Main Menu using your account callsign and equipped titles, positioned directly below the Intelligence Report in the right command column.',
+  'Armory & Full-Bundle Upgrade: Now 15 upgradeable weapons across all 7 sectors—including the Cluck-O-Matic Chicken Gun, Plunger-9000 Poop Cannon ($10,000), Vine-Boom Bass Cannon, and Jupiter 2011 Anomaly Cannon—fully synced into the standalone single-file HTML export.',
 ];
 
 export const LATEST_BUG_FIXES: string[] = [
-  'Fixed zombies getting stuck on walls, doorways, cover, and ramps when trying to reach an active Healing Turret by giving every placed Healing Turret its own full FlowField & ramp pathing graph.',
-  'Fixed Outdoor Room Guard directional oscillation when zombies targeting a Healing Bot brushed past a building perimeter.',
-  'Fixed mid-wave FPS drops and micro-stutters caused by runtime PointLight shader recompiles on Boss spawns & Healing Turrets, per-particle mesh churn, and full-map obstacle scans.',
-  'Fixed Co-op Host Save & Save & Leave hangs, Healing Turret Co-op sync, and HUD 60Hz burst re-render lag.',
+  'Fixed Vite dev WebSocket ("WebSocket closed without opened") console errors by disabling unused HMR sockets and routing Co-op /ws upgrades cleanly.',
+  'Fixed Co-op multiplayer weapon sync so teammates holding the Chicken Gun, Poop Gun, Vine Boom, or Jupiter 2011 display their real 3D weapon models instead of reverting to P17.',
+  'Added automatic Firestore quota circuit-breaker & fallback so sign-in, profiles, version checks, leaderboards, and Global Chat keep running smoothly with zero errors even when free-tier cloud quota is reached.',
+  'Retained full Update #68 Healing Bot FlowField pathfinding and InstancedMesh FPS optimizations across all 7 sectors.',
 ];
 
 export const BUG_FIX_HEADLINE = 'Complete Bug Fixes Log (From the Start)';
@@ -92,6 +92,30 @@ export const BUG_FIX_SECTIONS: GameUpdateSection[] = [
 ];
 
 export const GAME_UPDATE_SECTIONS: GameUpdateSection[] = [
+  {
+    id: 'update-70-chicken-gun-global-chat',
+    category: 'UPDATE #70 · CLUCK-O-MATIC CHICKEN GUN & STABILITY',
+    title: 'Cluck-O-Matic Rubber Chicken Cannon, Co-op Special Sync & Error Fixes',
+    summary:
+      'Officially shipped the Cluck-O-Matic Rubber Chicken Cannon in Update #70 alongside Co-op weapon model sync, Global Menu Chat below the Intelligence Report, and clean WebSocket/Firestore error resilience.',
+    changes: [
+      'Cluck-O-Matic Rubber Chicken Cannon (Key [ · $3,200): Custom 3D neon-yellow launcher with an egg-basket magazine, red rubber comb ridges, and a screaming googly-eyed chicken head poking out the muzzle. Fires tumbling 3D rubber chickens that burst into 14 fluttering feathers, panic-stun Specters for 3s, and blast crowds backward with custom screaming rubber-chicken audio.',
+      'Full Co-op & Squad Mate Support: Added Chicken Gun, Poop Gun, Vine Boom, and Jupiter 2011 to server-side Co-op weapon validation so teammates and AI Squad Mates render and fire them cleanly across the squad.',
+      'WebSocket & Firestore Quota Stability: Eliminated Vite dev WebSocket closed-without-opened console errors and hardened profile, leaderboard, version, and chat services with automatic local/server fallback during cloud quota limits.',
+    ],
+  },
+  {
+    id: 'update-69-poop-gun-global-chat',
+    category: 'UPDATE #69 · GLOBAL MENU CHAT & POOP CANNON',
+    title: 'Real-Time Global Menu Chat & Plunger-9000 Poop Cannon ($10,000)',
+    summary:
+      'Added real-time Global Menu Chat powered by operator account names and titles, plus the Plunger-9000 Tactical Poop Cannon and expanded Sector 7 arena props.',
+    changes: [
+      'Global Menu Chat: Real-time menu chat panel placed right below the Intelligence Report, displaying each operator’s signed-in account name, Admin/Tester badges, and equipped titles with instant SSE updates.',
+      'Plunger-9000 Tactical Poop Cannon (Key = · $10,000): Porcelain pneumatic launcher firing googly-eyed swirling projectiles that splat, stink-stun Specters, and leave toxic puddles with custom flush & splat SFX.',
+      'Expanded Sector 7 & Single-File HTML Sync: Added richer tactical structures, zip-lines, barrels, and traps to Sector 7 (Macro-Grid Horizon) and bundled everything cleanly into the single-file HTML export.',
+    ],
+  },
   {
     id: 'update-68-healbot-pathfinding-fps',
     category: 'UPDATE #68 · AI PATHFINDING & FPS ENGINE UPGRADE',

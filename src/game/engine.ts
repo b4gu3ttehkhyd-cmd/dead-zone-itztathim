@@ -4,6 +4,7 @@ import {
   computeElevationRampWaypoint,
   computePerimeterDoorWaypoint,
   getConnectedRampGoals,
+  MEME_WEAPONS_VFX,
   POOP_GUN_VFX,
   PROJECTILE_SIM_VFX,
   RAILGUN_SIM_VFX,
@@ -174,7 +175,17 @@ interface DyingZombie {
 }
 
 interface Projectile {
-  kind: 'rocket' | 'grenade' | 'acid' | 'npc_rocket' | 'poop' | 'npc_poop';
+  kind:
+    | 'rocket'
+    | 'grenade'
+    | 'acid'
+    | 'npc_rocket'
+    | 'poop'
+    | 'npc_poop'
+    | 'chicken'
+    | 'npc_chicken'
+    | 'jupiter'
+    | 'npc_jupiter';
   mesh: THREE.Object3D;
   vel: THREE.Vector3;
   damage: number;
@@ -1243,6 +1254,139 @@ export class DeadZoneEngine {
     fly2.position.set(-0.26, 0.08, 0.12);
 
     g.add(baseCoil, midCoil, topCoil, tip, coreFill, leftEye, rightEye, leftPupil, rightPupil, stinkRing, fly1, fly2);
+    if (scale !== 1.0) g.scale.setScalar(scale);
+    return g;
+  }
+
+  private createChickenProjectileMesh(scale = 1.0): THREE.Group {
+    const g = new THREE.Group();
+    const yellowMat = new THREE.MeshStandardMaterial({
+      color: MEME_WEAPONS_VFX.chickenYellowHex,
+      emissive: 0x713f12,
+      emissiveIntensity: 0.35,
+      roughness: 0.36,
+      metalness: 0.04,
+    });
+    const beakMat = new THREE.MeshStandardMaterial({
+      color: MEME_WEAPONS_VFX.chickenBeakHex,
+      roughness: 0.35,
+    });
+    const combMat = new THREE.MeshStandardMaterial({
+      color: MEME_WEAPONS_VFX.chickenCombHex,
+      roughness: 0.4,
+    });
+    const whiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const pupilMat = new THREE.MeshBasicMaterial({ color: 0x09090b });
+
+    // Plump rubber chicken body + stretched screaming neck + head
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.14, 9, 8), yellowMat);
+    body.scale.set(0.85, 0.9, 1.35);
+    body.position.set(0, 0, 0.14);
+
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.068, 0.24, 8), yellowMat);
+    neck.rotation.x = Math.PI / 2;
+    neck.position.set(0, 0.02, -0.05);
+
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 8), yellowMat);
+    head.position.set(0, 0.04, -0.2);
+
+    const comb = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.075, 0.09), combMat);
+    comb.position.set(0, 0.125, -0.19);
+
+    // Wide-open screaming orange beak
+    const upperBeak = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.11, 6), beakMat);
+    upperBeak.rotation.x = -Math.PI / 2 + 0.25;
+    upperBeak.position.set(0, 0.055, -0.31);
+    const lowerBeak = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.1, 6), beakMat);
+    lowerBeak.rotation.x = -Math.PI / 2 - 0.35;
+    lowerBeak.position.set(0, 0.005, -0.3);
+
+    // Panicked cartoon googly eyes
+    const lEye = new THREE.Mesh(new THREE.SphereGeometry(0.036, 7, 7), whiteMat);
+    lEye.position.set(-0.058, 0.068, -0.24);
+    const rEye = new THREE.Mesh(new THREE.SphereGeometry(0.04, 7, 7), whiteMat);
+    rEye.position.set(0.058, 0.072, -0.24);
+    const lPupil = new THREE.Mesh(new THREE.SphereGeometry(0.016, 6, 6), pupilMat);
+    lPupil.position.set(-0.065, 0.075, -0.275);
+    const rPupil = new THREE.Mesh(new THREE.SphereGeometry(0.016, 6, 6), pupilMat);
+    rPupil.position.set(0.052, 0.065, -0.278);
+
+    // Flapping side wings & dangling feet
+    const wingGeo = new THREE.BoxGeometry(0.24, 0.03, 0.12);
+    const lWing = new THREE.Mesh(wingGeo, yellowMat);
+    lWing.position.set(-0.18, 0.02, 0.12);
+    lWing.rotation.z = 0.35;
+    const rWing = new THREE.Mesh(wingGeo, yellowMat);
+    rWing.position.set(0.18, 0.02, 0.12);
+    rWing.rotation.z = -0.35;
+
+    const legGeo = new THREE.CylinderGeometry(0.016, 0.016, 0.16, 6);
+    const lLeg = new THREE.Mesh(legGeo, beakMat);
+    lLeg.rotation.x = Math.PI / 2;
+    lLeg.position.set(-0.05, -0.02, 0.36);
+    const rLeg = new THREE.Mesh(legGeo, beakMat);
+    rLeg.rotation.x = Math.PI / 2;
+    rLeg.position.set(0.05, -0.02, 0.36);
+
+    g.add(body, neck, head, comb, upperBeak, lowerBeak, lEye, rEye, lPupil, rPupil, lWing, rWing, lLeg, rLeg);
+    if (scale !== 1.0) g.scale.setScalar(scale);
+    return g;
+  }
+
+  private createJupiterProjectileMesh(scale = 1.0): THREE.Group {
+    const g = new THREE.Group();
+    const bandAMat = new THREE.MeshStandardMaterial({
+      color: MEME_WEAPONS_VFX.jupiterBandAHex,
+      emissive: 0x7c2d12,
+      emissiveIntensity: 0.45,
+      roughness: 0.4,
+      metalness: 0.08,
+    });
+    const bandBMat = new THREE.MeshStandardMaterial({
+      color: MEME_WEAPONS_VFX.jupiterBandBHex,
+      emissive: 0x92400e,
+      emissiveIntensity: 0.3,
+      roughness: 0.45,
+    });
+    const redSpotMat = new THREE.MeshBasicMaterial({
+      color: MEME_WEAPONS_VFX.jupiterRedSpotHex,
+      toneMapped: false,
+    });
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: MEME_WEAPONS_VFX.jupiterRingHex,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const moonMat = new THREE.MeshBasicMaterial({ color: 0xfef3c7, toneMapped: false });
+
+    const planet = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 12), bandAMat);
+    const eqBand1 = new THREE.Mesh(new THREE.TorusGeometry(0.228, 0.032, 6, 16), bandBMat);
+    eqBand1.rotation.x = Math.PI / 2;
+    eqBand1.position.y = 0.075;
+    const eqBand2 = new THREE.Mesh(new THREE.TorusGeometry(0.228, 0.03, 6, 16), bandBMat);
+    eqBand2.rotation.x = Math.PI / 2;
+    eqBand2.position.y = -0.075;
+
+    // Iconic glowing Great Red Spot
+    const redSpot = new THREE.Mesh(new THREE.SphereGeometry(0.072, 8, 8), redSpotMat);
+    redSpot.scale.set(1.35, 0.78, 0.5);
+    redSpot.position.set(0.08, -0.06, -0.215);
+
+    // Tilted anomaly ring + 2 orbiting mini-moons
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.41, 24), ringMat);
+    ring.rotation.x = Math.PI / 2 + 0.35;
+    ring.rotation.y = 0.25;
+
+    const moon1 = new THREE.Mesh(new THREE.SphereGeometry(0.042, 6, 6), moonMat);
+    moon1.position.set(0.38, 0.09, 0.06);
+    const moon2 = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 6), moonMat);
+    moon2.position.set(-0.35, -0.08, -0.1);
+
+    g.add(planet, eqBand1, eqBand2, redSpot, ring, moon1, moon2);
     if (scale !== 1.0) g.scale.setScalar(scale);
     return g;
   }
@@ -3464,6 +3608,12 @@ export class DeadZoneEngine {
         this.spawnBeam(start, end, 0xfdeaea, 0.012, 0.1);
       } else if (fx.kind === 'poop') {
         this.triggerPoopSplatVisualsOnly(end, fx.radius ?? 5.2);
+      } else if (fx.kind === 'chicken') {
+        this.triggerChickenBlastVisualsOnly(end, fx.radius ?? 5.5);
+      } else if (fx.kind === 'vineboom') {
+        this.spawnVineBoomVisualsOnly(start, end, fx.radius ?? 6.2);
+      } else if (fx.kind === 'jupiter') {
+        this.triggerJupiterIncidentVisualsOnly(end, fx.radius ?? 8.8);
       } else if (fx.kind === 'rpg' || fx.kind === 'grenade') {
         this.triggerExplosionVisualsOnly(end, fx.radius ?? 8, fx.color || PROJECTILE_SIM_VFX.rocketBlastHex);
       } else if (fx.kind === 'bullet') {
@@ -5257,6 +5407,9 @@ export class DeadZoneEngine {
       isLauncher: !!w.isLauncher,
       isRailgun: !!w.isRailgun,
       isPoopGun: !!w.isPoopGun,
+      isChickenGun: !!w.isChickenGun,
+      isVineBoom: !!w.isVineBoom,
+      isJupiterGun: !!w.isJupiterGun,
     };
   }
 
@@ -6459,6 +6612,12 @@ export class DeadZoneEngine {
     this.railgunCharge = 0;
     if (this.currentWeapon === 'poopgun') {
       this.sfx.playToiletFlush();
+    } else if (this.currentWeapon === 'chickengun') {
+      this.sfx.playChickenReload();
+    } else if (this.currentWeapon === 'vineboom') {
+      this.sfx.playVineBoomReload();
+    } else if (this.currentWeapon === 'jupiter2011') {
+      this.sfx.playJupiterReload();
     } else {
       this.sfx.playReload();
     }
@@ -6675,8 +6834,86 @@ export class DeadZoneEngine {
         ? this.tmpV5.copy(this.weaponRig.muzzlePoint).applyMatrix4(this.weaponHolder.matrixWorld)
         : this.camera.getWorldPosition(this.tmpV5);
 
-    if (!stats.isLauncher && !stats.isPoopGun) {
+    if (!stats.isLauncher && !stats.isPoopGun && !stats.isChickenGun && !stats.isVineBoom && !stats.isJupiterGun) {
       this.spawnShellCasing(!!stats.isShotgun);
+    }
+
+    if (stats.isChickenGun) {
+      const camOrigin = this.camera.getWorldPosition(this.tmpV6);
+      const camDir = this.tmpV7.copy(this.tmpUnitFwd).applyQuaternion(this.camera.getWorldQuaternion(this.tmpQ)).normalize();
+      let cOrigin = camOrigin;
+      let cDir = camDir;
+      if (this.thirdPerson) {
+        const aimTarget = this.getCrosshairTargetPoint(75, this.tmpV9);
+        cOrigin = this.tmpV8.copy(muzzleWorld);
+        cDir = aimTarget.sub(cOrigin).normalize();
+      }
+      const mesh = this.createChickenProjectileMesh(1.1);
+      mesh.position.copy(cOrigin).addScaledVector(cDir, this.thirdPerson ? 0.3 : 0.85);
+      mesh.quaternion.setFromUnitVectors(this.tmpUnitFwd, cDir);
+      this.scene.add(mesh);
+      const lobVel = cDir.clone().multiplyScalar(31);
+      lobVel.y += 2.4;
+      this.projectiles.push({
+        kind: 'chicken',
+        mesh,
+        vel: lobVel,
+        damage: stats.damage * this.getActiveDamageMult(),
+        radius: stats.blastRadius || 5.5,
+        life: 3.4,
+        isPlayer: true,
+      });
+      this.spawnParticles(muzzleWorld, MEME_WEAPONS_VFX.chickenYellowHex, 4);
+      if (this.weaponAmmo[id] === 0) {
+        if (this.weaponReserve[id] > 0) this.startReload();
+        else this.notifyOutOfAmmo(id);
+      }
+      return;
+    }
+
+    if (stats.isVineBoom) {
+      const camOrigin = this.camera.getWorldPosition(this.tmpV6);
+      const camDir = this.tmpV7.copy(this.tmpUnitFwd).applyQuaternion(this.camera.getWorldQuaternion(this.tmpQ)).normalize();
+      const { minWallDist, minZombieDist } = this.getThirdPersonMinDists(camOrigin, camDir);
+      this.fireVineBoomBlast(camOrigin, muzzleWorld, camDir, stats, minWallDist, minZombieDist);
+      if (this.weaponAmmo[id] === 0) {
+        if (this.weaponReserve[id] > 0) this.startReload();
+        else this.notifyOutOfAmmo(id);
+      }
+      return;
+    }
+
+    if (stats.isJupiterGun) {
+      const camOrigin = this.camera.getWorldPosition(this.tmpV6);
+      const camDir = this.tmpV7.copy(this.tmpUnitFwd).applyQuaternion(this.camera.getWorldQuaternion(this.tmpQ)).normalize();
+      let jOrigin = camOrigin;
+      let jDir = camDir;
+      if (this.thirdPerson) {
+        const aimTarget = this.getCrosshairTargetPoint(90, this.tmpV9);
+        jOrigin = this.tmpV8.copy(muzzleWorld);
+        jDir = aimTarget.sub(jOrigin).normalize();
+      }
+      const mesh = this.createJupiterProjectileMesh(1.12);
+      mesh.position.copy(jOrigin).addScaledVector(jDir, this.thirdPerson ? 0.3 : 0.95);
+      mesh.quaternion.setFromUnitVectors(this.tmpUnitFwd, jDir);
+      this.scene.add(mesh);
+      const jVel = jDir.clone().multiplyScalar(26);
+      jVel.y += 0.7;
+      this.projectiles.push({
+        kind: 'jupiter',
+        mesh,
+        vel: jVel,
+        damage: stats.damage * this.getActiveDamageMult(),
+        radius: stats.blastRadius || 8.8,
+        life: 4.0,
+        isPlayer: true,
+      });
+      this.spawnParticles(muzzleWorld, MEME_WEAPONS_VFX.jupiterRingHex, 5);
+      if (this.weaponAmmo[id] === 0) {
+        if (this.weaponReserve[id] > 0) this.startReload();
+        else this.notifyOutOfAmmo(id);
+      }
+      return;
     }
 
     if (stats.isPoopGun) {
@@ -9303,6 +9540,462 @@ export class DeadZoneEngine {
         this.showToast(`MEGA SPLAT x${splattedCount}! SPECTERS DISGUSTED!`, 2.0);
       } else if (Math.random() < 0.55) {
         this.showToast(quips[Math.floor(Math.random() * quips.length)], 1.8);
+      }
+    }
+  }
+
+  private triggerChickenBlastVisualsOnly(pos: THREE.Vector3, radius: number): void {
+    this.sfx.playChickenImpact(radius / 5.5);
+    const distToPlayer = pos.distanceTo(this.playerPivot.position);
+    if (distToPlayer < radius * 2.4) {
+      this.addCameraShake((1 - distToPlayer / (radius * 2.4)) * 0.2);
+    }
+
+    const groundY = this.world.getGroundHeight(this.mapStage, pos.x, pos.z, pos.y + 0.35, 0.9);
+    const ring = new THREE.Mesh(
+      this.explosionRingGeo,
+      new THREE.MeshBasicMaterial({
+        color: MEME_WEAPONS_VFX.chickenYellowHex,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      })
+    );
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(pos.x, Math.max(0.18, groundY + 0.15), pos.z);
+    this.scene.add(ring);
+    this.fxList.push({ mesh: ring, life: 0.42, maxLife: 0.42, grow: radius * 1.1, fade: true, easeOut: true });
+
+    // Exploding fluttering yellow & white 3D feathers!
+    const featherGeo = new THREE.BoxGeometry(0.16, 0.025, 0.06);
+    for (let f = 0; f < 14; f++) {
+      if (this.fxList.length >= 140) break;
+      const featherMat = new THREE.MeshBasicMaterial({
+        color: f % 3 === 0 ? MEME_WEAPONS_VFX.chickenFeatherHex : MEME_WEAPONS_VFX.chickenYellowHex,
+        transparent: true,
+        opacity: 0.95,
+      });
+      const feather = new THREE.Mesh(featherGeo, featherMat);
+      feather.position.set(pos.x, pos.y + 0.35, pos.z);
+      const ang = (f / 14) * Math.PI * 2 + Math.random() * 0.4;
+      const spd = 2.8 + Math.random() * 5.0;
+      this.scene.add(feather);
+      this.fxList.push({
+        mesh: feather,
+        life: 1.25,
+        maxLife: 1.25,
+        fade: true,
+        gravity: 3.4,
+        vel: new THREE.Vector3(Math.cos(ang) * spd, 2.8 + Math.random() * 3.4, Math.sin(ang) * spd),
+        spinVel: new THREE.Vector3(7 + Math.random() * 6, 9 + Math.random() * 6, 6 + Math.random() * 5),
+      });
+    }
+
+    this.spawnParticles(pos, MEME_WEAPONS_VFX.chickenYellowHex, 14);
+    this.spawnParticles(pos, MEME_WEAPONS_VFX.chickenCombHex, 6);
+  }
+
+  private triggerChickenBlast(
+    pos: THREE.Vector3,
+    radius: number,
+    maxDamage: number,
+    isPlayerCredit: boolean,
+    rewardTargetId?: string
+  ): void {
+    this.triggerChickenBlastVisualsOnly(pos, radius);
+    const rSq = radius * radius;
+    let hitCount = 0;
+    let kills = 0;
+    for (let i = 0; i < this.zombies.length; i++) {
+      const z = this.zombies[i];
+      if (z.hp <= 0) continue;
+      const zPos = z.rig.group.position;
+      const dSq = zPos.distanceToSquared(pos);
+      if (dSq > rSq) continue;
+      hitCount++;
+      const dist = Math.sqrt(dSq);
+      const falloff = 1 - (dist / radius) * 0.45;
+      const dmg = Math.round(maxDamage * falloff);
+      z.slowTimer = Math.max(z.slowTimer, 3.0);
+      z.flinchTimer = Math.max(z.flinchTimer, 0.6);
+      const dx = zPos.x - pos.x;
+      const dz = zPos.z - pos.z;
+      const len = Math.hypot(dx, dz) || 1;
+      z.knockVel.set((dx / len) * 12 * falloff, 0, (dz / len) * 12 * falloff);
+      const wasAlive = z.hp > 0;
+      this.damageZombie(
+        z,
+        dmg,
+        false,
+        true,
+        this.tmpV6.set(zPos.x, zPos.y + 1.25, zPos.z),
+        isPlayerCredit,
+        false,
+        rewardTargetId
+      );
+      if (wasAlive && z.hp <= 0) kills++;
+      if (z.hp > 0) {
+        z.hitFlash = 0.25;
+        for (let m = 0; m < z.rig.hitMaterials.length; m++) {
+          z.rig.hitMaterials[m].emissive.setHex(MEME_WEAPONS_VFX.chickenYellowHex);
+        }
+      }
+    }
+
+    if (isPlayerCredit && (hitCount >= 2 || kills >= 1)) {
+      const quips = [
+        'BWWAAAAK!! POULTRY PANIC!',
+        'MAXIMUM RUBBER CHICKEN VELOCITY!',
+        `SPECTERS GOT CLUCKED x${hitCount}!`,
+        'TACTICAL SQUEAK DEPLOYED!',
+      ];
+      if (Math.random() < 0.6) {
+        this.showToast(quips[Math.floor(Math.random() * quips.length)], 1.8);
+      }
+    }
+  }
+
+  private spawnVineBoomVisualsOnly(start: THREE.Vector3, end: THREE.Vector3, radius: number): void {
+    this.sfx.playVineBoom(1.0);
+    this.spawnBeam(start, end, MEME_WEAPONS_VFX.vinePrimaryHex, 0.16, 0.26);
+    this.spawnBeam(start, end, MEME_WEAPONS_VFX.vineAccentHex, 0.065, 0.2);
+
+    // Expanding subwoofer bass rings spaced along the beam!
+    const beamDir = new THREE.Vector3().subVectors(end, start);
+    const beamLen = Math.max(1, beamDir.length());
+    beamDir.divideScalar(beamLen);
+    const ringCount = Math.min(5, Math.max(2, Math.floor(beamLen / 7)));
+    for (let r = 1; r <= ringCount; r++) {
+      if (this.fxList.length >= 140) break;
+      const t = r / (ringCount + 0.35);
+      const rPos = new THREE.Vector3().copy(start).addScaledVector(beamDir, beamLen * t);
+      const ring = new THREE.Mesh(
+        this.explosionRingGeo,
+        new THREE.MeshBasicMaterial({
+          color: r % 2 === 0 ? MEME_WEAPONS_VFX.vineAccentHex : MEME_WEAPONS_VFX.vinePrimaryHex,
+          transparent: true,
+          opacity: 0.92,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          toneMapped: false,
+        })
+      );
+      ring.position.copy(rPos);
+      ring.lookAt(end);
+      ring.scale.setScalar(0.35);
+      this.scene.add(ring);
+      this.fxList.push({ mesh: ring, life: 0.34, maxLife: 0.34, grow: 3.4, fade: true, easeOut: true });
+    }
+
+    // Ground shockwave ring at bass impact
+    const endRing = new THREE.Mesh(
+      this.explosionRingGeo,
+      new THREE.MeshBasicMaterial({
+        color: MEME_WEAPONS_VFX.vinePrimaryHex,
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      })
+    );
+    endRing.rotation.x = Math.PI / 2;
+    endRing.position.set(end.x, Math.max(0.2, end.y), end.z);
+    this.scene.add(endRing);
+    this.fxList.push({ mesh: endRing, life: 0.42, maxLife: 0.42, grow: radius * 1.1, fade: true, easeOut: true });
+
+    this.triggerExplosionLight(end, MEME_WEAPONS_VFX.vinePrimaryHex, radius, 16, 0.28);
+    this.spawnParticles(end, MEME_WEAPONS_VFX.vinePrimaryHex, 14);
+    this.spawnParticles(end, MEME_WEAPONS_VFX.vineAccentHex, 10);
+  }
+
+  private fireVineBoomBlast(
+    origin: THREE.Vector3,
+    muzzleWorld: THREE.Vector3,
+    dir: THREE.Vector3,
+    stats: ReturnType<DeadZoneEngine['getWeaponStats']>,
+    minWallDist = 0,
+    minZombieDist = 0
+  ): void {
+    const maxDist = Math.max(46, stats.range || 52);
+    const wallStart = minWallDist > 0 ? this.tmpV9.copy(origin).addScaledVector(dir, minWallDist) : origin;
+    let stopDist = maxDist;
+    const obsList = this.world.stageObstacles[this.mapStage];
+    for (let i = 0; i < obsList.length; i++) {
+      const ob = obsList[i];
+      if (ob.isDoor && ob.doorRef && (ob.doorRef.isOpen || ob.doorRef.isBroken)) continue;
+      const d = this.rayIntersectsBox(wallStart, dir, ob, stopDist - minWallDist);
+      if (d !== null && minWallDist + d < stopDist) stopDist = minWallDist + d;
+    }
+    if (dir.y < -0.002) {
+      const gd = -origin.y / dir.y;
+      if (gd > minWallDist && gd < stopDist) stopDist = gd;
+    }
+
+    const endPt = new THREE.Vector3().copy(origin).addScaledVector(dir, stopDist);
+    const radius = stats.blastRadius || 6.2;
+    this.addCameraShake(0.24);
+    this.spawnVineBoomVisualsOnly(muzzleWorld, endPt, radius);
+
+    if (this.isCoopActive()) {
+      this.net.send({
+        type: 'combat:shoot_fx',
+        fx: {
+          kind: 'vineboom',
+          start: [muzzleWorld.x, muzzleWorld.y, muzzleWorld.z],
+          end: [endPt.x, endPt.y, endPt.z],
+          color: MEME_WEAPONS_VFX.vinePrimaryHex,
+          radius,
+        },
+      });
+    }
+
+    // Collect up to pierceCount zombies along the thick bass corridor
+    const hits: Array<{ z: ZombieEntity; proj: number; isHead: boolean; pt: THREE.Vector3 }> = [];
+    for (let i = 0; i < this.zombies.length; i++) {
+      const z = this.zombies[i];
+      if (z.hp <= 0) continue;
+      const s = ZOMBIE_TYPES[z.typeKey].scale;
+      const zPos = z.rig.group.position;
+      const toX = zPos.x - origin.x;
+      const toY = zPos.y + 1.05 * s - origin.y;
+      const toZ = zPos.z - origin.z;
+      const proj = toX * dir.x + toY * dir.y + toZ * dir.z;
+      if (proj < minZombieDist || proj > stopDist + 0.6) continue;
+      const closestX = origin.x + dir.x * proj;
+      const closestY = origin.y + dir.y * proj;
+      const closestZ = origin.z + dir.z * proj;
+      const radial = Math.hypot(closestX - zPos.x, closestZ - zPos.z);
+      if (radial <= 1.25 * s && closestY >= zPos.y - 0.25 && closestY <= zPos.y + 2.35 * s) {
+        const isHead = closestY >= zPos.y + 1.45 * s;
+        hits.push({ z, proj, isHead, pt: new THREE.Vector3(closestX, closestY, closestZ) });
+      }
+    }
+    hits.sort((a, b) => a.proj - b.proj);
+    const pierced = hits.slice(0, stats.pierceCount || 6);
+    const dmgMult = this.getActiveDamageMult();
+    const baseDmg = stats.damage * dmgMult;
+    const hitIds = new Set<number>();
+
+    for (let i = 0; i < pierced.length; i++) {
+      const h = pierced[i];
+      hitIds.add(h.z.id);
+      const dmg = Math.round(baseDmg * (h.isHead ? stats.headshotMult || 2.2 : 1.0));
+      const yeetX = dir.x * 18;
+      const yeetZ = dir.z * 18;
+      if (this.isCoopClient()) {
+        h.z.flinchTimer = Math.max(h.z.flinchTimer, 0.55);
+        for (let m = 0; m < h.z.rig.hitMaterials.length; m++) {
+          h.z.rig.hitMaterials[m].emissive.setHex(0x991b1b);
+        }
+        this.spawnParticles(h.pt, h.isHead ? 0xfbbf24 : 0xa855f7, 6);
+        this.spawnImpactRing(h.pt, h.isHead ? 0xfbbf24 : 0xa855f7, h.isHead ? 0.65 : 0.45);
+        this.net.send({
+          type: 'combat:hit_zombie',
+          zombieId: h.z.id,
+          dmg,
+          isHeadshot: h.isHead,
+          hitPt: [h.pt.x, h.pt.y, h.pt.z],
+          ammoMod: this.ammoMod,
+          knockback: [yeetX, yeetZ],
+        });
+      } else {
+        h.z.knockVel.set(yeetX, 0, yeetZ);
+        h.z.flinchTimer = Math.max(h.z.flinchTimer, 0.55);
+        this.damageZombie(h.z, dmg, h.isHead, false, h.pt, true, h.proj < 8);
+      }
+    }
+
+    // Bass boom splash at impact point for nearby crowd yeet
+    const rSq = radius * radius;
+    let splashHits = 0;
+    for (let i = 0; i < this.zombies.length; i++) {
+      const z = this.zombies[i];
+      if (z.hp <= 0 || hitIds.has(z.id)) continue;
+      const zPos = z.rig.group.position;
+      const dSq = zPos.distanceToSquared(endPt);
+      if (dSq > rSq) continue;
+      splashHits++;
+      const falloff = 1 - (Math.sqrt(dSq) / radius) * 0.55;
+      const splashDmg = Math.round(baseDmg * 0.55 * falloff);
+      const dx = zPos.x - endPt.x;
+      const dz = zPos.z - endPt.z;
+      const len = Math.hypot(dx, dz) || 1;
+      const kx = (dx / len) * 16 * falloff;
+      const kz = (dz / len) * 16 * falloff;
+      if (this.isCoopClient()) {
+        this.net.send({
+          type: 'combat:hit_zombie',
+          zombieId: z.id,
+          dmg: splashDmg,
+          isHeadshot: false,
+          hitPt: [zPos.x, zPos.y + 1.1, zPos.z],
+          ammoMod: this.ammoMod,
+          knockback: [kx, kz],
+        });
+      } else {
+        z.knockVel.set(kx, 0, kz);
+        z.flinchTimer = Math.max(z.flinchTimer, 0.45);
+        this.damageZombie(z, splashDmg, false, true, this.tmpV6.set(zPos.x, zPos.y + 1.1, zPos.z), true, false);
+      }
+    }
+
+    const totalHits = pierced.length + splashHits;
+    if (totalHits >= 1) {
+      const quips = [
+        '*VINE BOOM* — CAUGHT IN 4K!',
+        'EMOTIONAL DAMAGE!!',
+        `1000dB BASS DROP x${totalHits}!`,
+        '🤨 *DRAMATIC VINE BOOM* 🤨',
+      ];
+      if (totalHits >= 3 || Math.random() < 0.65) {
+        this.showToast(quips[Math.floor(Math.random() * quips.length)], 1.9);
+      }
+    }
+  }
+
+  private triggerJupiterIncidentVisualsOnly(pos: THREE.Vector3, radius: number): void {
+    this.sfx.playJupiterImpact(radius / 8.0);
+    const distToPlayer = pos.distanceTo(this.playerPivot.position);
+    if (distToPlayer < radius * 2.8) {
+      this.addCameraShake((1 - distToPlayer / (radius * 2.8)) * 0.34);
+    }
+
+    // Expanding holographic Jupiter gas-giant anomaly sphere!
+    const vortexOrb = new THREE.Mesh(
+      new THREE.SphereGeometry(0.95, 16, 12),
+      new THREE.MeshBasicMaterial({
+        color: MEME_WEAPONS_VFX.jupiterBandAHex,
+        transparent: true,
+        opacity: 0.55,
+        wireframe: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      })
+    );
+    vortexOrb.position.copy(pos);
+    this.scene.add(vortexOrb);
+    this.fxList.push({
+      mesh: vortexOrb,
+      life: 0.65,
+      maxLife: 0.65,
+      grow: radius * 0.85,
+      fade: true,
+      easeOut: true,
+      spinVel: new THREE.Vector3(0.8, 3.8, 1.2),
+    });
+
+    // Great Red Spot crimson core flash
+    const redFlash = new THREE.Mesh(
+      new THREE.SphereGeometry(0.6, 12, 10),
+      new THREE.MeshBasicMaterial({
+        color: MEME_WEAPONS_VFX.jupiterRedSpotHex,
+        transparent: true,
+        opacity: 0.88,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      })
+    );
+    redFlash.position.copy(pos);
+    this.scene.add(redFlash);
+    this.fxList.push({ mesh: redFlash, life: 0.45, maxLife: 0.45, grow: radius * 0.55, fade: true, easeOut: true });
+
+    // Tilted planetary anomaly ring
+    const ring = new THREE.Mesh(
+      this.explosionRingGeo,
+      new THREE.MeshBasicMaterial({
+        color: MEME_WEAPONS_VFX.jupiterRingHex,
+        transparent: true,
+        opacity: 0.94,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      })
+    );
+    ring.rotation.set(Math.PI / 2 + 0.35, 0.25, 0);
+    ring.position.set(pos.x, Math.max(0.35, pos.y), pos.z);
+    this.scene.add(ring);
+    this.fxList.push({
+      mesh: ring,
+      life: 0.68,
+      maxLife: 0.68,
+      grow: radius * 1.45,
+      fade: true,
+      easeOut: true,
+      spinVel: new THREE.Vector3(0, 0, 2.5),
+    });
+
+    this.triggerExplosionLight(pos, MEME_WEAPONS_VFX.jupiterRedSpotHex, radius, 22, 0.48);
+    this.spawnParticles(pos, MEME_WEAPONS_VFX.jupiterBandAHex, 16);
+    this.spawnParticles(pos, MEME_WEAPONS_VFX.jupiterRedSpotHex, 12);
+    this.spawnParticles(pos, MEME_WEAPONS_VFX.jupiterVortexHex, 10);
+  }
+
+  private triggerJupiterIncident(
+    pos: THREE.Vector3,
+    radius: number,
+    maxDamage: number,
+    isPlayerCredit: boolean,
+    rewardTargetId?: string
+  ): void {
+    this.triggerJupiterIncidentVisualsOnly(pos, radius);
+    const rSq = radius * radius;
+    let consumedCount = 0;
+    let kills = 0;
+    for (let i = 0; i < this.zombies.length; i++) {
+      const z = this.zombies[i];
+      if (z.hp <= 0) continue;
+      const zPos = z.rig.group.position;
+      const dSq = zPos.distanceToSquared(pos);
+      if (dSq > rSq) continue;
+      consumedCount++;
+      const dist = Math.sqrt(dSq);
+      const falloff = 1 - (dist / radius) * 0.42;
+      const dmg = Math.round(maxDamage * falloff);
+      // Chaotic Jupiter 2011 gravity vortex swirl + heavy gravity slow!
+      z.slowTimer = Math.max(z.slowTimer, 4.5);
+      z.flinchTimer = Math.max(z.flinchTimer, 0.55);
+      const dx = zPos.x - pos.x;
+      const dz = zPos.z - pos.z;
+      const len = Math.hypot(dx, dz) || 1;
+      const swirlX = (-dz / len) * 9 + (dx / len) * 6;
+      const swirlZ = (dx / len) * 9 + (dz / len) * 6;
+      z.knockVel.set(swirlX * falloff, 0, swirlZ * falloff);
+      const wasAlive = z.hp > 0;
+      this.damageZombie(
+        z,
+        dmg,
+        false,
+        true,
+        this.tmpV6.set(zPos.x, zPos.y + 1.35, zPos.z),
+        isPlayerCredit,
+        false,
+        rewardTargetId
+      );
+      if (wasAlive && z.hp <= 0) kills++;
+      if (z.hp > 0) {
+        z.hitFlash = 0.28;
+        for (let m = 0; m < z.rig.hitMaterials.length; m++) {
+          z.rig.hitMaterials[m].emissive.setHex(MEME_WEAPONS_VFX.jupiterRedSpotHex);
+        }
+      }
+    }
+
+    if (isPlayerCredit && (consumedCount >= 1 || kills >= 1)) {
+      const quips = [
+        'JUPITER 2011 INCIDENT DETECTED — DO NOT LOOK AT THE SKY!',
+        '[REDACTED 2011] GRAVITY ANOMALY ENGAGED!',
+        `THE GREAT RED SPOT CONSUMED ${consumedCount} SPECTER${consumedCount === 1 ? '' : 'S'}!`,
+        'VHS ARCHIVE 07/2011: JUPITER IS CLOSER THAN IT APPEARS!',
+      ];
+      if (consumedCount >= 3 || Math.random() < 0.72) {
+        this.showToast(quips[Math.floor(Math.random() * quips.length)], 2.2);
       }
     }
   }
@@ -12230,7 +12923,44 @@ export class DeadZoneEngine {
 
       const start = this.tmpV6.set(nPos.x, nPos.y + 1.35, nPos.z);
       const end = this.tmpV7.set(bzPos.x, bzPos.y + 1.25, bzPos.z);
-      if (st.isPoopGun) {
+      if (st.isChickenGun) {
+        const dir = this.tmpV8.copy(end).sub(start).normalize();
+        const mesh = this.createChickenProjectileMesh(0.95);
+        mesh.position.copy(start);
+        mesh.quaternion.setFromUnitVectors(this.tmpUnitFwd, dir);
+        this.scene.add(mesh);
+        const lobVel = dir.clone().multiplyScalar(26);
+        lobVel.y += 2.0;
+        this.projectiles.push({
+          kind: 'npc_chicken',
+          mesh,
+          vel: lobVel,
+          damage: st.dmg,
+          radius: 4.8,
+          life: 3.2,
+          isPlayer: false,
+        });
+      } else if (st.isVineBoom) {
+        this.spawnVineBoomVisualsOnly(start, end, 4.5);
+        const dir = this.tmpV8.copy(end).sub(start).normalize();
+        bestZ.knockVel.set(dir.x * 15, 0, dir.z * 15);
+        this.damageZombie(bestZ, st.dmg, false, false, end, false, false);
+      } else if (st.isJupiterGun) {
+        const dir = this.tmpV8.copy(end).sub(start).normalize();
+        const mesh = this.createJupiterProjectileMesh(0.95);
+        mesh.position.copy(start);
+        mesh.quaternion.setFromUnitVectors(this.tmpUnitFwd, dir);
+        this.scene.add(mesh);
+        this.projectiles.push({
+          kind: 'npc_jupiter',
+          mesh,
+          vel: dir.clone().multiplyScalar(23),
+          damage: st.dmg,
+          radius: 6.5,
+          life: 3.6,
+          isPlayer: false,
+        });
+      } else if (st.isPoopGun) {
         const dir = this.tmpV8.copy(end).sub(start).normalize();
         const mesh = this.createPoopProjectileMesh(0.92);
         mesh.position.copy(start);
@@ -12300,6 +13030,28 @@ export class DeadZoneEngine {
             1
           );
         }
+      } else if (p.kind === 'chicken' || p.kind === 'npc_chicken') {
+        p.vel.y -= (this.isLowGravityActive() ? 4.8 : 11.8) * dt;
+        p.mesh.rotation.x += dt * 11.5;
+        p.mesh.rotation.z += dt * 9.0;
+        if (this.fxList.length < 110 && Math.random() < 0.65) {
+          this.spawnParticles(
+            p.mesh.position,
+            Math.random() < 0.6 ? MEME_WEAPONS_VFX.chickenYellowHex : MEME_WEAPONS_VFX.chickenFeatherHex,
+            1
+          );
+        }
+      } else if (p.kind === 'jupiter' || p.kind === 'npc_jupiter') {
+        p.vel.y -= (this.isLowGravityActive() ? 1.4 : 3.2) * dt;
+        p.mesh.rotation.y += dt * 6.8;
+        p.mesh.rotation.z += dt * 1.9;
+        if (this.fxList.length < 110 && Math.random() < 0.78) {
+          this.spawnParticles(
+            p.mesh.position,
+            Math.random() < 0.5 ? MEME_WEAPONS_VFX.jupiterRingHex : MEME_WEAPONS_VFX.jupiterRedSpotHex,
+            1
+          );
+        }
       } else if ((p.kind === 'rocket' || p.kind === 'npc_rocket') && this.fxList.length < 110 && Math.random() < 0.65) {
         this.spawnParticles(p.mesh.position, Math.random() < 0.4 ? PROJECTILE_SIM_VFX.rocketCoreHex : PROJECTILE_SIM_VFX.rocketWireHex, 1);
       }
@@ -12358,7 +13110,17 @@ export class DeadZoneEngine {
             }
           }
         }
-      } else if (!hit && (p.kind === 'rocket' || p.kind === 'npc_rocket' || p.kind === 'poop' || p.kind === 'npc_poop')) {
+      } else if (
+        !hit &&
+        (p.kind === 'rocket' ||
+          p.kind === 'npc_rocket' ||
+          p.kind === 'poop' ||
+          p.kind === 'npc_poop' ||
+          p.kind === 'chicken' ||
+          p.kind === 'npc_chicken' ||
+          p.kind === 'jupiter' ||
+          p.kind === 'npc_jupiter')
+      ) {
         for (let zi = 0; zi < this.zombies.length; zi++) {
           const z = this.zombies[zi];
           if (z.hp <= 0) continue;
@@ -12376,7 +13138,79 @@ export class DeadZoneEngine {
       }
 
       if (hit) {
-        if (p.kind === 'poop' || p.kind === 'npc_poop') {
+        if (p.kind === 'chicken' || p.kind === 'npc_chicken') {
+          if (this.isCoopClient() && p.isPlayer) {
+            this.triggerChickenBlastVisualsOnly(mPos, p.radius);
+            this.applyClientExplosionHitVisuals(mPos, p.radius);
+            this.net.send({
+              type: 'combat:shoot_fx',
+              fx: {
+                kind: 'chicken',
+                start: [mPos.x, mPos.y, mPos.z],
+                end: [mPos.x, mPos.y, mPos.z],
+                color: MEME_WEAPONS_VFX.chickenYellowHex,
+                radius: p.radius,
+              },
+            });
+            this.net.send({
+              type: 'combat:explosion_req',
+              pos: [mPos.x, mPos.y, mPos.z],
+              radius: p.radius,
+              maxDamage: Math.round(p.damage),
+              colorHex: MEME_WEAPONS_VFX.chickenYellowHex,
+            });
+          } else {
+            this.triggerChickenBlast(mPos, p.radius, p.damage, p.isPlayer);
+            if (this.isCoopHost()) {
+              this.net.send({
+                type: 'combat:shoot_fx',
+                fx: {
+                  kind: 'chicken',
+                  start: [mPos.x, mPos.y, mPos.z],
+                  end: [mPos.x, mPos.y, mPos.z],
+                  color: MEME_WEAPONS_VFX.chickenYellowHex,
+                  radius: p.radius,
+                },
+              });
+            }
+          }
+        } else if (p.kind === 'jupiter' || p.kind === 'npc_jupiter') {
+          if (this.isCoopClient() && p.isPlayer) {
+            this.triggerJupiterIncidentVisualsOnly(mPos, p.radius);
+            this.applyClientExplosionHitVisuals(mPos, p.radius);
+            this.net.send({
+              type: 'combat:shoot_fx',
+              fx: {
+                kind: 'jupiter',
+                start: [mPos.x, mPos.y, mPos.z],
+                end: [mPos.x, mPos.y, mPos.z],
+                color: MEME_WEAPONS_VFX.jupiterRedSpotHex,
+                radius: p.radius,
+              },
+            });
+            this.net.send({
+              type: 'combat:explosion_req',
+              pos: [mPos.x, mPos.y, mPos.z],
+              radius: p.radius,
+              maxDamage: Math.round(p.damage),
+              colorHex: MEME_WEAPONS_VFX.jupiterRedSpotHex,
+            });
+          } else {
+            this.triggerJupiterIncident(mPos, p.radius, p.damage, p.isPlayer);
+            if (this.isCoopHost()) {
+              this.net.send({
+                type: 'combat:shoot_fx',
+                fx: {
+                  kind: 'jupiter',
+                  start: [mPos.x, mPos.y, mPos.z],
+                  end: [mPos.x, mPos.y, mPos.z],
+                  color: MEME_WEAPONS_VFX.jupiterRedSpotHex,
+                  radius: p.radius,
+                },
+              });
+            }
+          }
+        } else if (p.kind === 'poop' || p.kind === 'npc_poop') {
           if (this.isCoopClient() && p.isPlayer) {
             this.triggerPoopSplatVisualsOnly(mPos, p.radius);
             this.applyClientExplosionHitVisuals(mPos, p.radius);
@@ -14087,6 +14921,9 @@ export class DeadZoneEngine {
       Digit0: 'rpg',
       Minus: 'railgun',
       Equal: 'poopgun',
+      BracketLeft: 'chickengun',
+      BracketRight: 'vineboom',
+      Backslash: 'jupiter2011',
     };
     if (wepByKey[e.code]) this.equipWeapon(wepByKey[e.code]);
     else if (e.code === 'Tab') {

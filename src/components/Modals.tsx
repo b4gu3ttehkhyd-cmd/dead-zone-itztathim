@@ -47,6 +47,8 @@ import {
   Zap,
 } from 'lucide-react';
 import { CoopChat } from './CoopChat';
+import { GlobalMenuChat } from './GlobalMenuChat';
+import type { GlobalChatMessage } from '../game/globalChatUtils';
 import {
   ABILITIES,
   AbilityId,
@@ -130,6 +132,9 @@ interface ModalsProps {
   coopLeaderboardLoading: boolean;
   onlinePlayers: OnlinePlayerEntry[];
   selfOnlineUid: string | null;
+  globalChatMessages: GlobalChatMessage[];
+  onSendGlobalChat: (text: string) => Promise<void>;
+  onDeleteGlobalChat: (messageId: string) => Promise<void>;
   saveStatus: 'idle' | 'saving' | 'saved' | 'error';
   saveError?: string | null;
   onUpdateUiScale: (next: UiScaleSettings) => void;
@@ -361,6 +366,9 @@ const WEAPON_CLASS_TAG: Record<WeaponId, string> = {
   rpg: 'LAUNCHER',
   railgun: 'PROTOTYPE',
   poopgun: 'BIO-PLUNGER',
+  chickengun: 'CLUCK CANNON',
+  jupiter2011: 'PLANETARY',
+  vineboom: 'SONIC MEME',
 };
 
 const CAMO_RARITY_STYLE: Record<CamoRarity, string> = {
@@ -575,6 +583,9 @@ export const Modals: React.FC<ModalsProps> = ({
   coopLeaderboardLoading,
   onlinePlayers,
   selfOnlineUid,
+  globalChatMessages,
+  onSendGlobalChat,
+  onDeleteGlobalChat,
   saveStatus,
   saveError,
   onUpdateUiScale,
@@ -914,7 +925,7 @@ export const Modals: React.FC<ModalsProps> = ({
                   [ CONNECTION: ACTIVE ]
                 </span>
                 <span className="hidden font-mono text-[11px] text-[#fdeaea]/55 xl:inline whitespace-nowrap">
-                  3 Sectors · 11 Upgradeable Weapons · Boss Waves · AI Squad Mate
+                  7 Sectors · {WEAPON_ORDER.length} Upgradeable Weapons · Boss Waves · AI Squad Mate
                 </span>
               </div>
 
@@ -2120,6 +2131,18 @@ export const Modals: React.FC<ModalsProps> = ({
                   onOpenFullNotes={() => setUpdateModalOpen(true)}
                   onOpenFullBugFixes={() => setBugFixesModalOpen(true)}
                 />
+
+                {/* GLOBAL MENU CHAT (LIVE ACROSS ALL OPERATORS) */}
+                <GlobalMenuChat
+                  messages={globalChatMessages}
+                  profile={profile}
+                  isGuest={isGuest}
+                  onlineCount={onlinePlayers.length}
+                  viewerIsAdminDev={viewerIsAdminDev}
+                  onSendMessage={onSendGlobalChat}
+                  onDeleteMessage={onDeleteGlobalChat}
+                  onOpenAuthGate={onOpenAuthGate}
+                />
               </aside>
             </div>
 
@@ -2884,6 +2907,11 @@ export const Modals: React.FC<ModalsProps> = ({
                                 <span className="border border-[rgba(230,46,46,0.24)] bg-[#140808] px-1.5 py-0.5 font-mono text-[9px] font-bold tracking-[0.1em] text-[#fdeaea]/70 uppercase">
                                   {WEAPON_CLASS_TAG[id]}
                                 </span>
+                                {id === 'chickengun' && (
+                                  <span className="border border-[#facc15]/60 bg-[#facc15]/15 px-1.5 py-0.5 font-mono text-[9px] font-black tracking-[0.1em] text-[#fef08a] uppercase">
+                                    V.70 FEATURED
+                                  </span>
+                                )}
                                 {owned && (
                                   <span className="font-mono text-[10px] font-bold text-[#a5d6a7]">
                                     AMMO {hud.weaponAmmo[id]}/{hud.weaponReserve[id]}

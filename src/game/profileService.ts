@@ -23,9 +23,20 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../firebase';
+import {
+  auth,
+  db,
+  googleProvider,
+  handleFirestoreError,
+  isFirestoreQuotaCooldownActive,
+  isFirestoreQuotaError,
+  isFirestoreTransientError,
+  markFirestoreQuotaExceeded,
+  OperationType,
+} from '../firebase';
 import { isGoogleSitesHost, isStandalonePopout } from '../utils/fullscreenTab';
 import { computeSafeCoopPlayerCount } from './coopSaveUtils';
+import { deriveFallbackIdentityFromAuth } from './firestoreQuotaGuard';
 import {
   ABILITIES,
   AbilityId,
@@ -171,6 +182,10 @@ const localLeaderboardListeners = new Set<(entries: LeaderboardEntry[]) => void>
 const serverCoopLeaderboardListeners = new Set<(entries: CoopLeaderboardEntry[]) => void>();
 const localCoopLeaderboardListeners = new Set<(entries: CoopLeaderboardEntry[]) => void>();
 
+export function getServerSessionToken(): string | null {
+  return serverSessionToken;
+}
+
 export function isServerSessionActive(): boolean {
   return serverSessionToken !== null;
 }
@@ -188,7 +203,7 @@ function isMobileMode(): boolean {
   return window.innerWidth < 768 || /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 }
 
-function canUseLocalExpressBackend(): boolean {
+export function canUseLocalExpressBackend(): boolean {
   if (typeof window === 'undefined') return false;
   if (isStandalonePopout()) return false;
   if (isGoogleSitesHost()) return false;
@@ -1048,7 +1063,54 @@ export async function signUpWithUsernamePassword(rawName: string, password: stri
       const cred = await createUserWithEmailAndPassword(auth, syntheticEmail, password);
       setServerSessionToken(null);
       setLocalVaultSessionKey(null);
-      return await claimUsernameAndCreateFirestoreProfile(cred.user, check.displayName, check.usernameKey);
+      try {
+        await updateProfile(cred.user, { displayName: check.displayName }).catch(() => undefined);
+        if (isFirestoreQuotaCooldownActive()) {
+          throw { code: 'resource-exhausted', message: 'Quota exceeded.' };
+        }
+        return await claimUsernameAndCreateFirestoreProfile(cred.user, check.displayName, check.usernameKey);
+      } catch (profileErr) {
+        if (isFirestoreTransientError(profileErr)) {
+          if (isFirestoreQuotaError(profileErr)) markFirestoreQuotaExceeded();
+          const stats = createDefaultStats();
+          const camos = createDefaultCamos();
+          writeCloudMirror(cred.user.uid, {
+            stats,
+            camos,
+            equippedTitle: null,
+            equippedTitles: [],
+            savedRuns: [],
+            deletedSaveIds: [],
+            ackedResetAtMs: 0,
+            updatedAtMs: Date.now(),
+          });
+          void firebaseServerSyncFetch<FirebaseServerSyncResponse>('/api/firebase-sync/profile', {
+            method: 'PUT',
+            body: JSON.stringify({
+              displayName: check.displayName,
+              usernameKey: check.usernameKey,
+              stats,
+              camos,
+              equippedTitle: null,
+              equippedTitles: [],
+              savedRuns: [],
+              deletedSaveIds: [],
+            }),
+          });
+          return {
+            uid: cred.user.uid,
+            displayName: check.displayName,
+            usernameKey: check.usernameKey,
+            stats,
+            camos,
+            equippedTitle: null,
+            equippedTitles: [],
+            savedRun: null,
+            savedRuns: [],
+          };
+        }
+        throw profileErr;
+      }
     } catch (err) {
       const code = getFirebaseCode(err);
       if (code === 'auth/email-already-in-use' || code === 'username-taken') {
@@ -1170,6 +1232,49 @@ async function claimUsernameAndCreateFirestoreProfile(
   displayName: string,
   usernameKey: string
 ): Promise<PlayerProfileData> {
+  const buildFallbackCreatedProfile = (): PlayerProfileData => {
+    const stats = createDefaultStats();
+    const camos = createDefaultCamos();
+    writeCloudMirror(user.uid, {
+      stats,
+      camos,
+      equippedTitle: null,
+      equippedTitles: [],
+      savedRuns: [],
+      deletedSaveIds: [],
+      ackedResetAtMs: 0,
+      updatedAtMs: Date.now(),
+    });
+    void firebaseServerSyncFetch<FirebaseServerSyncResponse>('/api/firebase-sync/profile', {
+      method: 'PUT',
+      body: JSON.stringify({
+        displayName,
+        usernameKey,
+        stats,
+        camos,
+        equippedTitle: null,
+        equippedTitles: [],
+        savedRuns: [],
+        deletedSaveIds: [],
+      }),
+    });
+    return {
+      uid: user.uid,
+      displayName,
+      usernameKey,
+      stats,
+      camos,
+      equippedTitle: null,
+      equippedTitles: [],
+      savedRun: null,
+      savedRuns: [],
+    };
+  };
+
+  if (isFirestoreQuotaCooldownActive()) {
+    return buildFallbackCreatedProfile();
+  }
+
   const usernameRef = doc(db, 'usernames', usernameKey);
   try {
     const existing = await getDoc(usernameRef);
@@ -1186,6 +1291,10 @@ async function claimUsernameAndCreateFirestoreProfile(
   } catch (err) {
     if (typeof err === 'object' && err !== null && 'code' in err && (err as { code?: unknown }).code === 'username-taken') {
       throw err;
+    }
+    if (isFirestoreTransientError(err)) {
+      if (isFirestoreQuotaError(err)) markFirestoreQuotaExceeded();
+      return buildFallbackCreatedProfile();
     }
     handleFirestoreError(err, OperationType.WRITE, `usernames/${usernameKey}`);
   }
@@ -1208,6 +1317,10 @@ async function claimUsernameAndCreateFirestoreProfile(
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
+    if (isFirestoreTransientError(err)) {
+      if (isFirestoreQuotaError(err)) markFirestoreQuotaExceeded();
+      return buildFallbackCreatedProfile();
+    }
     handleFirestoreError(err, OperationType.CREATE, `profiles/${user.uid}`);
   }
 
@@ -1224,6 +1337,10 @@ async function claimUsernameAndCreateFirestoreProfile(
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
+    if (isFirestoreTransientError(err)) {
+      if (isFirestoreQuotaError(err)) markFirestoreQuotaExceeded();
+      return buildFallbackCreatedProfile();
+    }
     handleFirestoreError(err, OperationType.CREATE, `leaderboard/${user.uid}`);
   }
 
@@ -1373,6 +1490,9 @@ function mergeCamosData(base: PlayerCamosData, incoming: PlayerCamosData): Playe
 interface FirebaseServerSyncResponse {
   found?: boolean;
   ok?: boolean;
+  uid?: string;
+  displayName?: string;
+  usernameKey?: string;
   stats?: PersistentStats;
   camos?: PlayerCamosData;
   equippedTitle?: PlayerTitleId | null;
@@ -1381,6 +1501,77 @@ interface FirebaseServerSyncResponse {
   savedRuns?: SavedRunSnapshot[];
   deletedSaveIds?: string[];
   updatedAtMs?: number;
+}
+
+async function loadUserProfileFromFallback(uid: string): Promise<PlayerProfileData> {
+  const [serverRes] = await Promise.allSettled([
+    firebaseServerSyncFetch<FirebaseServerSyncResponse>('/api/firebase-sync/profile', { method: 'GET' }),
+  ]);
+  const srv = serverRes.status === 'fulfilled' && serverRes.value?.found ? serverRes.value : null;
+  const mirror = readCloudMirror(uid);
+  const deletedIds = new Set<string>(mirror?.deletedSaveIds ?? []);
+
+  let stats = createDefaultStats();
+  let camos = createDefaultCamos();
+  let equippedTitles: PlayerTitleId[] = [];
+  const collectedRuns: SavedRunSnapshot[] = [];
+
+  if (srv) {
+    if (srv.stats) stats = mergeStats(stats, sanitizeStats(srv.stats));
+    if (srv.camos) camos = mergeCamosData(camos, sanitizeCamos(srv.camos));
+    if (srv.equippedTitles?.length || srv.equippedTitle) {
+      equippedTitles = sanitizePlayerTitles(srv.equippedTitles, srv.equippedTitle);
+    }
+    if (Array.isArray(srv.deletedSaveIds)) {
+      for (const id of srv.deletedSaveIds) deletedIds.add(id);
+    }
+    collectedRuns.push(...sanitizeSavedRunsList(srv.savedRuns, srv.savedRun));
+  }
+
+  if (mirror) {
+    stats = mergeStats(stats, mirror.stats);
+    camos = mergeCamosData(camos, mirror.camos);
+    if (equippedTitles.length === 0 && (mirror.equippedTitles?.length || mirror.equippedTitle)) {
+      equippedTitles = sanitizePlayerTitles(mirror.equippedTitles, mirror.equippedTitle);
+    }
+    collectedRuns.push(...mirror.savedRuns);
+  }
+
+  const equippedTitle: PlayerTitleId | null = equippedTitles[0] ?? null;
+  const mergedRuns = sanitizeSavedRunsList(collectedRuns)
+    .filter((r) => !deletedIds.has(r.id))
+    .slice(0, MAX_SAVED_RUNS);
+  const latestRun = mergedRuns[0] ?? null;
+
+  const { displayName, usernameKey } = deriveFallbackIdentityFromAuth({
+    serverDisplayName: srv?.displayName,
+    serverUsernameKey: srv?.usernameKey,
+    authDisplayName: auth.currentUser?.displayName,
+    authEmail: auth.currentUser?.email,
+  });
+
+  writeCloudMirror(uid, {
+    stats,
+    camos,
+    equippedTitle,
+    equippedTitles,
+    savedRuns: mergedRuns,
+    deletedSaveIds: Array.from(deletedIds),
+    ackedResetAtMs: mirror?.ackedResetAtMs ?? 0,
+    updatedAtMs: Date.now(),
+  });
+
+  return {
+    uid,
+    displayName,
+    usernameKey,
+    stats,
+    camos,
+    equippedTitle,
+    equippedTitles,
+    savedRun: latestRun,
+    savedRuns: mergedRuns,
+  };
 }
 
 async function firebaseServerSyncFetch<T>(url: string, init: RequestInit = {}): Promise<T | null> {
@@ -1411,6 +1602,10 @@ async function firebaseServerSyncFetch<T>(url: string, init: RequestInit = {}): 
 }
 
 export async function loadUserProfile(uid: string): Promise<PlayerProfileData | null> {
+  if (isFirestoreQuotaCooldownActive()) {
+    return loadUserProfileFromFallback(uid);
+  }
+
   const ref = doc(db, 'profiles', uid);
   let data: Record<string, unknown>;
   try {
@@ -1418,6 +1613,12 @@ export async function loadUserProfile(uid: string): Promise<PlayerProfileData | 
     if (!snap.exists()) return null;
     data = snap.data() as Record<string, unknown>;
   } catch (err) {
+    if (isFirestoreTransientError(err)) {
+      if (isFirestoreQuotaError(err)) {
+        markFirestoreQuotaExceeded();
+      }
+      return loadUserProfileFromFallback(uid);
+    }
     handleFirestoreError(err, OperationType.GET, `profiles/${uid}`);
   }
 
@@ -1855,6 +2056,37 @@ export async function syncProfileAndLeaderboard(
     ackedResetAtMs,
     updatedAtMs: Date.now(),
   });
+
+  // If Firestore is in quota cooldown, persist directly via Express server backup + local mirror
+  if (isFirestoreQuotaCooldownActive()) {
+    const serverRes = await firebaseServerSyncFetch<FirebaseServerSyncResponse>('/api/firebase-sync/profile', {
+      method: 'PUT',
+      body: JSON.stringify({
+        displayName: cleanDisplayName,
+        usernameKey: cleanUsernameKey,
+        stats: finalStats,
+        camos: finalCamos,
+        equippedTitle,
+        equippedTitles,
+        savedRuns: finalSavedRuns,
+        savedRunUpsert: cleanUpsert,
+        deletedSaveIds: Array.from(deletedIds),
+        resetBestStats: forceClearFromAdminReset,
+      }),
+    });
+    lastSaveStorageMode = serverRes?.ok ? 'cloud' : 'local-fallback';
+    return {
+      ...profile,
+      displayName: cleanDisplayName,
+      usernameKey: cleanUsernameKey,
+      stats: finalStats,
+      camos: finalCamos,
+      equippedTitle,
+      equippedTitles,
+      savedRun: finalSavedRun,
+      savedRuns: finalSavedRuns,
+    };
+  }
 
   // 1-3. Run Firestore subcollections, parent profile doc, and server backup concurrently with strict timeouts
   const CLOUD_WRITE_TIMEOUT_MS = 4500;
@@ -2530,8 +2762,8 @@ export function subscribeLeaderboard(
     };
   }
 
-  // Express server leaderboard (when on non-blob dev/hosted server)
-  if (serverSessionToken || preferNonFirestore) {
+  // Express server leaderboard (when on non-blob dev/hosted server or Firestore quota cooldown)
+  if (serverSessionToken || preferNonFirestore || isFirestoreQuotaCooldownActive()) {
     serverLeaderboardListeners.add(onData);
     void fetchAndBroadcastServerLeaderboard();
     const timer = window.setInterval(() => {
@@ -2544,13 +2776,14 @@ export function subscribeLeaderboard(
   }
 
   // Live Cloud Firestore leaderboard (when signed in via Firebase Auth)
+  let fallbackCleanup: (() => void) | null = null;
   const q = query(
     collection(db, 'leaderboard'),
     where('bestScore', '>', 0),
     orderBy('bestScore', 'desc'),
     limit(50)
   );
-  return onSnapshot(
+  const unsub = onSnapshot(
     q,
     (snapshot) => {
       const entries: LeaderboardEntry[] = [];
@@ -2559,32 +2792,51 @@ export function subscribeLeaderboard(
         const bestScore = clampInt(d.bestScore, 0, 1000000000, 0);
         if (bestScore <= 0) return;
         const ts = d.updatedAt instanceof Timestamp ? d.updatedAt.toMillis() : 0;
-          const equippedTitles = sanitizePlayerTitles(d.equippedTitles, d.equippedTitle);
-          entries.push({
-            uid: String(d.uid || docSnap.id),
-            displayName: String(d.displayName || 'OPERATOR'),
-            usernameKey: String(d.usernameKey || ''),
-            equippedTitle: equippedTitles[0] ?? null,
-            equippedTitles,
-            bestScore,
-            bestWave: clampInt(d.bestWave, 1, 10000, 1),
-            bestKills: clampInt(d.bestKills, 0, 10000000, 0),
-            totalKills: clampInt(d.totalKills, 0, 100000000, 0),
-            gamesPlayed: clampInt(d.gamesPlayed, 0, 1000000, 0),
-            updatedAtMs: ts,
-          });
+        const equippedTitles = sanitizePlayerTitles(d.equippedTitles, d.equippedTitle);
+        entries.push({
+          uid: String(d.uid || docSnap.id),
+          displayName: String(d.displayName || 'OPERATOR'),
+          usernameKey: String(d.usernameKey || ''),
+          equippedTitle: equippedTitles[0] ?? null,
+          equippedTitles,
+          bestScore,
+          bestWave: clampInt(d.bestWave, 1, 10000, 1),
+          bestKills: clampInt(d.bestKills, 0, 10000000, 0),
+          totalKills: clampInt(d.totalKills, 0, 100000000, 0),
+          gamesPlayed: clampInt(d.gamesPlayed, 0, 1000000, 0),
+          updatedAtMs: ts,
         });
-        onData(entries);
-      },
-      (err) => {
-        try {
-          handleFirestoreError(err, OperationType.LIST, 'leaderboard');
-        } catch (wrapped) {
-          onError?.(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      });
+      onData(entries);
+    },
+    (err) => {
+      if (isFirestoreTransientError(err)) {
+        if (isFirestoreQuotaError(err)) markFirestoreQuotaExceeded();
+        if (!fallbackCleanup) {
+          serverLeaderboardListeners.add(onData);
+          void fetchAndBroadcastServerLeaderboard();
+          const timer = window.setInterval(() => {
+            void fetchAndBroadcastServerLeaderboard();
+          }, 10000);
+          fallbackCleanup = () => {
+            serverLeaderboardListeners.delete(onData);
+            window.clearInterval(timer);
+          };
         }
+        return;
       }
-    );
-  }
+      try {
+        handleFirestoreError(err, OperationType.LIST, 'leaderboard');
+      } catch (wrapped) {
+        onError?.(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+  return () => {
+    unsub();
+    fallbackCleanup?.();
+  };
+}
 
 // =========================================================================
 // CO-OP SQUAD LEADERBOARD (SEPARATE MULTI-PLAYER MATCH RECORDS)
@@ -2892,7 +3144,7 @@ export function subscribeCoopLeaderboard(
     };
   }
 
-  if (serverSessionToken || preferNonFirestore) {
+  if (serverSessionToken || preferNonFirestore || isFirestoreQuotaCooldownActive()) {
     serverCoopLeaderboardListeners.add(onData);
     void fetchAndBroadcastServerCoopLeaderboard();
     const timer = window.setInterval(() => {
@@ -2904,13 +3156,14 @@ export function subscribeCoopLeaderboard(
     };
   }
 
+  let fallbackCleanup: (() => void) | null = null;
   const q = query(
     collection(db, 'coopLeaderboard'),
     where('combinedScore', '>', 0),
     orderBy('combinedScore', 'desc'),
     limit(50)
   );
-  return onSnapshot(
+  const unsub = onSnapshot(
     q,
     (snapshot) => {
       const entries: CoopLeaderboardEntry[] = [];
@@ -2929,6 +3182,21 @@ export function subscribeCoopLeaderboard(
       onData(sortCoopLeaderboardList(entries));
     },
     (err) => {
+      if (isFirestoreTransientError(err)) {
+        if (isFirestoreQuotaError(err)) markFirestoreQuotaExceeded();
+        if (!fallbackCleanup) {
+          serverCoopLeaderboardListeners.add(onData);
+          void fetchAndBroadcastServerCoopLeaderboard();
+          const timer = window.setInterval(() => {
+            void fetchAndBroadcastServerCoopLeaderboard();
+          }, 10000);
+          fallbackCleanup = () => {
+            serverCoopLeaderboardListeners.delete(onData);
+            window.clearInterval(timer);
+          };
+        }
+        return;
+      }
       try {
         handleFirestoreError(err, OperationType.LIST, 'coopLeaderboard');
       } catch (wrapped) {
@@ -2936,6 +3204,10 @@ export function subscribeCoopLeaderboard(
       }
     }
   );
+  return () => {
+    unsub();
+    fallbackCleanup?.();
+  };
 }
 
   // =========================================================================
@@ -3043,13 +3315,23 @@ export async function upsertOnlinePresence(payload: OnlinePresencePayload): Prom
     });
   }
 
-  if (auth.currentUser && auth.currentUser.uid === clean.uid && !localVaultSessionKey && !serverSessionToken) {
+  if (
+    auth.currentUser &&
+    auth.currentUser.uid === clean.uid &&
+    !localVaultSessionKey &&
+    !serverSessionToken &&
+    !isFirestoreQuotaCooldownActive()
+  ) {
     try {
       await setDoc(doc(db, 'online', clean.uid), {
         ...clean,
         updatedAt: serverTimestamp(),
       });
     } catch (err) {
+      if (isFirestoreTransientError(err)) {
+        if (isFirestoreQuotaError(err)) markFirestoreQuotaExceeded();
+        return;
+      }
       handleFirestoreError(err, OperationType.WRITE, `online/${clean.uid}`);
     }
   }
@@ -3133,7 +3415,7 @@ export function subscribeOnlinePlayers(
   };
 
   let unsubFirestore: Unsubscribe | null = null;
-  if (!preferNonFirestore && auth.currentUser) {
+  if (!preferNonFirestore && auth.currentUser && !isFirestoreQuotaCooldownActive()) {
     const minTs = Timestamp.fromMillis(Date.UTC(2020, 0, 1));
     const q = query(
       collection(db, 'online'),
@@ -3195,6 +3477,10 @@ export function subscribeOnlinePlayers(
         emitCombined();
       },
       (err) => {
+        if (isFirestoreTransientError(err)) {
+          if (isFirestoreQuotaError(err)) markFirestoreQuotaExceeded();
+          return;
+        }
         try {
           handleFirestoreError(err, OperationType.LIST, 'online');
         } catch (wrapped) {

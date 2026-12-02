@@ -258,6 +258,18 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidGlobalChatMessage(data, messageId) {
+      return data.keys().hasAll(['id', 'uid', 'displayName', 'text', 'createdAt'])
+        && data.keys().hasOnly(['id', 'uid', 'displayName', 'equippedTitle', 'equippedTitles', 'text', 'createdAt'])
+        && isValidId(data.id) && data.id == messageId
+        && isValidId(data.uid) && data.uid == request.auth.uid
+        && isValidDisplayName(data.displayName)
+        && (!('equippedTitle' in data) || isValidTitleId(data.equippedTitle))
+        && (!('equippedTitles' in data) || isValidTitleList(data.equippedTitles))
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 160
+        && data.createdAt is timestamp;
+    }
+
     // 1. Private Player Profiles (strictly owner-only)
     match /profiles/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
@@ -483,6 +495,23 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['latestUpdate', 'minSupportedUpdate', 'versionLabel', 'headline', 'downloadUrl', 'updatedBy', 'updatedAt']);
       allow delete: if false;
+    }
+
+    // 6. Global Menu Chat (immutable messages tied to verified account displayName)
+    match /globalChat/{messageId} {
+      allow get: if isAuthenticatedPlayer() && isValidId(messageId);
+      allow list: if isAuthenticatedPlayer()
+        && resource.data.createdAt >= timestamp.date(2020, 1, 1);
+      allow create: if isAuthenticatedPlayer()
+        && isValidId(messageId)
+        && isValidGlobalChatMessage(incoming(), messageId)
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/profiles/$(request.auth.uid))
+        && get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.displayName == incoming().displayName;
+      allow update: if false;
+      allow delete: if isValidId(messageId)
+        && (isAdmin() || (isAuthenticatedPlayer() && existing().uid == request.auth.uid));
     }
   }
 }

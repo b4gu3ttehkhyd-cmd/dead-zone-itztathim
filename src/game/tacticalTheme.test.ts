@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  MEME_WEAPONS_VFX,
   OPERATOR_VISUAL_SPECS,
   POOP_GUN_VFX,
   PROJECTILE_SIM_VFX,
@@ -64,19 +65,31 @@ test('player, admin, and squadmate operator specs have valid 12x12 tactical viso
   assert.equal(OPERATOR_VISUAL_SPECS.player.wireHex, 0xe62e2e);
 });
 
-test('all 12 weapons (including Poop Gun) have complete Tactical Simulation theme profiles and palettes', () => {
+test('all 15 weapons (including comedy & meme arsenal) have unique hotkeys and complete theme profiles', () => {
   const res = validateWeaponThemeProfiles(WEAPON_ORDER);
   assert.equal(res.valid, true, `Weapon profiles failed: ${res.errors.join(', ')}`);
-  assert.equal(WEAPON_ORDER.length, 12);
+  assert.equal(WEAPON_ORDER.length, 15);
   assert.equal(Object.keys(WEAPON_THEME_PROFILES).length, WEAPON_ORDER.length);
+  const keyNums = new Set(WEAPON_ORDER.map((id) => WEAPONS[id].keyNum));
+  assert.equal(keyNums.size, WEAPON_ORDER.length, 'Every weapon must have a unique hotkey label');
   assert.equal(WEAPON_THEME_PROFILES.railgun.shellStyle, 'none');
   assert.equal(WEAPON_THEME_PROFILES.rpg.shellStyle, 'none');
   assert.equal(WEAPON_THEME_PROFILES.poopgun.shellStyle, 'none');
+  assert.equal(WEAPON_THEME_PROFILES.chickengun.shellStyle, 'none');
+  assert.equal(WEAPON_THEME_PROFILES.vineboom.shellStyle, 'none');
+  assert.equal(WEAPON_THEME_PROFILES.jupiter2011.shellStyle, 'none');
   assert.equal(WEAPON_THEME_PROFILES.shotgun.shellStyle, 'crimson_hull');
   assert.equal(WEAPONS.poopgun.isPoopGun, true);
   assert.equal(WEAPONS.poopgun.cost, 10000);
   assert.equal(WEAPONS.poopgun.keyNum, '=');
+  assert.equal(WEAPONS.chickengun.isChickenGun, true);
+  assert.equal(WEAPONS.chickengun.keyNum, '[');
+  assert.equal(WEAPONS.vineboom.isVineBoom, true);
+  assert.equal(WEAPONS.vineboom.keyNum, ']');
+  assert.equal(WEAPONS.jupiter2011.isJupiterGun, true);
+  assert.equal(WEAPONS.jupiter2011.keyNum, '\\');
   assert.equal(POOP_GUN_VFX.swirlBaseHex, 0x6b3e1b);
+  assert.equal(MEME_WEAPONS_VFX.jupiterRedSpotHex, 0xdc2626);
   assert.equal(AMMO_MODS.none.hex, 0xff2438);
   assert.equal(RAILGUN_SIM_VFX.beamPrimaryHex, 0xff2438);
   assert.equal(PROJECTILE_SIM_VFX.rocketWarheadHex, 0xe62e2e);

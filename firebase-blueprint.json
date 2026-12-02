@@ -432,6 +432,57 @@
         }
       },
       "required": ["latestUpdate", "minSupportedUpdate", "versionLabel", "headline", "updatedAt"]
+    },
+    "GlobalChatMessage": {
+      "title": "GlobalChatMessage",
+      "description": "Real-time global menu chat message posted by an authenticated operator using their account displayName.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique message document identifier."
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the message author."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 18,
+          "pattern": "^[a-zA-Z0-9 _\\-]+$",
+          "description": "Author account displayName matched against their PlayerProfile."
+        },
+        "equippedTitle": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-z0-9_]+$",
+          "description": "Primary unlocked operator title ID displayed beside the author's name."
+        },
+        "equippedTitles": {
+          "type": "array",
+          "description": "Up to 2 unlocked operator title IDs displayed beside the author's name."
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Sanitized chat message text."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the message was posted."
+        }
+      },
+      "required": ["id", "uid", "displayName", "text", "createdAt"]
     }
   },
   "firestore": {
@@ -466,6 +517,10 @@
     "/appMeta/{docId}": {
       "schema": { "$ref": "#/entities/AppVersionMeta" },
       "description": "Singleton latest-version document (/appMeta/version) readable by authenticated players and writable strictly by verified admins."
+    },
+    "/globalChat/{messageId}": {
+      "schema": { "$ref": "#/entities/GlobalChatMessage" },
+      "description": "Global menu chat messages readable by authenticated players, immutably created by the owning player using their verified account displayName, and deletable by the author or verified admins."
     }
   }
 }

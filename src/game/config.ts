@@ -1,9 +1,9 @@
 import type { CoopChatMessage, MultiplayerLobbyState } from './multiplayerTypes';
 
-export const GAME_UPDATE_NUMBER = 68;
+export const GAME_UPDATE_NUMBER = 70;
 export const GAME_VERSION_LABEL = `v.${GAME_UPDATE_NUMBER}`;
 export const GAME_UPDATE_TITLE =
-  'Update #68: Healing Bot Full Pathfinding & Major FPS Engine Optimization';
+  'Update #70: Cluck-O-Matic Chicken Gun, Global Menu Chat & Stability Overhaul';
 
 export type VersionMismatchSource = 'cloud' | 'server' | 'coop_host' | 'coop_guest' | 'admin_preview';
 
@@ -29,7 +29,10 @@ export type WeaponId =
   | 'lmg'
   | 'rpg'
   | 'railgun'
-  | 'poopgun';
+  | 'poopgun'
+  | 'chickengun'
+  | 'vineboom'
+  | 'jupiter2011';
 
 export type ArmorId = 'tier0' | 'tier1' | 'tier2' | 'tier3' | 'tier4' | 'tier5' | 'tier6' | 'tier7';
 export type BioPerkId = 'agility' | 'stamina' | 'regen' | 'scavenger';
@@ -85,6 +88,9 @@ export interface WeaponDef {
   isRailgun?: boolean;
   isShotgun?: boolean;
   isPoopGun?: boolean;
+  isChickenGun?: boolean;
+  isVineBoom?: boolean;
+  isJupiterGun?: boolean;
   headshotMult?: number;
   range?: number;
 }
@@ -111,6 +117,9 @@ export const WEAPON_ORDER: WeaponId[] = [
   'rpg',
   'railgun',
   'poopgun',
+  'chickengun',
+  'vineboom',
+  'jupiter2011',
 ];
 
 export const WEAPONS: Record<WeaponId, WeaponDef> = {
@@ -362,6 +371,72 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     recoilPitch: 0.009,
     isPoopGun: true,
     headshotMult: 2.0,
+  },
+  chickengun: {
+    id: 'chickengun',
+    keyNum: '[',
+    shortName: 'CHICKEN',
+    name: 'Cluck-O-Matic Rubber Chicken Cannon',
+    desc: 'Launches shrieking googly-eyed rubber chickens that explode into feathers and panic-stun specters!',
+    cost: 3200,
+    damage: 340,
+    blastRadius: 5.5,
+    fireRate: 0.34,
+    magSize: 16,
+    maxReserve: 128,
+    reloadTime: 1.65,
+    pellets: 1,
+    pierceCount: 1,
+    spread: 0.015,
+    adsFov: 50,
+    recoil: 0.048,
+    recoilPitch: 0.008,
+    isChickenGun: true,
+    headshotMult: 1.9,
+  },
+  vineboom: {
+    id: 'vineboom',
+    keyNum: ']',
+    shortName: 'VINE BOOM',
+    name: '1000dB Vine-Boom Bass Cannon',
+    desc: 'Blasts an ear-rattling meme bass shockwave beam that pierces 6 specters and yeets crowds backward!',
+    cost: 6800,
+    damage: 520,
+    blastRadius: 6.2,
+    fireRate: 0.55,
+    magSize: 10,
+    maxReserve: 80,
+    reloadTime: 1.75,
+    pellets: 1,
+    pierceCount: 6,
+    spread: 0.002,
+    adsFov: 48,
+    recoil: 0.095,
+    recoilPitch: 0.014,
+    isVineBoom: true,
+    headshotMult: 2.2,
+  },
+  jupiter2011: {
+    id: 'jupiter2011',
+    keyNum: '\\',
+    shortName: 'JUPITER 2011',
+    name: 'Jupiter 2011 Incident Anomaly Cannon',
+    desc: 'Classified VHS cosmic launcher firing spinning mini-Jupiters that trigger a Great Red Spot gravity vortex!',
+    cost: 12500,
+    damage: 880,
+    blastRadius: 8.8,
+    fireRate: 0.72,
+    magSize: 6,
+    maxReserve: 48,
+    reloadTime: 2.2,
+    pellets: 1,
+    pierceCount: 1,
+    spread: 0.006,
+    adsFov: 46,
+    recoil: 0.11,
+    recoilPitch: 0.016,
+    isJupiterGun: true,
+    headshotMult: 2.1,
   },
 };
 
@@ -647,6 +722,9 @@ export function createDefaultWeaponCamos(): Record<WeaponId, CamoId> {
     rpg: 'default',
     railgun: 'default',
     poopgun: 'default',
+    chickengun: 'default',
+    vineboom: 'default',
+    jupiter2011: 'default',
   };
 }
 
@@ -1009,6 +1087,9 @@ export const MYSTERY_POOL: Array<{ id: WeaponId; weight: number }> = [
   { id: 'rpg', weight: 5 },
   { id: 'railgun', weight: 4 },
   { id: 'poopgun', weight: 3 },
+  { id: 'chickengun', weight: 7 },
+  { id: 'vineboom', weight: 5 },
+  { id: 'jupiter2011', weight: 3 },
 ];
 
 export type MapStage = 1 | 2 | 3 | 4 | 5 | 6 | 7;
@@ -1210,6 +1291,9 @@ export function createDefaultWeaponKills(): Record<WeaponId, number> {
     rpg: 0,
     railgun: 0,
     poopgun: 0,
+    chickengun: 0,
+    vineboom: 0,
+    jupiter2011: 0,
   };
 }
 
@@ -1227,6 +1311,9 @@ export function createDefaultWeaponHeadshots(): Record<WeaponId, number> {
     rpg: 0,
     railgun: 0,
     poopgun: 0,
+    chickengun: 0,
+    vineboom: 0,
+    jupiter2011: 0,
   };
 }
 
@@ -2022,6 +2109,22 @@ export type PlayerTitleId =
   | 'eternal_warden'
   | 'omega_sentinel'
   | 'centurion'
+  | 'wave_125'
+  | 'wave_150'
+  | 'wave_175'
+  | 'wave_200'
+  | 'wave_225'
+  | 'wave_250'
+  | 'wave_275'
+  | 'wave_300'
+  | 'wave_325'
+  | 'wave_350'
+  | 'wave_375'
+  | 'wave_400'
+  | 'wave_425'
+  | 'wave_450'
+  | 'wave_475'
+  | 'wave_500'
   | 'first_blood'
   | 'butcher'
   | 'slaughterer'
@@ -2437,6 +2540,214 @@ export const PLAYER_TITLES: Record<PlayerTitleId, PlayerTitleDef> = {
     getProgress: (s) => makeSimpleProgress(s.bestWave || 1, 100, 'Waves'),
     isUnlocked: (s) => (s.bestWave || 1) >= 100,
   },
+  wave_125: {
+    id: 'wave_125',
+    name: 'Void Strider',
+    rarity: 'mythic',
+    unlockLabel: 'Reach Wave 125 in any match',
+    accentHex: '#a78bfa',
+    badgeClass: 'title-mythic-badge border-violet-300/90 bg-slate-950/95 shadow-[0_0_14px_rgba(167,139,250,0.45)]',
+    iconClass: 'text-violet-300',
+    textClass: 'title-mythic-text',
+    iconKind: 'zap',
+    getProgress: (s) => makeSimpleProgress(s.bestWave || 1, 125, 'Waves'),
+    isUnlocked: (s) => (s.bestWave || 1) >= 125,
+  },
+  wave_150: {
+    id: 'wave_150',
+    name: 'Abyssal Breaker',
+    rarity: 'mythic',
+    unlockLabel: 'Reach Wave 150 in any match',
+    accentHex: '#34d399',
+    badgeClass: 'title-mythic-badge border-emerald-300/90 bg-slate-950/95 shadow-[0_0_15px_rgba(52,211,153,0.45)]',
+    iconClass: 'text-emerald-300',
+    textClass: 'title-mythic-text',
+    iconKind: 'swords',
+    getProgress: (s) => makeSimpleProgress(s.bestWave || 1, 150, 'Waves'),
+    isUnlocked: (s) => (s.bestWave || 1) >= 150,
+  },
+  wave_175: {
+    id: 'wave_175',
+    name: 'Chrono Warden',
+    rarity: 'mythic',
+    unlockLabel: 'Reach Wave 175 in any match',
+    accentHex: '#22d3ee',
+    badgeClass: 'title-mythic-badge border-cyan-300/95 bg-slate-950/95 shadow-[0_0_16px_rgba(34,211,238,0.45)]',
+    iconClass: 'text-cyan-300',
+    textClass: 'title-mythic-text',
+    iconKind: 'shield',
+    getProgress: (s) => makeSimpleProgress(s.bestWave || 1, 175, 'Waves'),
+    isUnlocked: (s) => (s.bestWave || 1) >= 175,
+  },
+  wave_200: {
+    id: 'wave_200',
+    name: 'Wave 200 Sovereign',
+    rarity: 'mythic',
+    unlockLabel: 'Reach Wave 200 in any match',
+    accentHex: '#fbbf24',
+    badgeClass: 'title-mythic-badge border-amber-300/95 bg-slate-950/95 shadow-[0_0_18px_rgba(251,191,36,0.52)]',
+    iconClass: 'text-amber-300',
+    textClass: 'title-mythic-text',
+    iconKind: 'crown',
+    getProgress: (s) => makeSimpleProgress(s.bestWave || 1, 200, 'Waves'),
+    isUnlocked: (s) => (s.bestWave || 1) >= 200,
+  },
+  wave_225: {
+    id: 'wave_225',
+    name: 'Nebula Reaver',
+    rarity: 'mythic',
+    unlockLabel: 'Reach Wave 225 in any match',
+    accentHex: '#e879f9',
+    badgeClass: 'title-mythic-badge border-fuchsia-300/95 bg-slate-950/95 shadow-[0_0_16px_rgba(232,121,249,0.48)]',
+    iconClass: 'text-fuchsia-300',
+    textClass: 'title-mythic-text',
+    iconKind: 'skull',
+    getProgress: (s) => makeSimpleProgress(s.bestWave || 1, 225, 'Waves'),
+    isUnlocked: (s) => (s.bestWave || 1) >= 225,
+  },
+  wave_250: {
+    id: 'wave_250',
+    name: 'Wave 250 Vanguard',
+    rarity: 'mythic',
+    unlockLabel: 'Reach Wave 250 in any match',
+    accentHex: '#fb7185',
+    badgeClass: 'title-mythic-badge border-rose-300/95 bg-slate-950/95 shadow-[0_0_18px_rgba(251,113,133,0.52)]',
+    iconClass: 'text-rose-300',
+    textClass: 'title-mythic-text',
+    iconKind: 'flame',
+    getProgress: (s) => makeSimpleProgress(s.bestWave || 1, 250, 'Waves'),
+    isUnlocked: (s) => (s.bestWave || 1) >= 250,
+  },
+  wave_275: {
+    id: 'wave_275',
+    name: 'Quantum Executor',
+    rarity: 'mythic',
+    unlockLabel: 'Reach Wave 275 in any match',
+    accentHex: '#38bdf8',
+    badgeClass: 'title-mythic-badge border-sky-300/95 bg-slate-950/95 shadow-[0_0_16px_rgba(56,189,248,0.5)]',
+    iconClass: 'text-sky-300',
+    textClass: 'title-mythic-text',
+    iconKind: 'crosshair',
+    getProgress: (s) => makeSimpleProgress(s.bestWave || 1, 275, 'Waves'),
+    isUnlocked: (s) => (s.bestWave || 1) >= 275,
+  },
+  wave_300: {
+    id: 'wave_300',
+    name: 'Wave 300 Spartan',
+    rarity: 'mythic',
+    unlockLabel: 'Reach Wave 300 in any match',
+    accentHex: '#f97316',
+    badgeClass: 'title-mythic-badge border-orange-300/95 bg-slate-950/95 shadow-[0_0_18px_rgba(249,115,22,0.55)]',
+    iconClass: 'text-orange-300',
+    textClass: 'title-mythic-text',
+    iconKind: 'swords',
+    getProgress: (s) => makeSimpleProgress(s.bestWave || 1, 300, 'Waves'),
+    isUnlocked: (s) => (s.bestWave || 1) >= 300,
+  },
+  wave_325: {
+    id: 'wave_325',
+    name: 'Starfall Architect',
+    rarity: 'mythic',
+    unlockLabel: 'Reach Wave 325 in any match',
+    accentHex: '#818cf8',
+    badgeClass: 'title-mythic-badge border-indigo-300/95 bg-slate-950/95 shadow-[0_0_17px_rgba(129,140,248,0.52)]',
+    iconClass: 'text-indigo-300',
+    textClass: 'title-mythic-text',
+    iconKind: 'star',
+    getProgress: (s) => makeSimpleProgress(s.bestWave || 1, 325, 'Waves'),
+    isUnlocked: (s) => (s.bestWave || 1) >= 325,
+  },
+  wave_350: {
+    id: 'wave_350',
+    name: 'Astral Sovereign',
+    rarity: 'mythic',
+    unlockLabel: 'Reach Wave 350 in any match',
+    accentHex: '#2dd4bf',
+    badgeClass: 'title-mythic-badge border-teal-300/95 bg-slate-950/95 shadow-[0_0_18px_rgba(45,212,191,0.52)]',
+    iconClass: 'text-teal-300',
+    textClass: 'title-mythic-text',
+    iconKind: 'crown',
+    getProgress: (s) => makeSimpleProgress(s.bestWave || 1, 350, 'Waves'),
+    isUnlocked: (s) => (s.bestWave || 1) >= 350,
+  },
+  wave_375: {
+    id: 'wave_375',
+    name: 'Singularity Lord',
+    rarity: 'mythic',
+    unlockLabel: 'Reach Wave 375 in any match',
+    accentHex: '#c084fc',
+    badgeClass: 'title-mythic-badge border-purple-300/95 bg-slate-950/95 shadow-[0_0_18px_rgba(192,132,252,0.55)]',
+    iconClass: 'text-purple-300',
+    textClass: 'title-mythic-text',
+    iconKind: 'zap',
+    getProgress: (s) => makeSimpleProgress(s.bestWave || 1, 375, 'Waves'),
+    isUnlocked: (s) => (s.bestWave || 1) >= 375,
+  },
+  wave_400: {
+    id: 'wave_400',
+    name: 'Wave 400 Ascended',
+    rarity: 'mythic',
+    unlockLabel: 'Reach Wave 400 in any match',
+    accentHex: '#fde047',
+    badgeClass: 'title-mythic-badge border-yellow-300/95 bg-slate-950/95 shadow-[0_0_20px_rgba(253,224,71,0.58)]',
+    iconClass: 'text-yellow-300',
+    textClass: 'title-mythic-text',
+    iconKind: 'trophy',
+    getProgress: (s) => makeSimpleProgress(s.bestWave || 1, 400, 'Waves'),
+    isUnlocked: (s) => (s.bestWave || 1) >= 400,
+  },
+  wave_425: {
+    id: 'wave_425',
+    name: 'Galactic Tyrant',
+    rarity: 'mythic',
+    unlockLabel: 'Reach Wave 425 in any match',
+    accentHex: '#f43f5e',
+    badgeClass: 'title-mythic-badge border-rose-300/95 bg-slate-950/95 shadow-[0_0_20px_rgba(244,63,94,0.58)]',
+    iconClass: 'text-rose-300',
+    textClass: 'title-mythic-text',
+    iconKind: 'skull',
+    getProgress: (s) => makeSimpleProgress(s.bestWave || 1, 425, 'Waves'),
+    isUnlocked: (s) => (s.bestWave || 1) >= 425,
+  },
+  wave_450: {
+    id: 'wave_450',
+    name: 'Rift Omniscient',
+    rarity: 'mythic',
+    unlockLabel: 'Reach Wave 450 in any match',
+    accentHex: '#67e8f9',
+    badgeClass: 'title-mythic-badge border-cyan-200/95 bg-slate-950/95 shadow-[0_0_20px_rgba(103,232,249,0.6)]',
+    iconClass: 'text-cyan-200',
+    textClass: 'title-mythic-text',
+    iconKind: 'award',
+    getProgress: (s) => makeSimpleProgress(s.bestWave || 1, 450, 'Waves'),
+    isUnlocked: (s) => (s.bestWave || 1) >= 450,
+  },
+  wave_475: {
+    id: 'wave_475',
+    name: 'Apex Infinity',
+    rarity: 'mythic',
+    unlockLabel: 'Reach Wave 475 in any match',
+    accentHex: '#f0abfc',
+    badgeClass: 'title-mythic-badge border-fuchsia-200/95 bg-slate-950/95 shadow-[0_0_22px_rgba(240,171,252,0.62)]',
+    iconClass: 'text-fuchsia-200',
+    textClass: 'title-mythic-text',
+    iconKind: 'star',
+    getProgress: (s) => makeSimpleProgress(s.bestWave || 1, 475, 'Waves'),
+    isUnlocked: (s) => (s.bestWave || 1) >= 475,
+  },
+  wave_500: {
+    id: 'wave_500',
+    name: 'Wave 500 Transcendent',
+    rarity: 'mythic',
+    unlockLabel: 'Reach Wave 500 in any match',
+    accentHex: '#fef08a',
+    badgeClass: 'title-mythic-badge border-amber-200 bg-slate-950 shadow-[0_0_24px_rgba(254,240,138,0.75)]',
+    iconClass: 'text-amber-200',
+    textClass: 'title-mythic-text',
+    iconKind: 'sparkles',
+    getProgress: (s) => makeSimpleProgress(s.bestWave || 1, 500, 'Waves'),
+    isUnlocked: (s) => (s.bestWave || 1) >= 500,
+  },
   first_blood: {
     id: 'first_blood',
     name: 'First Blood',
@@ -2617,6 +2928,22 @@ export const PLAYER_TITLE_ORDER: PlayerTitleId[] = [
   'apocalypse',
   'omega_sentinel',
   'centurion',
+  'wave_125',
+  'wave_150',
+  'wave_175',
+  'wave_200',
+  'wave_225',
+  'wave_250',
+  'wave_275',
+  'wave_300',
+  'wave_325',
+  'wave_350',
+  'wave_375',
+  'wave_400',
+  'wave_425',
+  'wave_450',
+  'wave_475',
+  'wave_500',
   'score_1m',
   'score_5m',
   'score_10m',

@@ -30,6 +30,18 @@ import type {
 } from './src/game/multiplayerTypes.ts';
 import { sanitizeDeployableKind } from './src/game/coopSaveUtils.ts';
 import { appendChatMessageIdempotent, sanitizeChatText } from './src/game/coopChatUtils.ts';
+import {
+  checkGlobalChatCooldown,
+  createGlobalChatMessageId,
+  GLOBAL_CHAT_COOLDOWN_MS,
+  MAX_GLOBAL_CHAT_HISTORY,
+  mergeGlobalChatMessages,
+  normalizeGlobalChatMessage,
+  sanitizeAccountChatName,
+  sanitizeGlobalChatId,
+  sanitizeGlobalChatText,
+  type GlobalChatMessage,
+} from './src/game/globalChatUtils.ts';
 import { isRequestFromAdmin, registerProfileRoutes } from './src/server/profileRoutes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -52,6 +64,10 @@ const VALID_WEAPONS = new Set([
   'lmg',
   'rpg',
   'railgun',
+  'poopgun',
+  'chickengun',
+  'vineboom',
+  'jupiter2011',
 ]);
 const VALID_ARMORS = new Set(['tier0', 'tier1', 'tier2', 'tier3', 'tier4', 'tier5', 'tier6', 'tier7']);
 const VALID_CAMOS = new Set([
@@ -436,12 +452,207 @@ async function startServer(): Promise<void> {
     res.json({ ok: true });
   });
 
+  // =========================================================================
+  // GLOBAL MENU CHAT (REAL-TIME SSE + PERSISTENT HISTORY)
+  // =========================================================================
+  const GLOBAL_CHAT_FILE = path.resolve(process.cwd(), 'data', 'global_chat.json');
+  const globalChatSseClients = new Set<express.Response>();
+  const globalChatLastSentByUid = new Map<string, number>();
+
+  const loadGlobalChatFromDisk = (): GlobalChatMessage[] => {
+    try {
+      if (!fs.existsSync(GLOBAL_CHAT_FILE)) return [];
+      const raw = JSON.parse(fs.readFileSync(GLOBAL_CHAT_FILE, 'utf8')) as unknown;
+      if (!Array.isArray(raw)) return [];
+      const clean: GlobalChatMessage[] = [];
+      for (const item of raw) {
+        const norm = normalizeGlobalChatMessage(item);
+        if (norm) clean.push(norm);
+      }
+      return mergeGlobalChatMessages([clean], MAX_GLOBAL_CHAT_HISTORY);
+    } catch {
+      return [];
+    }
+  };
+
+  let globalChatMessages: GlobalChatMessage[] = loadGlobalChatFromDisk();
+
+  const saveGlobalChatToDisk = () => {
+    try {
+      const dir = path.dirname(GLOBAL_CHAT_FILE);
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      const tmp = `${GLOBAL_CHAT_FILE}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(globalChatMessages, null, 2), 'utf8');
+      fs.renameSync(tmp, GLOBAL_CHAT_FILE);
+    } catch {
+      // Best-effort persistence on read-only or ephemeral disks
+    }
+  };
+
+  const buildGlobalChatPayload = () => ({
+    messages: globalChatMessages,
+    serverNowMs: Date.now(),
+  });
+
+  const pushGlobalChatStreamUpdate = () => {
+    if (globalChatSseClients.size === 0) return;
+    const frame = `data: ${JSON.stringify(buildGlobalChatPayload())}\n\n`;
+    for (const clientRes of globalChatSseClients) {
+      if (clientRes.writableEnded || clientRes.destroyed) {
+        globalChatSseClients.delete(clientRes);
+        continue;
+      }
+      try {
+        clientRes.write(frame);
+      } catch {
+        globalChatSseClients.delete(clientRes);
+      }
+    }
+  };
+
+  app.get('/api/global-chat/stream', (req, res) => {
+    if (req.destroyed || res.writableEnded) return;
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    globalChatSseClients.add(res);
+    try {
+      res.write(`data: ${JSON.stringify(buildGlobalChatPayload())}\n\n`);
+    } catch {
+      globalChatSseClients.delete(res);
+      return;
+    }
+
+    const keepAlive = setInterval(() => {
+      if (res.writableEnded || res.destroyed) {
+        clearInterval(keepAlive);
+        globalChatSseClients.delete(res);
+        return;
+      }
+      try {
+        res.write(': ping\n\n');
+      } catch {
+        clearInterval(keepAlive);
+        globalChatSseClients.delete(res);
+      }
+    }, 20_000);
+
+    req.on('close', () => {
+      clearInterval(keepAlive);
+      globalChatSseClients.delete(res);
+    });
+  });
+
+  app.get('/api/global-chat', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(buildGlobalChatPayload());
+  });
+
+  app.post('/api/global-chat', onlineJsonParser, (req, res) => {
+    const b = req.body as Record<string, unknown> | null;
+    if (!b || typeof b !== 'object') {
+      res.status(400).json({ error: 'Invalid chat payload' });
+      return;
+    }
+    const uid = sanitizeGlobalChatId(b.uid);
+    const displayName = sanitizeAccountChatName(b.displayName);
+    const text = sanitizeGlobalChatText(b.text);
+    if (!uid || uid.length < 3) {
+      res.status(400).json({ error: 'Account sign-in required to chat.' });
+      return;
+    }
+    if (displayName.length < 3) {
+      res.status(400).json({ error: 'Valid account name required to chat.' });
+      return;
+    }
+    if (!text) {
+      res.status(400).json({ error: 'Message cannot be empty.' });
+      return;
+    }
+
+    const nowMs = Date.now();
+    const requestedId = sanitizeGlobalChatId(b.id);
+    const alreadyExists = requestedId
+      ? globalChatMessages.find((m) => m.id === requestedId)
+      : undefined;
+    if (alreadyExists) {
+      res.json({ ok: true, message: alreadyExists });
+      return;
+    }
+
+    const lastSent = globalChatLastSentByUid.get(uid) ?? 0;
+    const cooldown = checkGlobalChatCooldown(lastSent, nowMs, GLOBAL_CHAT_COOLDOWN_MS);
+    if (!cooldown.allowed) {
+      res.status(429).json({
+        error: `Slow down — wait ${Math.ceil(cooldown.remainingMs / 100) / 10}s before sending again.`,
+      });
+      return;
+    }
+
+    const equippedTitles = sanitizePlayerTitles(b.equippedTitles, b.equippedTitle);
+    const message: GlobalChatMessage = {
+      id: requestedId || createGlobalChatMessageId(nowMs, crypto.randomBytes(4).toString('hex')),
+      uid,
+      displayName,
+      equippedTitle: equippedTitles[0] ?? null,
+      equippedTitles,
+      text,
+      createdAtMs: nowMs,
+    };
+
+    globalChatLastSentByUid.set(uid, nowMs);
+    globalChatMessages = mergeGlobalChatMessages([globalChatMessages, [message]], MAX_GLOBAL_CHAT_HISTORY);
+    saveGlobalChatToDisk();
+    pushGlobalChatStreamUpdate();
+    res.json({ ok: true, message });
+  });
+
+  app.delete('/api/global-chat/:id', async (req, res) => {
+    const id = sanitizeGlobalChatId(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'Invalid message id' });
+      return;
+    }
+    const existingMsg = globalChatMessages.find((m) => m.id === id);
+    if (!existingMsg) {
+      res.json({ ok: true });
+      return;
+    }
+    const isAdmin = await isRequestFromAdmin(req);
+    const actorUid = sanitizeGlobalChatId(req.query.uid);
+    if (!isAdmin && (!actorUid || actorUid !== existingMsg.uid)) {
+      res.status(403).json({ error: 'Not authorized to delete this message.' });
+      return;
+    }
+    globalChatMessages = globalChatMessages.filter((m) => m.id !== id);
+    saveGlobalChatToDisk();
+    pushGlobalChatStreamUpdate();
+    res.json({ ok: true });
+  });
+
   registerProfileRoutes(app);
 
   const wss = new WebSocketServer({
-    server,
-    path: '/ws',
+    noServer: true,
     maxPayload: 96 * 1024,
+  });
+
+  server.on('upgrade', (req, socket, head) => {
+    const reqPath = (req.url || '').split('?')[0];
+    if (reqPath === '/ws') {
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        wss.emit('connection', ws, req);
+      });
+      return;
+    }
+    if (!IS_PROD && reqPath === '/__vite_hmr') {
+      // Handled by Vite's attached WebSocket listener on the same HTTP server.
+      return;
+    }
+    socket.destroy();
   });
 
   wss.on('connection', (ws) => {
@@ -1295,7 +1506,16 @@ async function startServer(): Promise<void> {
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        watch: null,
+        allowedHosts: true,
+        ws: {
+          server,
+          path: '/__vite_hmr',
+        },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);

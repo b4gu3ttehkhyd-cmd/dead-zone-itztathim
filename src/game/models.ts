@@ -24,6 +24,7 @@ import {
   getTacticalWeaponHullTexture,
 } from './textures';
 import {
+  MEME_WEAPONS_VFX,
   OPERATOR_VISUAL_SPECS,
   POOP_GUN_VFX,
   RAILGUN_SIM_VFX,
@@ -1389,6 +1390,296 @@ export function buildWeaponViewmodel(weaponId: WeaponId, includeSight = true, ca
       muzzleZ = -0.77;
       break;
     }
+    case 'chickengun': {
+      // Cluck-O-Matic Rubber Chicken Cannon: Neon-Yellow Tube + Screaming Chicken Head poking out the muzzle + Egg Basket Mag!
+      const chickYellowMat =
+        camoId === 'default'
+          ? getSharedMat('chicken:yellow', () =>
+              new THREE.MeshStandardMaterial({
+                color: MEME_WEAPONS_VFX.chickenYellowHex,
+                roughness: 0.34,
+                metalness: 0.08,
+              })
+            )
+          : camo.primary;
+      const beakMat = getSharedMat('chicken:beak', () =>
+        new THREE.MeshStandardMaterial({
+          color: MEME_WEAPONS_VFX.chickenBeakHex,
+          roughness: 0.32,
+          metalness: 0.1,
+        })
+      );
+      const combMat = getSharedMat('chicken:comb', () =>
+        new THREE.MeshStandardMaterial({
+          color: MEME_WEAPONS_VFX.chickenCombHex,
+          roughness: 0.35,
+          metalness: 0.1,
+        })
+      );
+      const whiteEggMat = getSharedMat('chicken:egg', () =>
+        new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          roughness: 0.25,
+          metalness: 0.05,
+        })
+      );
+      const pupilMat = getSharedMat('chicken:pupil', () =>
+        new THREE.MeshBasicMaterial({ color: 0x09090b })
+      );
+
+      // Tactical Yellow Poultry Receiver & Buttstock
+      g.add(box(0.088, 0.106, 0.36, chickYellowMat, 0, -0.005, -0.05));
+      g.add(wireBox(0.092, 0.11, 0.364, wireHex, 0, -0.005, -0.05, 0.78));
+      g.add(box(0.056, 0.102, 0.24, camo.secondary, 0, -0.022, 0.24));
+      g.add(box(0.06, 0.108, 0.024, combMat, 0, -0.022, 0.36));
+
+      // Red rubber comb ridges along top of receiver!
+      for (let c = 0; c < 4; c++) {
+        const crest = new THREE.Mesh(geoSphere(0.019 - c * 0.002, 7, 6), combMat);
+        crest.scale.set(0.65, 1.35, 1.15);
+        crest.position.set(0, 0.064, -0.16 + c * 0.052);
+        g.add(crest);
+      }
+
+      // Wire-mesh Egg Basket Mag underneath filled with 3 eggs
+      g.add(box(0.082, 0.11, 0.12, camo.secondary, 0, -0.112, -0.11));
+      g.add(wireBox(0.088, 0.116, 0.126, wireHex, 0, -0.112, -0.11, 0.85));
+      for (let e = -1; e <= 1; e++) {
+        const egg = new THREE.Mesh(geoSphere(0.02, 7, 6), whiteEggMat);
+        egg.scale.set(0.85, 1.25, 0.85);
+        egg.position.set(e * 0.024, -0.066, -0.11);
+        g.add(egg);
+      }
+
+      // Launch Barrel Tube
+      g.add(cyl(0.044, 0.048, 0.42, 10, camo.secondary, 0, 0.004, -0.4));
+      g.add(wireCyl(0.048, 0.052, 0.422, 8, wireHex, 0, 0.004, -0.4, Math.PI / 2, 0.72));
+
+      // Screaming Rubber Chicken Head sticking right out the front muzzle!
+      const chickHead = new THREE.Mesh(geoSphere(0.054, 10, 8), chickYellowMat);
+      chickHead.scale.set(0.95, 1.15, 1.12);
+      chickHead.position.set(0, 0.018, -0.66);
+      g.add(chickHead);
+      // Giant panicked googly eyes
+      [-1, 1].forEach((side) => {
+        const eye = new THREE.Mesh(geoSphere(0.02, 8, 7), whiteEggMat);
+        eye.position.set(side * 0.032, 0.042, -0.69);
+        const pup = new THREE.Mesh(geoSphere(0.009, 6, 6), pupilMat);
+        pup.position.set(side * 0.036, 0.044 + side * 0.003, -0.708);
+        g.add(eye, pup);
+      });
+      // Wide-open screaming orange beak (top & bottom jaw)
+      const upperBeak = new THREE.Mesh(geoCone(0.024, 0.078, 6), beakMat);
+      upperBeak.rotation.x = -Math.PI / 2 - 0.35;
+      upperBeak.position.set(0, 0.036, -0.74);
+      const lowerBeak = new THREE.Mesh(geoCone(0.02, 0.068, 6), beakMat);
+      lowerBeak.rotation.x = -Math.PI / 2 + 0.45;
+      lowerBeak.position.set(0, -0.006, -0.735);
+      // Little red comb on the muzzle chicken head
+      const headComb = new THREE.Mesh(geoSphere(0.02, 7, 6), combMat);
+      headComb.scale.set(0.55, 1.4, 1.3);
+      headComb.position.set(0, 0.082, -0.65);
+      g.add(upperBeak, lowerBeak, headComb);
+
+      // Cute little yellow chicken wings flared on the sides of the barrel
+      [-1, 1].forEach((side) => {
+        const wing = box(0.012, 0.052, 0.14, chickYellowMat, side * 0.062, 0.0, -0.34);
+        wing.rotation.z = side * -0.45;
+        wing.rotation.y = side * 0.18;
+        g.add(wing);
+      });
+
+      if (includeSight) {
+        holoSight = buildEotechHoloSight(0.098, -0.26, 'wide');
+        g.add(holoSight);
+      }
+      g.add(buildTriggerAndGrip(-0.11, 0.05));
+      adsOffset.set(0, -0.098, -0.24);
+      muzzleZ = -0.79;
+      break;
+    }
+    case 'vineboom': {
+      // 1000dB Vine-Boom Bass Cannon: Giant Dual-Subwoofer Megaphone + Glowing Equalizer Bars + Raised-Eyebrow Reticle!
+      const chassisMat =
+        camoId === 'default'
+          ? getSharedMat('vine:chassis', () =>
+              new THREE.MeshStandardMaterial({
+                color: MEME_WEAPONS_VFX.vineDarkHex,
+                roughness: 0.32,
+                metalness: 0.65,
+              })
+            )
+          : camo.primary;
+      const neonMagMat = getSharedMat('vine:magenta', () =>
+        new THREE.MeshBasicMaterial({
+          color: MEME_WEAPONS_VFX.vinePrimaryHex,
+          toneMapped: false,
+        })
+      );
+      const neonGoldMat = getSharedMat('vine:gold', () =>
+        new THREE.MeshBasicMaterial({
+          color: MEME_WEAPONS_VFX.vineAccentHex,
+          toneMapped: false,
+        })
+      );
+
+      // Heavy Boombox Chassis
+      g.add(box(0.112, 0.128, 0.44, chassisMat, 0, -0.004, -0.06));
+      g.add(wireBox(0.116, 0.132, 0.444, wireHex, 0, -0.004, -0.06, 0.85));
+      g.add(box(0.068, 0.112, 0.22, camo.secondary, 0, -0.018, 0.26));
+
+      // Glowing 5-Bar Equalizer Strip along both sides!
+      for (let b = 0; b < 5; b++) {
+        const bh = 0.024 + ((b * 17) % 5) * 0.012;
+        const bMat = b % 2 === 0 ? neonMagMat : neonGoldMat;
+        g.add(box(0.122, bh, 0.018, bMat, 0, -0.01 + bh * 0.3, -0.22 + b * 0.055));
+      }
+
+      // Twin Side-Mounted Thumping Bass Subwoofers!
+      [-1, 1].forEach((side) => {
+        const spk = new THREE.Mesh(geoCyl(0.052, 0.052, 0.026, 12), camo.secondary);
+        spk.rotation.z = Math.PI / 2;
+        spk.position.set(side * 0.068, -0.004, -0.14);
+        const ring = new THREE.Mesh(geoTorus(0.048, 0.007, 6, 12), neonMagMat);
+        ring.rotation.y = Math.PI / 2;
+        ring.position.set(side * 0.082, -0.004, -0.14);
+        const cone = new THREE.Mesh(geoSphere(0.022, 8, 6), neonGoldMat);
+        cone.position.set(side * 0.082, -0.004, -0.14);
+        g.add(spk, ring, cone);
+      });
+
+      // Massive Flared 1000dB Megaphone Horn Barrel!
+      const horn = new THREE.Mesh(
+        cacheGeo('vine:horn', () => new THREE.CylinderGeometry(0.118, 0.048, 0.44, 12)),
+        chassisMat
+      );
+      horn.rotation.x = Math.PI / 2;
+      horn.position.set(0, 0.006, -0.49);
+      g.add(horn);
+      g.add(wireCyl(0.122, 0.052, 0.444, 8, wireHex, 0, 0.006, -0.49, Math.PI / 2, 0.88));
+      // Glowing Bass Ring + Center Woofer Dome inside the megaphone mouth
+      const bassRing1 = new THREE.Mesh(geoTorus(0.116, 0.01, 6, 12), neonMagMat);
+      bassRing1.position.set(0, 0.006, -0.71);
+      const bassRing2 = new THREE.Mesh(geoTorus(0.075, 0.006, 6, 12), neonGoldMat);
+      bassRing2.position.set(0, 0.006, -0.66);
+      const centerDome = new THREE.Mesh(geoSphere(0.036, 8, 7), neonMagMat);
+      centerDome.position.set(0, 0.006, -0.58);
+      g.add(bassRing1, bassRing2, centerDome);
+
+      // Comedic Raised-Eyebrow Meme Holo-Sight on top!
+      if (includeSight) {
+        const sightFrame = wireBox(0.068, 0.044, 0.03, wireHex, 0, 0.098, -0.14, 0.92);
+        // Left flat eyebrow, right arched skeptical eyebrow!
+        const leftBrow = box(0.02, 0.005, 0.005, neonGoldMat, -0.016, 0.104, -0.14);
+        const rightBrow = box(0.02, 0.005, 0.005, neonGoldMat, 0.016, 0.112, -0.14);
+        rightBrow.rotation.z = -0.28;
+        const centerDot = new THREE.Mesh(geoSphere(0.004, 6, 6), neonMagMat);
+        centerDot.position.set(0, 0.094, -0.14);
+        g.add(sightFrame, leftBrow, rightBrow, centerDot);
+      }
+
+      g.add(buildTriggerAndGrip(-0.115, 0.04), buildTriggerAndGrip(-0.105, -0.3));
+      adsOffset.set(0, -0.098, -0.22);
+      muzzleZ = -0.74;
+      break;
+    }
+    case 'jupiter2011': {
+      // Jupiter 2011 Incident Anomaly Cannon: Retro VHS-NASA Chassis + Levitating Gas-Giant Jupiter Orb + Great Red Spot + Classified Dish!
+      const retroWhiteMat =
+        camoId === 'default'
+          ? getSharedMat('jup:chassis', () =>
+              new THREE.MeshStandardMaterial({
+                color: 0xe5e7eb,
+                roughness: 0.38,
+                metalness: 0.25,
+              })
+            )
+          : camo.primary;
+      const jupBandMat = getSharedMat('jup:band', () =>
+        new THREE.MeshStandardMaterial({
+          color: MEME_WEAPONS_VFX.jupiterBandAHex,
+          emissive: 0x7c2d12,
+          emissiveIntensity: 0.45,
+          roughness: 0.32,
+          metalness: 0.15,
+        })
+      );
+      const jupCreamMat = getSharedMat('jup:cream', () =>
+        new THREE.MeshStandardMaterial({
+          color: MEME_WEAPONS_VFX.jupiterBandBHex,
+          emissive: 0x78350f,
+          emissiveIntensity: 0.3,
+          roughness: 0.35,
+          metalness: 0.1,
+        })
+      );
+      const redSpotMat = getSharedMat('jup:redspot', () =>
+        new THREE.MeshBasicMaterial({
+          color: MEME_WEAPONS_VFX.jupiterRedSpotHex,
+          toneMapped: false,
+        })
+      );
+      const amberGlowMat = getSharedMat('jup:amber', () =>
+        new THREE.MeshBasicMaterial({
+          color: MEME_WEAPONS_VFX.jupiterRingHex,
+          toneMapped: false,
+        })
+      );
+
+      // Retro-Space VHS Telescope Receiver
+      g.add(box(0.098, 0.112, 0.42, retroWhiteMat, 0, -0.008, -0.08));
+      g.add(wireBox(0.102, 0.116, 0.424, wireHex, 0, -0.008, -0.08, 0.85));
+      // Retro VHS Tape Cassette Slot sticking out the right side with blinking red REC LED!
+      g.add(box(0.022, 0.064, 0.16, darkMetalMat, 0.056, -0.004, -0.06));
+      g.add(box(0.026, 0.012, 0.12, amberGlowMat, 0.056, 0.018, -0.06));
+      const recLed = new THREE.Mesh(geoSphere(0.008, 6, 6), redSpotMat);
+      recLed.position.set(-0.054, 0.036, 0.06);
+      g.add(recLed);
+
+      // Stock & Telemetry Grip
+      g.add(box(0.062, 0.108, 0.24, camo.secondary, 0, -0.022, 0.25));
+      g.add(box(0.066, 0.014, 0.24, amberGlowMat, 0, 0.018, 0.25));
+
+      // Twin Containment Rails cradling the miniature Jupiter Anomaly!
+      [-1, 1].forEach((side) => {
+        g.add(box(0.022, 0.026, 0.56, camo.secondary, side * 0.068, 0.008, -0.52));
+        g.add(wireBox(0.026, 0.03, 0.564, wireHex, side * 0.068, 0.008, -0.52, 0.9));
+        g.add(box(0.008, 0.008, 0.52, amberGlowMat, side * 0.052, 0.008, -0.52));
+      });
+
+      // Levitating Striped Miniature Jupiter Planetoid suspended between the muzzle rails!
+      const jupCore = new THREE.Mesh(geoSphere(0.066, 12, 10), jupBandMat);
+      jupCore.position.set(0, 0.01, -0.68);
+      // Cream Equatorial Cloud Band
+      const eqBand = new THREE.Mesh(geoCyl(0.068, 0.068, 0.024, 12), jupCreamMat);
+      eqBand.position.set(0, 0.016, -0.68);
+      // Iconic Blazing Great Red Spot!
+      const greatRedSpot = new THREE.Mesh(geoSphere(0.022, 8, 6), redSpotMat);
+      greatRedSpot.scale.set(1.35, 0.85, 0.45);
+      greatRedSpot.position.set(-0.022, -0.01, -0.742);
+      // Tilted Glowing Anomaly Containment Ring + Tiny Orbiting Moon!
+      const jupRing = new THREE.Mesh(geoTorus(0.105, 0.006, 6, 16), amberGlowMat);
+      jupRing.rotation.set(Math.PI / 2 - 0.32, 0.2, 0);
+      jupRing.position.set(0, 0.01, -0.68);
+      const miniMoon = new THREE.Mesh(geoSphere(0.014, 7, 6), jupCreamMat);
+      miniMoon.position.set(0.095, 0.038, -0.64);
+      g.add(jupCore, eqBand, greatRedSpot, jupRing, miniMoon);
+
+      // Top "2011 DEEP-SPACE DISH" Optic Sight
+      if (includeSight) {
+        g.add(box(0.026, 0.026, 0.09, camo.secondary, 0, 0.064, -0.14));
+        const dishRing = new THREE.Mesh(geoTorus(0.032, 0.005, 6, 12), amberGlowMat);
+        dishRing.position.set(0, 0.108, -0.14);
+        const crossH = box(0.056, 0.003, 0.003, redSpotMat, 0, 0.108, -0.14);
+        const crossV = box(0.003, 0.056, 0.003, redSpotMat, 0, 0.108, -0.14);
+        g.add(dishRing, crossH, crossV);
+      }
+
+      g.add(buildTriggerAndGrip(-0.11, 0.03));
+      adsOffset.set(0, -0.108, -0.22);
+      muzzleZ = -0.82;
+      break;
+    }
   }
 
   const skinKit = attachWeaponSkinKit(g, weaponId, camoId, camo);
@@ -1455,6 +1746,9 @@ const WEAPON_SKIN_ANCHORS: Record<WeaponId, WeaponSkinAnchor> = {
   rpg: { halfW: 0.056, bodyY: 0.0, midZ: -0.14, barrelZ: -0.42, muzzleZ: -0.66, spanZ: 0.38, scale: 1.05 },
   railgun: { halfW: 0.054, bodyY: 0.004, midZ: -0.16, barrelZ: -0.48, muzzleZ: -0.8, spanZ: 0.42, scale: 1.08 },
   poopgun: { halfW: 0.056, bodyY: 0.004, midZ: -0.12, barrelZ: -0.42, muzzleZ: -0.72, spanZ: 0.36, scale: 1.02 },
+  chickengun: { halfW: 0.052, bodyY: 0.004, midZ: -0.12, barrelZ: -0.4, muzzleZ: -0.74, spanZ: 0.36, scale: 1.0 },
+  vineboom: { halfW: 0.062, bodyY: 0.004, midZ: -0.14, barrelZ: -0.48, muzzleZ: -0.72, spanZ: 0.4, scale: 1.06 },
+  jupiter2011: { halfW: 0.064, bodyY: 0.008, midZ: -0.14, barrelZ: -0.5, muzzleZ: -0.78, spanZ: 0.42, scale: 1.08 },
 };
 
 function createSkinEnergyShader(

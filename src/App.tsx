@@ -48,6 +48,16 @@ import {
 } from './game/coopSaveUtils';
 import { DeadZoneEngine } from './game/engine';
 import {
+  deleteGlobalChatMessage,
+  sendGlobalChatMessage,
+  subscribeGlobalChat,
+} from './game/globalChatService';
+import {
+  MAX_GLOBAL_CHAT_HISTORY,
+  mergeGlobalChatMessages,
+  type GlobalChatMessage,
+} from './game/globalChatUtils';
+import {
   deleteSavedRunFromProfile,
   getLastSaveStorageMode,
   isCustomSessionActive,
@@ -111,6 +121,7 @@ function DeadZoneAppInner() {
   const [coopLeaderboard, setCoopLeaderboard] = useState<CoopLeaderboardEntry[]>([]);
   const [coopLeaderboardLoading, setCoopLeaderboardLoading] = useState(false);
   const [onlinePlayers, setOnlinePlayers] = useState<OnlinePlayerEntry[]>([]);
+  const [globalChatMessages, setGlobalChatMessages] = useState<GlobalChatMessage[]>([]);
   const [adminJoinedBanner, setAdminJoinedBanner] = useState<{ key: number; name: string } | null>(null);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -690,6 +701,36 @@ function DeadZoneAppInner() {
     );
     return () => unsub();
   }, [showFullScreenGate, showAuthGate, authUser, profile?.uid, isGuest]);
+
+  // Live Global Menu Chat subscription (active when past gates and viewing the Main Menu)
+  const isMenuScreen = hud?.screen === 'menu';
+  useEffect(() => {
+    if (showFullScreenGate || showAuthGate || !isMenuScreen) {
+      return;
+    }
+    const preferNonFirestore = isGuest || isCustomSessionActive();
+    const unsub = subscribeGlobalChat(
+      (messages) => setGlobalChatMessages(messages),
+      (err) => console.warn('Global chat listener warning:', err.message),
+      preferNonFirestore
+    );
+    return () => unsub();
+  }, [showFullScreenGate, showAuthGate, isMenuScreen, authUser, profile?.uid, isGuest]);
+
+  const handleSendGlobalChat = useCallback(async (text: string) => {
+    const activeProfile = profileRef.current;
+    if (!activeProfile) {
+      throw new Error('Sign in with an Operator Account to chat.');
+    }
+    const created = await sendGlobalChatMessage(activeProfile, text);
+    setGlobalChatMessages((prev) => mergeGlobalChatMessages([prev, [created]], MAX_GLOBAL_CHAT_HISTORY));
+  }, []);
+
+  const handleDeleteGlobalChat = useCallback(async (messageId: string) => {
+    const actorUid = profileRef.current?.uid ?? '';
+    setGlobalChatMessages((prev) => prev.filter((m) => m.id !== messageId));
+    await deleteGlobalChatMessage(messageId, actorUid);
+  }, []);
 
   // 1. Live Server Version check (startup, window focus, and every 60s)
   const runServerVersionCheck = useCallback(async () => {
@@ -1506,6 +1547,9 @@ function DeadZoneAppInner() {
             coopLeaderboardLoading={coopLeaderboardLoading}
             onlinePlayers={onlinePlayers}
             selfOnlineUid={activeOnlineUid}
+            globalChatMessages={globalChatMessages}
+            onSendGlobalChat={handleSendGlobalChat}
+            onDeleteGlobalChat={handleDeleteGlobalChat}
             saveStatus={saveStatus}
             saveError={saveError}
             onUpdateUiScale={handleUpdateUiScale}
