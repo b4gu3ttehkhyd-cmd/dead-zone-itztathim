@@ -10,9 +10,9 @@ import {
 
 test('zombie pose solver keeps knees bent backward (+X), elbows curled forward (-X), and jaw hinged open (+X)', () => {
   const pose = createEmptyZombiePose();
-  for (const typeKey of ['shambler', 'sprinter', 'healer', 'leaper', 'tank', 'boss_pyramid'] as const) {
+  for (const typeKey of ['shambler', 'sprinter', 'healer', 'leaper', 'tank', 'boss_executioner'] as const) {
     for (let i = 0; i < 8; i++) {
-      computeZombieHorrorPose(typeKey, i * 0.9, i === 3 ? 0.65 : 0, i === 5 ? 0.12 : 0, 7, typeKey === 'boss_pyramid', pose);
+      computeZombieHorrorPose(typeKey, i * 0.9, i === 3 ? 0.65 : 0, i === 5 ? 0.12 : 0, 7, typeKey === 'boss_executioner', pose);
       assert.ok(pose.leftShinPitch >= 0, `${typeKey} left shin bent forward (${pose.leftShinPitch})`);
       assert.ok(pose.rightShinPitch >= 0, `${typeKey} right shin bent forward (${pose.rightShinPitch})`);
       assert.ok(pose.leftForearmPitch < 0, `${typeKey} left forearm bent wrong way (${pose.leftForearmPitch})`);
@@ -69,3 +69,71 @@ test('blood particle palette emits strictly realistic arterial/coagulated crimso
     assert.ok(allowed.has(selectBloodParticleHex(i, true)));
   }
 });
+
+test('survivor pose solver drives articulated head, 3-stage reload, airborne tuck, ADS cheek-weld, and melee lunge', () => {
+  const pose = createEmptySurvivorPose();
+
+  // Airborne leg tuck
+  computeSurvivorRigPose({
+    walkPhase: 0,
+    isMoving: true,
+    isSprinting: false,
+    isReloading: false,
+    downed: false,
+    aimPitch: 0,
+    elapsed: 2.0,
+    recoilImpulse: 0,
+    isAirborne: true,
+    out: pose,
+  });
+  assert.ok(pose.leftKneePitch > 0.7 && pose.rightKneePitch > 0.4);
+
+  // ADS cheek-weld tilt
+  computeSurvivorRigPose({
+    walkPhase: 0,
+    isMoving: false,
+    isSprinting: false,
+    isReloading: false,
+    downed: false,
+    aimPitch: 0,
+    elapsed: 2.0,
+    recoilImpulse: 0,
+    isAds: true,
+    out: pose,
+  });
+  assert.ok(pose.headRoll > 0.08);
+  assert.ok(pose.leftArmPitch < -1.3);
+
+  // 3-stage reload mag glance and cant
+  computeSurvivorRigPose({
+    walkPhase: 0,
+    isMoving: false,
+    isSprinting: false,
+    isReloading: true,
+    reloadProgress: 0.5,
+    downed: false,
+    aimPitch: 0,
+    elapsed: 2.0,
+    recoilImpulse: 0,
+    out: pose,
+  });
+  assert.ok(pose.headPitch > 0.15);
+  assert.ok(pose.weaponRoll > 0.35);
+
+  // Cross-body melee lunge
+  computeSurvivorRigPose({
+    walkPhase: 0,
+    isMoving: false,
+    isSprinting: false,
+    isReloading: false,
+    downed: false,
+    aimPitch: 0,
+    elapsed: 2.0,
+    recoilImpulse: 0,
+    meleeAnim: 0.5,
+    out: pose,
+  });
+  assert.ok(pose.weaponYaw > 0.5);
+  assert.ok(pose.upperYaw > 0.25);
+});
+

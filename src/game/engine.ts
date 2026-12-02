@@ -667,6 +667,13 @@ export class DeadZoneEngine {
     life: number;
     maxLife: number;
   }> = [];
+  private floatingDmgPool: Array<{
+    el: HTMLDivElement;
+    worldPos: THREE.Vector3;
+    velY: number;
+    life: number;
+    maxLife: number;
+  }> = [];
   private hitArcs: { sx: number; sz: number; alpha: number }[] = [];
 
   // Entities
@@ -1510,14 +1517,28 @@ export class DeadZoneEngine {
 
   public setDamageLayer(el: HTMLElement | null): void {
     if (this.dmgLayer !== el) {
-      this.clearFloatingDamage();
+      this.clearFloatingDamage(true);
       this.dmgLayer = el;
     }
   }
 
-  private clearFloatingDamage(): void {
-    for (const fn of this.floatingDmgNodes) fn.el.remove();
-    this.floatingDmgNodes = [];
+  private clearFloatingDamage(destroyPool = false): void {
+    for (let i = 0; i < this.floatingDmgNodes.length; i++) {
+      const fn = this.floatingDmgNodes[i];
+      if (destroyPool) {
+        fn.el.remove();
+      } else {
+        fn.el.style.display = 'none';
+        this.floatingDmgPool.push(fn);
+      }
+    }
+    this.floatingDmgNodes.length = 0;
+    if (destroyPool) {
+      for (let i = 0; i < this.floatingDmgPool.length; i++) {
+        this.floatingDmgPool[i].el.remove();
+      }
+      this.floatingDmgPool.length = 0;
+    }
   }
 
   private spawnFloatingDamage(worldPos: THREE.Vector3, dmg: number, isHeadshot: boolean, isExplosion: boolean): void {
@@ -1532,13 +1553,32 @@ export class DeadZoneEngine {
         this.explosionDmgCountThisFrame = 1;
       }
     }
+    let node: {
+      el: HTMLDivElement;
+      worldPos: THREE.Vector3;
+      velY: number;
+      life: number;
+      maxLife: number;
+    };
     if (this.floatingDmgNodes.length >= 28) {
-      const oldest = this.floatingDmgNodes.shift();
-      oldest?.el.remove();
+      node = this.floatingDmgNodes.shift()!;
+    } else if (this.floatingDmgPool.length > 0) {
+      node = this.floatingDmgPool.pop()!;
+      node.el.style.display = 'block';
+    } else {
+      const el = document.createElement('div');
+      el.className = 'fixed top-0 left-0 pointer-events-none font-display font-black select-none will-change-transform whitespace-nowrap';
+      el.style.textShadow = '0 2px 6px rgba(0,0,0,0.95), 0 0 2px rgba(0,0,0,0.95)';
+      this.dmgLayer.appendChild(el);
+      node = {
+        el,
+        worldPos: new THREE.Vector3(),
+        velY: 1.35,
+        life: 0.9,
+        maxLife: 0.9,
+      };
     }
-    const el = document.createElement('div');
-    el.className = 'fixed top-0 left-0 pointer-events-none font-display font-black select-none will-change-transform whitespace-nowrap';
-    el.style.textShadow = '0 2px 6px rgba(0,0,0,0.95), 0 0 2px rgba(0,0,0,0.95)';
+    const el = node.el;
     if (isHeadshot) {
       el.style.color = '#fcd34d';
       el.style.fontSize = '19px';
@@ -1552,16 +1592,15 @@ export class DeadZoneEngine {
       el.style.fontSize = '15px';
       el.textContent = `-${dmg}`;
     }
-    this.dmgLayer.appendChild(el);
-    this.floatingDmgNodes.push({
-      el,
-      worldPos: worldPos.clone().add(
-        new THREE.Vector3((Math.random() - 0.5) * 0.45, 0.25 + Math.random() * 0.22, (Math.random() - 0.5) * 0.45)
-      ),
-      velY: isHeadshot ? 1.85 : 1.35,
-      life: 0.9,
-      maxLife: 0.9,
-    });
+    node.worldPos.set(
+      worldPos.x + (Math.random() - 0.5) * 0.45,
+      worldPos.y + 0.25 + Math.random() * 0.22,
+      worldPos.z + (Math.random() - 0.5) * 0.45
+    );
+    node.velY = isHeadshot ? 1.85 : 1.35;
+    node.life = 0.9;
+    node.maxLife = 0.9;
+    this.floatingDmgNodes.push(node);
   }
 
   private updateFloatingDamage(dt: number): void {
@@ -1573,7 +1612,8 @@ export class DeadZoneEngine {
       const fn = this.floatingDmgNodes[i];
       fn.life -= dt;
       if (fn.life <= 0) {
-        fn.el.remove();
+        fn.el.style.display = 'none';
+        this.floatingDmgPool.push(fn);
         this.floatingDmgNodes.splice(i, 1);
         continue;
       }
@@ -11002,8 +11042,8 @@ export class DeadZoneEngine {
             this.jumpPadCd = 0.65;
             this.sfx.playJumpPad();
             this.addCameraShake(0.14);
-            this.spawnParticles(new THREE.Vector3(pad.x, 0.35, pad.z), 0x38bdf8, 14);
-            this.spawnParticles(new THREE.Vector3(pad.x, 0.35, pad.z), 0x84cc16, 8);
+            this.spawnParticles(this.tmpV6.set(pad.x, 0.35, pad.z), 0x38bdf8, 14);
+            this.spawnParticles(this.tmpV6.set(pad.x, 0.35, pad.z), 0x84cc16, 8);
             break;
           }
         }
@@ -11040,13 +11080,19 @@ export class DeadZoneEngine {
       const desiredDist = worldDir.length();
       worldDir.divideScalar(Math.max(0.001, desiredDist));
       let safeDist = desiredDist;
-      const obsList = this.world.stageObstacles[this.mapStage];
-      for (let i = 0; i < obsList.length; i++) {
-        const ob = obsList[i];
-        if (ob.isDoor && ob.doorRef && (ob.doorRef.isOpen || ob.doorRef.isBroken)) continue;
-        const d = this.rayIntersectsBox(camAnchorWorld, worldDir, ob, desiredDist);
-        if (d !== null && d < safeDist) safeDist = Math.max(0.45, d - 0.25);
-      }
+      this.world.stageObstacleGrids[this.mapStage].querySegment(
+        camAnchorWorld.x,
+        camAnchorWorld.z,
+        camAnchorWorld.x + worldDir.x * desiredDist,
+        camAnchorWorld.z + worldDir.z * desiredDist,
+        0.3,
+        (ob) => {
+          if (ob.isDoor && ob.doorRef && (ob.doorRef.isOpen || ob.doorRef.isBroken)) return false;
+          const d = this.rayIntersectsBox(camAnchorWorld, worldDir, ob, desiredDist);
+          if (d !== null && d < safeDist) safeDist = Math.max(0.45, d - 0.25);
+          return false;
+        }
+      );
       const scaleDist = safeDist / Math.max(0.01, desiredDist);
       this.camera.position.set(
         shX * scaleDist + shakeX,
@@ -11078,6 +11124,7 @@ export class DeadZoneEngine {
         ? 1.48
         : 2.38;
       animateSwatNameplate(this.localSwatRig, elapsed, this.localDowned);
+      const strafeInput = mLen > 0 ? THREE.MathUtils.clamp((mx * rightX + mz * rightZ) / mLen, -1, 1) : 0;
       const isLocalMoving = mLen > 0 && !this.localDowned;
       if (isLocalMoving) {
         this.localSwatWalkPhase += dt * (wantsSprint ? 13 : 9);
@@ -11087,16 +11134,32 @@ export class DeadZoneEngine {
         isMoving: isLocalMoving,
         isSprinting: wantsSprint,
         isReloading: this.isReloading,
+        reloadProgress: this.isReloading && this.reloadTotal > 0 ? 1 - this.reloadTimer / this.reloadTotal : undefined,
         downed: this.localDowned,
         aimPitch: this.pitch,
         elapsed,
         recoilImpulse: Math.min(1, this.localSwatFlashTimer * 12),
+        isAds: this.isAds,
+        isAirborne: !this.onGround && !this.activeZipLine,
+        meleeAnim: this.meleeAnim,
+        strafeInput,
+        landingDip: this.landingDip,
         out: this.survivorPoseScratch,
       });
       this.applySurvivorRigPose(this.localSwatRig, this.survivorPoseScratch, dt);
     } else {
-      this.camera.position.set(shakeX, 1.72 - this.landingDip + shakeY, 0);
-      this.camera.rotation.set(this.pitch + shakeY * 0.35, 0, shakeRoll);
+      const fpStrafe = mLen > 0 ? THREE.MathUtils.clamp((mx * rightX + mz * rightZ) / mLen, -1, 1) : 0;
+      const fpBobRate = wantsSprint ? 13.5 : 9.5;
+      const fpBobAmp = mLen > 0 && this.onGround && !this.localDowned ? (this.isAds ? 0.008 : wantsSprint ? 0.044 : 0.024) : 0;
+      const fpBobY = fpBobAmp > 0 ? Math.abs(Math.sin(elapsed * fpBobRate * 0.5)) * fpBobAmp - fpBobAmp * 0.45 : 0;
+      const fpBobX = fpBobAmp > 0 ? Math.cos(elapsed * fpBobRate * 0.5) * fpBobAmp * 0.45 : 0;
+      const targetCamRoll = -fpStrafe * (this.isAds ? 0.008 : wantsSprint ? 0.026 : 0.018) + shakeRoll;
+      this.camera.position.set(shakeX + fpBobX, 1.72 - this.landingDip + fpBobY + shakeY, 0);
+      this.camera.rotation.set(
+        this.pitch + shakeY * 0.35,
+        0,
+        THREE.MathUtils.damp(this.camera.rotation.z, targetCamRoll, 14, dt)
+      );
     }
     const aspect = this.camera.aspect || 1;
     const portraitFovBoost = aspect < 0.9 ? Math.min(20, (0.9 - aspect) * 44) : 0;
@@ -11128,12 +11191,15 @@ export class DeadZoneEngine {
       this.currentWeapon === 'railgun' && this.railgunCharge > 0.05
         ? this.railgunCharge * (this.isAds ? 0.0018 : 0.0055)
         : 0;
+    const fpStrafeAmt = mLen > 0 ? THREE.MathUtils.clamp((mx * rightX + mz * rightZ) / mLen, -1, 1) : 0;
+    const airLagY = !this.onGround && !this.activeZipLine ? THREE.MathUtils.clamp(-this.velY * 0.0048, -0.048, 0.055) : 0;
     const bobRate = wantsSprint ? 13.5 : 9.5;
-    const bobAmp = mLen > 0 && this.onGround ? (this.isAds ? 0.0016 : wantsSprint ? 0.022 : 0.012) : 0;
-    const bobX = Math.cos(elapsed * bobRate * 0.5) * bobAmp * 1.1;
+    const bobAmp = mLen > 0 && this.onGround ? (this.isAds ? 0.0018 : wantsSprint ? 0.024 : 0.013) : 0;
+    const bobX = Math.cos(elapsed * bobRate * 0.5) * bobAmp * 1.15;
     const bobY = Math.abs(Math.sin(elapsed * bobRate * 0.5)) * bobAmp - bobAmp * 0.5;
-    const idleBreath = Math.sin(elapsed * 2.2) * (this.isAds ? 0.00045 : 0.003);
-    const swayMult = this.isAds ? 0.2 : 1.0;
+    const idleBreathX = Math.cos(elapsed * 1.15) * (this.isAds ? 0.00035 : 0.0022);
+    const idleBreath = Math.sin(elapsed * 2.2) * (this.isAds ? 0.0005 : 0.0032);
+    const swayMult = this.isAds ? 0.22 : 1.0;
 
     // 3-stage tactical reload curve (dip/cant -> mag seat bump -> rack kick)
     let rldOffY = 0;
@@ -11195,6 +11261,8 @@ export class DeadZoneEngine {
     const baseWX =
       (this.isAds ? adsSightX : 0.24) +
       bobX +
+      idleBreathX -
+      fpStrafeAmt * (this.isAds ? 0.004 : 0.016) +
       this.weaponSwayX * swayMult +
       meleeOffX +
       sprintTilt * -0.05 +
@@ -11203,14 +11271,15 @@ export class DeadZoneEngine {
       (this.isAds ? adsSightY : -0.22) +
       bobY +
       idleBreath +
+      airLagY * (this.isAds ? 0.3 : 1.0) +
       this.weaponSwayY * swayMult -
-      this.landingDip * (this.isAds ? 0.18 : 0.45) -
+      this.landingDip * (this.isAds ? 0.2 : 0.52) -
       eqSmooth * 0.24 -
       throwDip +
       rldOffY -
       sprintTilt * 0.03 +
       (Math.random() - 0.5) * chargeShake;
-    const baseWZ = (this.isAds ? adsSightZ : -0.42) + this.recoilOffset * (this.isAds ? 0.75 : 1.0) + meleeOffZ;
+    const baseWZ = (this.isAds ? adsSightZ : -0.42) + this.recoilOffset * (this.isAds ? 0.82 : 1.12) + meleeOffZ;
 
     const targetWX = THREE.MathUtils.lerp(baseWX, 0.02, inspLift);
     const targetWY = THREE.MathUtils.lerp(baseWY, -0.07 + idleBreath, inspLift);
@@ -11222,13 +11291,22 @@ export class DeadZoneEngine {
     this.weaponHolder.position.z = THREE.MathUtils.damp(this.weaponHolder.position.z, targetWZ, inspLift > 0.01 ? 10 : 24, dt);
 
     const targetRotX =
-      (this.isReloading ? rldRotX : this.recoilOffset * (this.isAds ? 0.72 : 1.55)) -
+      (this.isReloading ? rldRotX : this.recoilOffset * (this.isAds ? 0.82 : 1.72)) +
+      airLagY * (this.isAds ? 0.8 : 2.2) -
       eqSmooth * 0.65 -
       throwDip * 2.2 -
       sprintTilt * 0.16 +
       inspRotX;
     const targetRotY = meleeRotY + sprintTilt * 0.38 - this.weaponSwayX * (this.isAds ? 0.35 : 2.2) + inspRotY;
-    const targetRotZ = rldRotZ + meleeRotZ - eqSmooth * 0.32 + sprintTilt * 0.22 - this.weaponSwayX * (this.isAds ? 0.25 : 1.6) + inspRotZ;
+    const targetRotZ =
+      rldRotZ +
+      meleeRotZ -
+      eqSmooth * 0.32 +
+      sprintTilt * 0.22 -
+      fpStrafeAmt * (this.isAds ? 0.016 : 0.062) +
+      this.recoilOffset * Math.sin(elapsed * 42) * (this.isAds ? 0.12 : 0.28) -
+      this.weaponSwayX * (this.isAds ? 0.25 : 1.6) +
+      inspRotZ;
     const rotDamp = inspLift > 0.01 ? 9 : 20;
     this.weaponHolder.rotation.x = THREE.MathUtils.damp(this.weaponHolder.rotation.x, targetRotX, rotDamp, dt);
     this.weaponHolder.rotation.y = THREE.MathUtils.damp(this.weaponHolder.rotation.y, targetRotY, rotDamp, dt);
@@ -11704,8 +11782,10 @@ export class DeadZoneEngine {
       animateSwatNameplate(rp.rig, elapsed, downed);
       const isRemoteMoving = !downed && (rp.state.walking || moveD > 0.01);
       if (isRemoteMoving) {
-        rp.walkPhase += dt * 11;
+        rp.walkPhase += dt * (moveD > 0.14 ? 13 : 10);
       }
+      const remoteGround = this.world.getGroundHeight(this.mapStage, rp.rig.group.position.x, rp.rig.group.position.z, rp.rig.group.position.y, 1.0);
+      const isRemoteAirborne = !downed && rp.rig.group.position.y > remoteGround + 0.38;
       computeSurvivorRigPose({
         walkPhase: rp.walkPhase,
         isMoving: isRemoteMoving,
@@ -11715,6 +11795,7 @@ export class DeadZoneEngine {
         aimPitch: rp.targetPitch * 0.85,
         elapsed,
         recoilImpulse: rp.flashTimer > 0 ? Math.min(1, rp.flashTimer * 12) : 0,
+        isAirborne: isRemoteAirborne,
         out: this.survivorPoseScratch,
       });
       this.applySurvivorRigPose(rp.rig, this.survivorPoseScratch, dt);
@@ -12945,6 +13026,7 @@ export class DeadZoneEngine {
     }
 
     // Follow player (climbing UP/DOWN ramps AND crossing elevated catwalks/skybridges cleanly) unless Hold Position is toggled
+    let npcMoving = false;
     if (!this.npc.holdPosition) {
       const npcRampWp =
         Math.abs(pPos.y - nPos.y) > 1.15 || (nPos.y >= 1.15 && pPos.y >= 1.15)
@@ -12988,53 +13070,37 @@ export class DeadZoneEngine {
         const nGroundY = this.world.getGroundHeight(this.mapStage, nPos.x, nPos.z, nPos.y, 1.05);
         nPos.y = nGroundY >= nPos.y ? nGroundY : Math.max(nGroundY, nPos.y - 16 * dt);
         this.npc.walkPhase += dt * 10;
-        this.npcRig.leftLeg.rotation.x = Math.sin(this.npc.walkPhase) * 0.56;
-        this.npcRig.rightLeg.rotation.x = -Math.sin(this.npc.walkPhase) * 0.56;
-        if (this.npcRig.leftKnee) {
-          this.npcRig.leftKnee.rotation.x = Math.max(0.06, -Math.cos(this.npc.walkPhase) * 0.72);
-        }
-        if (this.npcRig.rightKnee) {
-          this.npcRig.rightKnee.rotation.x = Math.max(0.06, Math.cos(this.npc.walkPhase) * 0.72);
-        }
-      } else {
-        this.npcRig.leftLeg.rotation.x = THREE.MathUtils.damp(this.npcRig.leftLeg.rotation.x, 0, 10, dt);
-        this.npcRig.rightLeg.rotation.x = THREE.MathUtils.damp(this.npcRig.rightLeg.rotation.x, 0, 10, dt);
-        if (this.npcRig.leftKnee) {
-          this.npcRig.leftKnee.rotation.x = THREE.MathUtils.damp(this.npcRig.leftKnee.rotation.x, 0.06, 10, dt);
-        }
-        if (this.npcRig.rightKnee) {
-          this.npcRig.rightKnee.rotation.x = THREE.MathUtils.damp(this.npcRig.rightKnee.rotation.x, 0.06, 10, dt);
-        }
-      }
-    } else {
-      this.npcRig.leftLeg.rotation.x = THREE.MathUtils.damp(this.npcRig.leftLeg.rotation.x, 0, 10, dt);
-      this.npcRig.rightLeg.rotation.x = THREE.MathUtils.damp(this.npcRig.rightLeg.rotation.x, 0, 10, dt);
-      if (this.npcRig.leftKnee) {
-        this.npcRig.leftKnee.rotation.x = THREE.MathUtils.damp(this.npcRig.leftKnee.rotation.x, 0.06, 10, dt);
-      }
-      if (this.npcRig.rightKnee) {
-        this.npcRig.rightKnee.rotation.x = THREE.MathUtils.damp(this.npcRig.rightKnee.rotation.x, 0.06, 10, dt);
+        npcMoving = true;
       }
     }
 
     const st = this.getNpcWeaponStats(this.npc.equippedId);
+    const npcRecoil = this.npc.flashTimer > 0 ? Math.min(1, this.npc.flashTimer * 12) : 0;
+    const npcRelProg =
+      this.npc.isReloading && this.npc.reloadTotal > 0 ? 1 - this.npc.reloadTimer / this.npc.reloadTotal : undefined;
+    computeSurvivorRigPose({
+      walkPhase: this.npc.walkPhase,
+      isMoving: npcMoving,
+      isSprinting: false,
+      isReloading: this.npc.isReloading,
+      reloadProgress: npcRelProg,
+      downed: false,
+      aimPitch: 0,
+      elapsed: performance.now() * 0.001,
+      recoilImpulse: npcRecoil,
+      out: this.survivorPoseScratch,
+    });
+    this.applySurvivorRigPose(this.npcRig, this.survivorPoseScratch, dt);
+
     if (this.npc.isReloading) {
-      this.npcRig.weaponAnchor.rotation.x = 0.55;
-      if (this.npcRig.leftElbow) this.npcRig.leftElbow.rotation.x = -0.68;
-      if (this.npcRig.rightElbow) this.npcRig.rightElbow.rotation.x = -0.45;
       this.npc.reloadTimer -= dt;
       if (this.npc.reloadTimer <= 0) {
         this.npc.isReloading = false;
         this.npc.reloadTimer = 0;
         this.npc.magAmmo[this.npc.equippedId] = st.magSize;
-        this.npcRig.weaponAnchor.rotation.x = 0;
       }
       return;
     }
-    const npcRecoil = this.npc.flashTimer > 0 ? Math.min(1, this.npc.flashTimer * 12) : 0;
-    this.npcRig.weaponAnchor.rotation.x = -npcRecoil * 0.2;
-    if (this.npcRig.leftElbow) this.npcRig.leftElbow.rotation.x = -0.22 - npcRecoil * 0.1;
-    if (this.npcRig.rightElbow) this.npcRig.rightElbow.rotation.x = -0.18 - npcRecoil * 0.14;
 
     // Auto-reload immediately if magazine is empty even between targets
     const currentMagCheck = this.npc.magAmmo[this.npc.equippedId] ?? st.magSize;
@@ -13658,13 +13724,22 @@ export class DeadZoneEngine {
   }
 
   private applySurvivorRigPose(
-    rig: SwatPlayerRig,
+    rig: SwatPlayerRig | SquadMateRig,
     pose: ReturnType<typeof createEmptySurvivorPose>,
     dt: number
   ): void {
-    rig.upperBody.rotation.x = THREE.MathUtils.damp(rig.upperBody.rotation.x, pose.upperPitch, 16, dt);
-    rig.upperBody.position.y = THREE.MathUtils.damp(rig.upperBody.position.y, pose.upperY, 14, dt);
-    rig.upperBody.rotation.z = THREE.MathUtils.damp(rig.upperBody.rotation.z, pose.upperRoll, 14, dt);
+    if ('upperBody' in rig && rig.upperBody) {
+      rig.upperBody.rotation.x = THREE.MathUtils.damp(rig.upperBody.rotation.x, pose.upperPitch, 16, dt);
+      rig.upperBody.rotation.y = THREE.MathUtils.damp(rig.upperBody.rotation.y, pose.upperYaw, 14, dt);
+      rig.upperBody.position.y = THREE.MathUtils.damp(rig.upperBody.position.y, pose.upperY, 14, dt);
+      rig.upperBody.rotation.z = THREE.MathUtils.damp(rig.upperBody.rotation.z, pose.upperRoll, 14, dt);
+    }
+
+    if ('headGroup' in rig && rig.headGroup) {
+      rig.headGroup.rotation.x = THREE.MathUtils.damp(rig.headGroup.rotation.x, pose.headPitch, 14, dt);
+      rig.headGroup.rotation.y = THREE.MathUtils.damp(rig.headGroup.rotation.y, pose.headYaw, 10, dt);
+      rig.headGroup.rotation.z = THREE.MathUtils.damp(rig.headGroup.rotation.z, pose.headRoll, 12, dt);
+    }
 
     rig.leftLeg.rotation.x = THREE.MathUtils.damp(rig.leftLeg.rotation.x, pose.leftLegPitch, 14, dt);
     rig.rightLeg.rotation.x = THREE.MathUtils.damp(rig.rightLeg.rotation.x, pose.rightLegPitch, 14, dt);
@@ -13673,9 +13748,15 @@ export class DeadZoneEngine {
 
     rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, pose.leftArmPitch, 16, dt);
     rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, pose.rightArmPitch, 16, dt);
+    rig.leftArm.rotation.z = THREE.MathUtils.damp(rig.leftArm.rotation.z, pose.leftArmRoll, 14, dt);
+    rig.rightArm.rotation.z = THREE.MathUtils.damp(rig.rightArm.rotation.z, pose.rightArmRoll, 14, dt);
     if (rig.leftElbow) rig.leftElbow.rotation.x = THREE.MathUtils.damp(rig.leftElbow.rotation.x, pose.leftElbowPitch, 16, dt);
     if (rig.rightElbow) rig.rightElbow.rotation.x = THREE.MathUtils.damp(rig.rightElbow.rotation.x, pose.rightElbowPitch, 16, dt);
+
     rig.weaponAnchor.rotation.x = THREE.MathUtils.damp(rig.weaponAnchor.rotation.x, pose.weaponPitch, 18, dt);
+    rig.weaponAnchor.rotation.y = THREE.MathUtils.damp(rig.weaponAnchor.rotation.y, pose.weaponYaw, 16, dt);
+    rig.weaponAnchor.rotation.z = THREE.MathUtils.damp(rig.weaponAnchor.rotation.z, pose.weaponRoll, 16, dt);
+    rig.weaponAnchor.position.z = THREE.MathUtils.damp(rig.weaponAnchor.position.z, 0.42 + pose.weaponOffsetZ, 18, dt);
   }
 
   private spawnBloodPool(x: number, y: number, z: number, scale = 1.25): void {
@@ -14148,7 +14229,7 @@ export class DeadZoneEngine {
         [-46, 46, 6.4, 96, -0.78],
         [46, 46, 6.4, 96, 0.78],
       ];
-      ctx.fillStyle = 'rgba(245, 158, 11, 0.22)';
+      ctx.fillStyle = 'rgba(153, 27, 27, 0.28)';
       for (let i = 0; i < spurs.length; i++) {
         const [rx, rz, rw, rl, rot] = spurs[i];
         ctx.save();
@@ -14159,8 +14240,8 @@ export class DeadZoneEngine {
       }
 
       // Central Signal Obelisk & Vector Turbines
-      ctx.fillStyle = 'rgba(245, 158, 11, 0.35)';
-      ctx.strokeStyle = 'rgba(230, 46, 46, 0.85)';
+      ctx.fillStyle = 'rgba(127, 29, 29, 0.42)';
+      ctx.strokeStyle = 'rgba(220, 38, 38, 0.85)';
       ctx.lineWidth = 1;
       ctx.fillRect(-3.1 * scale, (-4 - 3.1) * scale, 6.2 * scale, 6.2 * scale);
       ctx.strokeRect(-3.1 * scale, (-4 - 3.1) * scale, 6.2 * scale, 6.2 * scale);
@@ -14168,15 +14249,15 @@ export class DeadZoneEngine {
       // Unique map-specific ground landmarks on minimap (no more generic identical cross-roads!)
       if (this.mapStage === 1) {
         // Map 1: Offset asphalt convoy road
-        ctx.fillStyle = 'rgba(148, 163, 184, 0.16)';
+        ctx.fillStyle = 'rgba(120, 128, 138, 0.16)';
         ctx.fillRect(-8.6 * scale, -halfExtent * scale, 9.2 * scale, arenaSpan);
       } else if (this.mapStage === 4) {
-        // Map 4: Molten magma fissure trench
-        ctx.fillStyle = 'rgba(249, 115, 22, 0.34)';
+        // Map 4: Blood-ember abyssal trench
+        ctx.fillStyle = 'rgba(153, 27, 27, 0.36)';
         ctx.fillRect(-14.1 * scale, -halfExtent * scale, 5.2 * scale, arenaSpan);
       } else if (this.mapStage === 5) {
-        // Map 5: Frozen drydock ice sheet in SW
-        ctx.fillStyle = 'rgba(125, 211, 252, 0.18)';
+        // Map 5: Dark frozen drydock ice sheet in SW
+        ctx.fillStyle = 'rgba(100, 116, 139, 0.22)';
         ctx.fillRect(-39 * scale, 16 * scale, 38 * scale, 22 * scale);
       }
       ctx.strokeStyle = simTheme.accentCss;
@@ -14681,16 +14762,39 @@ export class DeadZoneEngine {
       return rel;
     };
 
-    for (const h of this.hitArcs) {
-      arcs.push({ angleDeg: toRelDeg(h.sx, h.sz), alpha: Math.min(1, h.alpha), isHit: true });
+    for (let i = 0; i < this.hitArcs.length; i++) {
+      const h = this.hitArcs[i];
+      arcs.push({
+        angleDeg: toRelDeg(h.sx, h.sz),
+        alpha: Math.min(1, h.alpha),
+        isHit: true,
+        closeness: 1,
+      });
     }
-    for (const z of this.zombies) {
+
+    const prox: DirectionalThreatArc[] = [];
+    for (let i = 0; i < this.zombies.length; i++) {
+      const z = this.zombies[i];
+      if (z.hp <= 0) continue;
       const d = Math.hypot(z.rig.group.position.x - pPos.x, z.rig.group.position.z - pPos.z);
-      if (d < 10) {
-        arcs.push({ angleDeg: toRelDeg(z.rig.group.position.x, z.rig.group.position.z), alpha: (1 - d / 10) * 0.65, isHit: false });
+      const maxRange = z.isBoss ? 28 : 20;
+      if (d < maxRange) {
+        const closeness = Math.max(0, Math.min(1, 1 - d / maxRange));
+        const alpha = Math.min(1, 0.38 + closeness * 0.62);
+        prox.push({
+          angleDeg: toRelDeg(z.rig.group.position.x, z.rig.group.position.z),
+          alpha,
+          isHit: false,
+          closeness,
+          isBoss: z.isBoss,
+        });
       }
     }
-    return arcs.slice(0, 10);
+    prox.sort((a, b) => ((b.isBoss ? 0.35 : 0) + (b.closeness ?? 0)) - ((a.isBoss ? 0.35 : 0) + (a.closeness ?? 0)));
+    for (let i = 0; i < prox.length && arcs.length < 12; i++) {
+      arcs.push(prox[i]);
+    }
+    return arcs;
   }
 
   private emitHud(): void {

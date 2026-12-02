@@ -2081,13 +2081,13 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
           onClick={() => handleClickTap(() => engine?.mobileReload())}
           className={`relative flex h-14 w-14 flex-col items-center justify-center rounded-full border-2 font-mono text-[9px] font-bold shadow-xl active:scale-95 ${
             hud.isReloading
-              ? 'border-amber-400 bg-[#11171b]/95 text-amber-300'
+              ? 'border-[#dc2626] bg-[#140a0b]/95 text-[#fca5a5]'
               : lowAmmo
                 ? 'border-[#9e2222] bg-[#9e2222]/25 text-[#e4e1d6] shadow-[0_0_16px_rgba(158,34,34,0.50)]'
                 : 'border-[rgba(188,198,194,0.36)] bg-[#0a0e11]/90 text-[#e4e1d6]'
           }`}
         >
-          {hud.isReloading && <RadialRing progress={hud.reloadProgress} color="#fbbf24" />}
+          {hud.isReloading && <RadialRing progress={hud.reloadProgress} color="#dc2626" />}
           <RotateCw className={`h-4 w-4 ${hud.isReloading ? 'animate-spin' : ''}`} />
           <span className="mt-0.5 tabular-nums">{hud.isReloading ? `${Math.round(hud.reloadProgress * 100)}%` : 'RLD'}</span>
         </button>
@@ -2102,12 +2102,12 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
           onClick={() => handleClickTap(() => engine?.mobileGrenade())}
           className={`relative flex h-14 w-[62px] flex-col items-center justify-between overflow-hidden border-2 px-1.5 py-1.5 font-mono shadow-xl active:scale-95 ${
             hud.grenades > 0
-              ? 'border-amber-400/85 bg-[#0a0e11]/94 text-[#e4e1d6]'
+              ? 'border-[#b91c1c]/85 bg-[#0a0e11]/94 text-[#e4e1d6]'
               : 'border-[rgba(188,198,194,0.20)] bg-[#0a0e11]/85 text-[#e4e1d6]/45'
           }`}
         >
           <div className="flex items-center gap-1">
-            <Bomb className={`h-3.5 w-3.5 ${hud.grenades > 0 ? 'text-amber-400' : 'text-[#e4e1d6]/40'}`} />
+            <Bomb className={`h-3.5 w-3.5 ${hud.grenades > 0 ? 'text-[#dc2626]' : 'text-[#e4e1d6]/40'}`} />
             <span className="text-[9px] font-bold tracking-wide">FRAG</span>
           </div>
           <span className="text-xs font-bold leading-none tabular-nums">
@@ -2871,8 +2871,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           className="low-hp-flash fixed inset-0"
           style={{
             background: isOutOfStamina
-              ? 'radial-gradient(circle, transparent 50%, rgba(249,115,22,0.46) 100%)'
-              : `radial-gradient(circle, transparent 56%, rgba(245,158,11,${Math.max(0.22, lowStaminaIntensity * 0.38).toFixed(2)}) 100%)`,
+              ? 'radial-gradient(circle, transparent 48%, rgba(127,29,29,0.48) 100%)'
+              : `radial-gradient(circle, transparent 54%, rgba(88,16,20,${Math.max(0.26, lowStaminaIntensity * 0.42).toFixed(2)}) 100%)`,
           }}
         />
       )}
@@ -2888,25 +2888,150 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
       {/* Live 60 FPS 3D-Projected Floating Damage Counter Layer */}
       <div ref={onBindDmgLayer} className="pointer-events-none fixed inset-0 z-20 overflow-hidden" />
 
-      {/* 360-degree Directional Damage & Proximity Threat Ring */}
+      {/* 360-degree Survival-Horror Blood-Seeker Location & Threat Ring */}
       {hud.screen === 'playing' && !customizingMobileHud && (
         <svg
-          width="168"
-          height="168"
-          viewBox="0 0 168 168"
-          className="pointer-events-none fixed left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2"
+          width="248"
+          height="248"
+          viewBox="0 0 248 248"
+          className="pointer-events-none fixed left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2 overflow-visible"
         >
-          {hud.threatArcs.map((arc, idx) => (
-            <path
-              key={idx}
-              d={describeArc(84, 84, arc.isHit ? 66 : 74, arc.angleDeg - 16, arc.angleDeg + 16)}
-              fill="none"
-              stroke={arc.isHit ? '#ef4444' : '#f59e0b'}
-              strokeWidth={arc.isHit ? 5 : 3}
-              strokeLinecap="round"
-              opacity={arc.alpha}
-            />
-          ))}
+          <defs>
+            <filter id="horror-ring-glow" x="-35%" y="-35%" width="170%" height="170%">
+              <feGaussianBlur stdDeviation="3.4" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+          </defs>
+
+          {/* Persistent Dark Ritual/Tactical Perimeter Ring */}
+          <circle
+            cx="124"
+            cy="124"
+            r="98"
+            fill="none"
+            stroke={hud.threatArcs.length > 0 ? 'rgba(185, 28, 28, 0.52)' : 'rgba(127, 29, 29, 0.32)'}
+            strokeWidth="1.5"
+            strokeDasharray="10 7 2 7"
+          />
+          <circle
+            cx="124"
+            cy="124"
+            r="91"
+            fill="none"
+            stroke={hud.threatArcs.length > 0 ? 'rgba(127, 29, 29, 0.42)' : 'rgba(69, 10, 10, 0.28)'}
+            strokeWidth="1"
+          />
+
+          {/* 12 Etched Perimeter Ticks (4 Cardinal Crimson Spikes + 8 Minor Iron Notches) */}
+          {[0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330].map((deg) => {
+            const isCardinal = deg % 90 === 0;
+            return (
+              <g key={deg} transform={`rotate(${deg} 124 124)`}>
+                {isCardinal ? (
+                  <polygon
+                    points="124,20 120.5,28 127.5,28"
+                    fill={hud.threatArcs.length > 0 ? 'rgba(220, 38, 38, 0.72)' : 'rgba(153, 27, 27, 0.48)'}
+                  />
+                ) : (
+                  <line
+                    x1="124"
+                    y1="26"
+                    x2="124"
+                    y2="32"
+                    stroke="rgba(153, 27, 27, 0.36)"
+                    strokeWidth="1.2"
+                  />
+                )}
+              </g>
+            );
+          })}
+
+          {/* Dynamic Enemy Proximity & Arterial Hit Claw Indicators */}
+          {hud.threatArcs.map((arc, idx) => {
+            const closeness = arc.closeness ?? arc.alpha;
+            const isDangerClose = !arc.isHit && (closeness > 0.68 || Boolean(arc.isBoss));
+            const halfSpan = arc.isHit
+              ? 22
+              : arc.isBoss
+                ? 24
+                : 12 + closeness * 11;
+            const ringR = arc.isHit ? 82 : 95;
+            const arcOpacity = Math.max(0.42, Math.min(1, arc.alpha));
+
+            return (
+              <g
+                key={idx}
+                opacity={arcOpacity}
+                filter="url(#horror-ring-glow)"
+                className={isDangerClose || arc.isHit ? 'animate-pulse' : undefined}
+              >
+                {/* Wide dark coagulated blood shadow halo */}
+                <path
+                  d={describeArc(124, 124, ringR, arc.angleDeg - halfSpan, arc.angleDeg + halfSpan)}
+                  fill="none"
+                  stroke={arc.isHit ? '#450a0a' : '#7f1d1d'}
+                  strokeWidth={arc.isHit ? 14 : isDangerClose ? 11 : 8}
+                  strokeLinecap="butt"
+                  opacity={0.85}
+                />
+                {/* Primary vivid crimson threat arc */}
+                <path
+                  d={describeArc(124, 124, ringR, arc.angleDeg - halfSpan * 0.92, arc.angleDeg + halfSpan * 0.92)}
+                  fill="none"
+                  stroke={arc.isHit ? '#ef4444' : isDangerClose ? '#dc2626' : '#b91c1c'}
+                  strokeWidth={arc.isHit ? 6.5 : isDangerClose ? 5 : 3.6}
+                  strokeLinecap="round"
+                />
+                {/* Razor arterial inner vein glint */}
+                <path
+                  d={describeArc(124, 124, ringR, arc.angleDeg - halfSpan * 0.55, arc.angleDeg + halfSpan * 0.55)}
+                  fill="none"
+                  stroke={arc.isHit ? '#fecaca' : '#fca5a5'}
+                  strokeWidth={arc.isHit ? 2 : 1.4}
+                  strokeLinecap="round"
+                  opacity={isDangerClose || arc.isHit ? 0.9 : 0.6}
+                />
+
+                {/* Outward-pointing serrated Horror Blood-Fang / Triple Claw Spikes */}
+                {arc.isHit ? (
+                  <g transform={`rotate(${arc.angleDeg} 124 124)`}>
+                    <polygon points="124,22 117.5,40 130.5,40" fill="#ef4444" stroke="#450a0a" strokeWidth="1.2" />
+                    <polygon points="111,30 107,43 116,41" fill="#dc2626" />
+                    <polygon points="137,30 132,41 141,43" fill="#dc2626" />
+                  </g>
+                ) : (
+                  <g transform={`rotate(${arc.angleDeg} 124 124)`}>
+                    <polygon
+                      points={
+                        arc.isBoss
+                          ? '124,4 115,27 124,22 133,27'
+                          : isDangerClose
+                            ? '124,8 117,27 124,23 131,27'
+                            : '124,13 118.5,27 124,24 129.5,27'
+                      }
+                      fill={isDangerClose ? '#ef4444' : '#dc2626'}
+                      stroke="#450a0a"
+                      strokeWidth="1.2"
+                    />
+                    <polygon
+                      points={isDangerClose ? '124,13 121.5,23 126.5,23' : '124,17 122.2,24 125.8,24'}
+                      fill="#fecaca"
+                      opacity={0.85}
+                    />
+                    {isDangerClose && (
+                      <>
+                        <polygon points="111,22 108,31 115,29" fill="#991b1b" />
+                        <polygon points="137,22 133,29 140,31" fill="#991b1b" />
+                      </>
+                    )}
+                  </g>
+                )}
+              </g>
+            );
+          })}
         </svg>
       )}
 

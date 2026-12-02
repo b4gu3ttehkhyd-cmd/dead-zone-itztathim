@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { AnimatePresence } from 'motion/react';
+import { AdminDevMenu } from './components/AdminDevMenu';
 import { AdminJoinedMarquee } from './components/AdminJoinedMarquee';
 import { DocsCoverOverlay } from './components/DocsCoverOverlay';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -1601,6 +1602,20 @@ function DeadZoneAppInner() {
             onPublishCloudVersion={handlePublishCloudVersion}
             onPreviewWrongUpdate={handlePreviewWrongUpdate}
           />
+          {engineRef.current && !customizingMobileHud && (
+            <AdminDevMenu
+              hud={hud}
+              engine={engineRef.current}
+              profileName={profile?.usernameKey || profile?.displayName}
+              profileUid={profile?.uid ?? null}
+              leaderboard={leaderboard}
+              onRemoveLeaderboardScore={handleRemoveLeaderboardScore}
+              cloudVersion={cloudVersion}
+              onPublishCloudVersion={handlePublishCloudVersion}
+              onPreviewWrongUpdate={handlePreviewWrongUpdate}
+              menuScale={uiScale.menuScale}
+            />
+          )}
         </>
       )}
 

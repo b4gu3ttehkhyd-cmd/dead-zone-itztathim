@@ -39,12 +39,12 @@ export function createBloomSpriteTexture(inner: string, outer: string): THREE.Ca
 }
 
 export const BLOOM_TEXTURES = {
-  red: createBloomSpriteTexture('rgba(255,60,60,1)', 'rgba(255,0,0,0)'),
+  red: createBloomSpriteTexture('rgba(220,24,30,1)', 'rgba(120,0,0,0)'),
   green: createBloomSpriteTexture('rgba(52,211,153,1)', 'rgba(16,185,129,0)'),
   cyan: createBloomSpriteTexture('rgba(56,189,248,1)', 'rgba(14,165,233,0)'),
-  amber: createBloomSpriteTexture('rgba(251,191,36,1)', 'rgba(245,158,11,0)'),
+  amber: createBloomSpriteTexture('rgba(185,28,34,1)', 'rgba(90,8,12,0)'),
   purple: createBloomSpriteTexture('rgba(217,70,239,1)', 'rgba(168,85,247,0)'),
-  chalk: createBloomSpriteTexture('rgba(253,234,234,1)', 'rgba(230,46,46,0)'),
+  chalk: createBloomSpriteTexture('rgba(220,210,210,1)', 'rgba(140,18,22,0)'),
 };
 
 export function createBloomHalo(tex: THREE.Texture, scale = 1.5, opacity = 0.72): THREE.Sprite {
@@ -115,12 +115,12 @@ export function createRoadTexture(): THREE.CanvasTexture {
         }
         ctx.stroke();
       }
-      // Side road lines
-      ctx.fillStyle = 'rgba(226,232,240,0.45)';
+      // Side road lines (weathered dark ash)
+      ctx.fillStyle = 'rgba(128,136,144,0.24)';
       ctx.fillRect(14, 0, 6, h);
       ctx.fillRect(w - 20, 0, 6, h);
-      // Dashed yellow centerline
-      ctx.fillStyle = '#eab308';
+      // Faded dark-slate dashed centerline (no yellow)
+      ctx.fillStyle = 'rgba(96,104,112,0.34)';
       for (let y = 20; y < h; y += 84) ctx.fillRect(w / 2 - 4, y, 8, 46);
     },
     1,
@@ -215,7 +215,7 @@ export function createHazardTexture(): THREE.CanvasTexture {
     128,
     128,
     (ctx, w, h) => {
-      ctx.fillStyle = '#eab308';
+      ctx.fillStyle = '#4a0d12';
       ctx.fillRect(0, 0, w, h);
       ctx.fillStyle = '#09090b';
       for (let i = -w; i < w * 2; i += 32) {
@@ -280,18 +280,18 @@ export function createIndustrialRoadTexture(): THREE.CanvasTexture {
       ctx.fillStyle = '#18181b';
       ctx.fillRect(0, 0, w, h);
       for (let y = 0; y < h; y += 32) {
-        ctx.fillStyle = (y / 32) % 2 === 0 ? '#eab308' : '#09090b';
+        ctx.fillStyle = (y / 32) % 2 === 0 ? '#451014' : '#09090b';
         ctx.fillRect(0, y, 16, 32);
         ctx.fillRect(w - 16, y, 16, 32);
       }
-      ctx.strokeStyle = 'rgba(148,163,184,0.14)';
+      ctx.strokeStyle = 'rgba(110,118,128,0.12)';
       for (let y = 0; y < h; y += 16) {
         ctx.beginPath();
         ctx.moveTo(20, y);
         ctx.lineTo(w - 20, y);
         ctx.stroke();
       }
-      ctx.fillStyle = '#22c55e';
+      ctx.fillStyle = '#5c1419';
       for (let y = 24; y < h; y += 64) ctx.fillRect(w / 2 - 3, y, 6, 28);
     },
     1,
@@ -577,25 +577,23 @@ export function createVoidFloorTexture(): THREE.CanvasTexture {
     256,
     256,
     (ctx, w, h) => {
-      ctx.fillStyle = '#0d071b';
+      ctx.fillStyle = '#09070d';
       ctx.fillRect(0, 0, w, h);
-      // Cosmic stardust & violet slate grain
       for (let i = 0; i < 700; i++) {
-        ctx.fillStyle = i % 5 === 0 ? 'rgba(250,204,21,0.08)' : 'rgba(192,132,252,0.05)';
+        ctx.fillStyle = i % 5 === 0 ? 'rgba(130,20,26,0.09)' : 'rgba(90,78,108,0.05)';
         ctx.fillRect((i * 83) % w, (i * 149) % h, 2, 2);
       }
-      // Gilded astral runic tiles
-      ctx.strokeStyle = '#25144a';
+      ctx.strokeStyle = '#181122';
       ctx.lineWidth = 6;
       ctx.strokeRect(3, 3, w - 6, h - 6);
-      ctx.strokeStyle = 'rgba(250,204,21,0.28)';
+      ctx.strokeStyle = 'rgba(128,18,24,0.26)';
       ctx.lineWidth = 2;
       ctx.strokeRect(18, 18, w - 36, h - 36);
-      ctx.strokeStyle = 'rgba(192,132,252,0.32)';
+      ctx.strokeStyle = 'rgba(100,82,122,0.22)';
       ctx.beginPath();
       ctx.arc(w / 2, h / 2, 24, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.fillStyle = 'rgba(250,204,21,0.16)';
+      ctx.fillStyle = 'rgba(120,16,20,0.22)';
       ctx.fillRect(w / 2 - 6, h / 2 - 6, 12, 12);
     },
     18
@@ -607,16 +605,15 @@ export function createVoidRoadTexture(): THREE.CanvasTexture {
     256,
     512,
     (ctx, w, h) => {
-      ctx.fillStyle = '#150b2b';
+      ctx.fillStyle = '#0c0910';
       ctx.fillRect(0, 0, w, h);
-      // Gilded celestial lane borders & violet pulse rails
-      ctx.fillStyle = '#eab308';
+      ctx.fillStyle = '#521015';
       ctx.fillRect(10, 0, 7, h);
       ctx.fillRect(w - 17, 0, 7, h);
-      ctx.fillStyle = '#c084fc';
+      ctx.fillStyle = '#2f203a';
       ctx.fillRect(23, 0, 4, h);
       ctx.fillRect(w - 27, 0, 4, h);
-      ctx.strokeStyle = 'rgba(216,180,254,0.24)';
+      ctx.strokeStyle = 'rgba(120,108,136,0.16)';
       ctx.lineWidth = 3;
       for (let y = 0; y < h; y += 32) {
         ctx.beginPath();
@@ -624,9 +621,9 @@ export function createVoidRoadTexture(): THREE.CanvasTexture {
         ctx.lineTo(w - 30, y);
         ctx.stroke();
       }
-      ctx.fillStyle = '#231247';
+      ctx.fillStyle = '#140f1c';
       ctx.fillRect(w / 2 - 12, 0, 24, h);
-      ctx.fillStyle = '#facc15';
+      ctx.fillStyle = '#6e141a';
       for (let y = 16; y < h; y += 64) {
         ctx.fillRect(w / 2 - 3, y, 6, 28);
       }
@@ -641,19 +638,18 @@ export function createVoidWallTexture(): THREE.CanvasTexture {
     256,
     256,
     (ctx, w, h) => {
-      ctx.fillStyle = '#190d30';
+      ctx.fillStyle = '#110d16';
       ctx.fillRect(0, 0, w, h);
       for (let y = 0; y < h; y += 32) {
-        ctx.fillStyle = y % 64 === 0 ? 'rgba(250,204,21,0.05)' : 'rgba(0,0,0,0.28)';
+        ctx.fillStyle = y % 64 === 0 ? 'rgba(130,22,28,0.06)' : 'rgba(0,0,0,0.32)';
         ctx.fillRect(0, y, w, 16);
       }
-      ctx.strokeStyle = '#0a0516';
+      ctx.strokeStyle = '#060409';
       ctx.lineWidth = 4;
       ctx.strokeRect(2, 2, w - 4, h - 4);
-      // Violet & gold astral vein trim
-      ctx.fillStyle = '#c084fc';
+      ctx.fillStyle = '#2f1e38';
       ctx.fillRect(0, h - 30, w, 10);
-      ctx.fillStyle = '#facc15';
+      ctx.fillStyle = '#691218';
       ctx.fillRect(0, h - 27, w, 4);
     },
     3
@@ -831,9 +827,9 @@ export function createTechPanelTexture(accentHex = '#38bdf8'): THREE.CanvasTextu
       ctx.fillStyle = y % 44 === 0 ? accentHex : 'rgba(148,163,184,0.3)';
       ctx.fillRect(32, y, 28 + ((y * 17) % 120), 6);
     }
-    ctx.fillStyle = '#22c55e';
+    ctx.fillStyle = '#7f1d1d';
     ctx.fillRect(w - 42, 32, 10, 10);
-    ctx.fillStyle = '#f59e0b';
+    ctx.fillStyle = '#b91c1c';
     ctx.fillRect(w - 42, 48, 10, 10);
   });
 }
@@ -1888,8 +1884,8 @@ export function createSimGridFloorTexture(
       }
 
       // Jagged concrete floor cracks
-      ctx.strokeStyle = 'rgba(2, 3, 5, 0.65)';
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = 'rgba(2, 3, 5, 0.72)';
+      ctx.lineWidth = 1.3;
       for (let c = 0; c < 18; c++) {
         let px = (c * 97 + 20) % w;
         let py = (c * 149 + 15) % h;
@@ -1901,6 +1897,30 @@ export function createSimGridFloorTexture(
           ctx.lineTo(px, py);
         }
         ctx.stroke();
+      }
+
+      // Dried dark blood splatters & smeared boot/drag residue baked into derelict flooring
+      for (let b = 0; b < 9; b++) {
+        const bx = (b * 139 + 47) % w;
+        const by = (b * 197 + 61) % h;
+        const br = 12 + (b % 4) * 10;
+        const bg = ctx.createRadialGradient(bx, by, 2, bx, by, br);
+        bg.addColorStop(0, b % 2 === 0 ? 'rgba(84, 8, 11, 0.52)' : 'rgba(54, 6, 8, 0.44)');
+        bg.addColorStop(0.6, 'rgba(42, 5, 7, 0.24)');
+        bg.addColorStop(1, 'rgba(30, 3, 4, 0)');
+        ctx.fillStyle = bg;
+        ctx.beginPath();
+        ctx.ellipse(bx, by, br * 1.25, br * 0.85, (b * 0.7) % Math.PI, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Fine arterial droplet specks around stains
+      for (let d = 0; d < 46; d++) {
+        const dx = (d * 173 + 29) % w;
+        const dy = (d * 107 + 83) % h;
+        ctx.fillStyle = d % 3 === 0 ? 'rgba(98, 10, 14, 0.46)' : 'rgba(52, 6, 9, 0.36)';
+        ctx.beginPath();
+        ctx.arc(dx, dy, 1.4 + (d % 3) * 0.9, 0, Math.PI * 2);
+        ctx.fill();
       }
     },
     repeatCount,
@@ -1961,6 +1981,17 @@ export function createSimLaneTexture(
           ctx.lineTo(cx, cy);
         }
         ctx.stroke();
+      }
+      // Faint dark blood drag streaks along tarmac lanes
+      for (let b = 0; b < 5; b++) {
+        const bx = 42 + ((b * 53) % (w - 84));
+        const by = (b * 109 + 30) % h;
+        const bg = ctx.createLinearGradient(bx, by, bx + 14, by + 76);
+        bg.addColorStop(0, 'rgba(72, 7, 10, 0)');
+        bg.addColorStop(0.45, 'rgba(78, 8, 12, 0.42)');
+        bg.addColorStop(1, 'rgba(42, 4, 6, 0)');
+        ctx.fillStyle = bg;
+        ctx.fillRect(bx, by, 14 + (b % 3) * 8, 76);
       }
     },
     1,
@@ -2046,11 +2077,33 @@ export function createSimWallTexture(baseCss: string, panelCss: string, _edgeCss
       ctx.fillRect(0, railY + 7, w, 4);
 
       // Crown molding shadow at top and baseboard at bottom
-      ctx.fillStyle = 'rgba(5, 8, 10, 0.78)';
+      ctx.fillStyle = 'rgba(5, 8, 10, 0.84)';
       ctx.fillRect(0, 0, w, 10);
       ctx.fillRect(0, h - 14, w, 14);
-      ctx.fillStyle = 'rgba(165, 174, 170, 0.14)';
+      ctx.fillStyle = 'rgba(130, 140, 138, 0.1)';
       ctx.fillRect(0, h - 15, w, 2);
+
+      // Dried blood runs & smeared horror residue dripping across plaster and chair rail
+      for (let b = 0; b < 7; b++) {
+        const bx = (b * 41 + 19) % w;
+        const by = Math.round(h * (0.28 + (b % 3) * 0.16));
+        const br = 8 + (b % 4) * 5;
+        const sg = ctx.createRadialGradient(bx, by, 1, bx, by, br);
+        sg.addColorStop(0, 'rgba(92, 9, 12, 0.56)');
+        sg.addColorStop(0.65, 'rgba(54, 6, 8, 0.28)');
+        sg.addColorStop(1, 'rgba(30, 4, 5, 0)');
+        ctx.fillStyle = sg;
+        ctx.beginPath();
+        ctx.arc(bx, by, br, 0, Math.PI * 2);
+        ctx.fill();
+        // Vertical blood drip tails
+        ctx.strokeStyle = b % 2 === 0 ? 'rgba(88, 9, 12, 0.54)' : 'rgba(52, 5, 8, 0.48)';
+        ctx.lineWidth = 1.4 + (b % 2) * 0.9;
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        ctx.lineTo(bx + ((b % 3) - 1) * 2, Math.min(h - 14, by + 28 + (b % 4) * 16));
+        ctx.stroke();
+      }
     },
     2,
     1
@@ -2132,14 +2185,23 @@ export function createSimCrateTexture(_baseCss: string, _edgeCss: string): THREE
       ctx.stroke();
 
       // Rusted iron corner plates
-      ctx.fillStyle = '#3b2b24';
+      ctx.fillStyle = '#2b1c1a';
       ctx.fillRect(0, 0, 26, 26);
       ctx.fillRect(w - 26, 0, 26, 26);
       ctx.fillRect(0, h - 26, 26, 26);
       ctx.fillRect(w - 26, h - 26, 26, 26);
 
+      // Dried blood stain along crate edge
+      const bGrad = ctx.createRadialGradient(w * 0.72, h * 0.34, 4, w * 0.72, h * 0.34, 42);
+      bGrad.addColorStop(0, 'rgba(94, 10, 14, 0.55)');
+      bGrad.addColorStop(1, 'rgba(40, 4, 6, 0)');
+      ctx.fillStyle = bGrad;
+      ctx.beginPath();
+      ctx.arc(w * 0.72, h * 0.34, 42, 0, Math.PI * 2);
+      ctx.fill();
+
       // Grime vignette
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
       ctx.fillRect(0, 0, w, h);
     },
     1,
@@ -2261,3 +2323,569 @@ export function getTacticalWeaponHullTexture(baseHex = 0x1a1e21, _accentHex = 0x
   weaponHullCache.set(key, tex);
   return tex;
 }
+
+const humanFaceCache = new Map<string, THREE.CanvasTexture>();
+const humanSkinCache = new Map<string, THREE.CanvasTexture>();
+const humanHairCache = new Map<string, THREE.CanvasTexture>();
+
+export function getHumanFaceTexture(variant: 'survivor' | 'admin'): THREE.CanvasTexture {
+  const key = `human_face_v1_${variant}`;
+  const cached = humanFaceCache.get(key);
+  if (cached) return cached;
+
+  const isAdmin = variant === 'admin';
+  const tex = makeCanvasTex(
+    512,
+    256,
+    (ctx, w, h) => {
+      // Base realistic warm human skin tone across full head UV
+      const baseGrad = ctx.createLinearGradient(0, 0, 0, h);
+      if (isAdmin) {
+        baseGrad.addColorStop(0, '#c89b7b');
+        baseGrad.addColorStop(0.5, '#d7a987');
+        baseGrad.addColorStop(1, '#b58362');
+      } else {
+        baseGrad.addColorStop(0, '#cf9e7e');
+        baseGrad.addColorStop(0.5, '#deb08e');
+        baseGrad.addColorStop(1, '#ba8868');
+      }
+      ctx.fillStyle = baseGrad;
+      ctx.fillRect(0, 0, w, h);
+
+      // Subtle warm subsurface skin blush & natural pore/tone variation
+      for (let i = 0; i < 420; i++) {
+        const px = (i * 73 + 17) % w;
+        const py = (i * 41 + 11) % h;
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(182, 118, 86, 0.045)' : 'rgba(255, 224, 198, 0.04)';
+        ctx.fillRect(px, py, 2 + (i % 3), 2);
+      }
+
+      // Hairline base wrap covering crown, temples, and back of head (u = 0.25 is +Z front face)
+      const cx = w * 0.25; // 128px
+      const hairBase = isAdmin ? '#18181b' : '#2d1e16';
+      const hairLight = isAdmin ? '#373a42' : '#4a3224';
+
+      // Fill back & upper crown scalp so zero bald skin seams show through sculpted hair locks
+      ctx.fillStyle = hairBase;
+      ctx.fillRect(0, 0, w, h * 0.29);
+      ctx.fillRect(w * 0.56, 0, w * 0.44, h * 0.68);
+      ctx.fillRect(0, 0, w * 0.02, h * 0.62);
+
+      // Natural curved hairline framing the forehead & tapered sideburns
+      ctx.beginPath();
+      ctx.moveTo(0, h * 0.6);
+      ctx.quadraticCurveTo(w * 0.075, h * 0.56, w * 0.112, h * 0.47);
+      ctx.quadraticCurveTo(w * 0.125, h * 0.34, cx, h * 0.31);
+      ctx.quadraticCurveTo(w * 0.375, h * 0.34, w * 0.388, h * 0.47);
+      ctx.quadraticCurveTo(w * 0.425, h * 0.56, w * 0.56, h * 0.66);
+      ctx.lineTo(w, h * 0.66);
+      ctx.lineTo(w, 0);
+      ctx.lineTo(0, 0);
+      ctx.closePath();
+      ctx.fillStyle = hairBase;
+      ctx.fill();
+
+      // Fine hair strands along hairline & sideburns
+      ctx.strokeStyle = hairLight;
+      ctx.lineWidth = 1.2;
+      for (let s = 0; s < 64; s++) {
+        const sx = (s / 64) * w;
+        ctx.beginPath();
+        ctx.moveTo(sx, 0);
+        ctx.lineTo(sx + (s % 2 === 0 ? 4 : -4), h * 0.28);
+        ctx.stroke();
+      }
+
+      // Sculpted facial light & shadow (forehead highlight, cheekbone contour, hollow under cheeks)
+      const browGlow = ctx.createRadialGradient(cx, h * 0.37, 4, cx, h * 0.37, 42);
+      browGlow.addColorStop(0, 'rgba(255, 232, 210, 0.28)');
+      browGlow.addColorStop(1, 'rgba(255, 232, 210, 0)');
+      ctx.fillStyle = browGlow;
+      ctx.fillRect(cx - 50, h * 0.28, 100, 44);
+
+      // Soft cheekbone warmth & angular male jawline contouring
+      [-1, 1].forEach((side) => {
+        const chx = cx + side * 34;
+        const cheekWarm = ctx.createRadialGradient(chx, h * 0.55, 3, chx, h * 0.55, 24);
+        cheekWarm.addColorStop(0, 'rgba(212, 130, 104, 0.22)');
+        cheekWarm.addColorStop(1, 'rgba(212, 130, 104, 0)');
+        ctx.fillStyle = cheekWarm;
+        ctx.beginPath();
+        ctx.arc(chx, h * 0.55, 24, 0, Math.PI * 2);
+        ctx.fill();
+
+        const jawShade = ctx.createRadialGradient(cx + side * 44, h * 0.66, 4, cx + side * 44, h * 0.66, 26);
+        jawShade.addColorStop(0, 'rgba(92, 54, 38, 0.24)');
+        jawShade.addColorStop(1, 'rgba(92, 54, 38, 0)');
+        ctx.fillStyle = jawShade;
+        ctx.beginPath();
+        ctx.arc(cx + side * 44, h * 0.66, 26, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // Handsome groomed stubble / short sculpted beard along jaw & chin
+      const stubbleGrad = ctx.createRadialGradient(cx, h * 0.72, 12, cx, h * 0.71, 64);
+      stubbleGrad.addColorStop(0, isAdmin ? 'rgba(26, 22, 20, 0.42)' : 'rgba(56, 38, 28, 0.26)');
+      stubbleGrad.addColorStop(0.68, isAdmin ? 'rgba(26, 22, 20, 0.26)' : 'rgba(56, 38, 28, 0.14)');
+      stubbleGrad.addColorStop(1, 'rgba(26, 22, 20, 0)');
+      ctx.fillStyle = stubbleGrad;
+      ctx.beginPath();
+      ctx.ellipse(cx, h * 0.72, 56, 34, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Fine stubble stippling along jaw & upper lip
+      ctx.fillStyle = isAdmin ? 'rgba(22, 18, 16, 0.34)' : 'rgba(52, 36, 26, 0.22)';
+      for (let i = 0; i < 240; i++) {
+        const ang = (i * 2.39996) % (Math.PI * 2);
+        const rad = Math.sqrt((i + 1) / 240);
+        const sx = cx + Math.cos(ang) * 46 * rad;
+        const sy = h * 0.72 + Math.sin(ang) * 24 * rad;
+        if (sy > h * 0.59 && Math.abs(sx - cx) < 48) {
+          ctx.fillRect(sx, sy, 1.4, 1.4);
+        }
+      }
+
+      // Nose bridge highlight & subtle nostril shading
+      const noseGrad = ctx.createLinearGradient(cx - 10, h * 0.45, cx + 10, h * 0.45);
+      noseGrad.addColorStop(0, 'rgba(116, 72, 52, 0.26)');
+      noseGrad.addColorStop(0.5, 'rgba(255, 232, 210, 0.32)');
+      noseGrad.addColorStop(1, 'rgba(116, 72, 52, 0.26)');
+      ctx.fillStyle = noseGrad;
+      ctx.fillRect(cx - 8, h * 0.44, 16, h * 0.13);
+
+      ctx.fillStyle = 'rgba(104, 62, 46, 0.32)';
+      ctx.beginPath();
+      ctx.ellipse(cx, h * 0.575, 11, 3.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Expressive detailed eyes + crisp masculine eyebrows
+      [-1, 1].forEach((side) => {
+        const ex = cx + side * 24;
+        const ey = h * 0.468;
+
+        // Subtle orbital socket depth
+        const sockGrad = ctx.createRadialGradient(ex, ey, 3, ex, ey, 17);
+        sockGrad.addColorStop(0, 'rgba(98, 58, 42, 0.28)');
+        sockGrad.addColorStop(1, 'rgba(98, 58, 42, 0)');
+        ctx.fillStyle = sockGrad;
+        ctx.beginPath();
+        ctx.ellipse(ex, ey, 18, 12, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Almond eye white (sclera)
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(ex - 11, ey + 0.5);
+        ctx.quadraticCurveTo(ex, ey - 6.8, ex + 11, ey + 0.5);
+        ctx.quadraticCurveTo(ex, ey + 5.6, ex - 11, ey + 0.5);
+        ctx.closePath();
+        ctx.fillStyle = '#ebe6df';
+        ctx.fill();
+        ctx.clip();
+
+        // Detailed Iris (steel-blue-hazel for survivor, piercing warm amber-steel for admin)
+        const irisGrad = ctx.createRadialGradient(ex, ey, 1, ex, ey, 5.4);
+        if (isAdmin) {
+          irisGrad.addColorStop(0, '#c89b52');
+          irisGrad.addColorStop(0.55, '#8a5d2a');
+          irisGrad.addColorStop(1, '#26180d');
+        } else {
+          irisGrad.addColorStop(0, '#6a8fa8');
+          irisGrad.addColorStop(0.55, '#3b596e');
+          irisGrad.addColorStop(1, '#18242e');
+        }
+        ctx.fillStyle = irisGrad;
+        ctx.beginPath();
+        ctx.arc(ex, ey - 0.3, 5.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Pupil
+        ctx.fillStyle = '#090b0d';
+        ctx.beginPath();
+        ctx.arc(ex, ey - 0.3, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Crisp specular catchlight
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+        ctx.beginPath();
+        ctx.arc(ex + 1.8, ey - 1.9, 1.35, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // Defined upper lash line & eyelid crease
+        ctx.strokeStyle = '#1b1412';
+        ctx.lineWidth = 2.1;
+        ctx.beginPath();
+        ctx.moveTo(ex - 11.5, ey + 0.5);
+        ctx.quadraticCurveTo(ex, ey - 7.0, ex + 11.5, ey + 0.5);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(92, 54, 40, 0.55)';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(ex - 10, ey - 5.5);
+        ctx.quadraticCurveTo(ex, ey - 9.8, ex + 10, ey - 5.2);
+        ctx.stroke();
+
+        // Strong shaped eyebrows (slightly angled for determined heroic expression)
+        ctx.fillStyle = isAdmin ? '#171618' : '#2a1b13';
+        ctx.beginPath();
+        ctx.moveTo(ex - side * 12, ey - 11.5);
+        ctx.quadraticCurveTo(ex, ey - 15.8, ex + side * 13.5, ey - 10.5);
+        ctx.quadraticCurveTo(ex, ey - 11.8, ex - side * 12, ey - 8.2);
+        ctx.closePath();
+        ctx.fill();
+      });
+
+      // Natural sculpted lips (confident composed expression)
+      const mouthY = h * 0.642;
+      ctx.fillStyle = '#9f6356';
+      ctx.beginPath();
+      ctx.moveTo(cx - 17, mouthY);
+      ctx.quadraticCurveTo(cx - 6, mouthY - 4.2, cx, mouthY - 2.4);
+      ctx.quadraticCurveTo(cx + 6, mouthY - 4.2, cx + 17, mouthY);
+      ctx.quadraticCurveTo(cx, mouthY + 2.2, cx - 17, mouthY);
+      ctx.fill();
+
+      ctx.fillStyle = '#b47466';
+      ctx.beginPath();
+      ctx.moveTo(cx - 15, mouthY + 0.6);
+      ctx.quadraticCurveTo(cx, mouthY + 6.4, cx + 15, mouthY + 0.6);
+      ctx.quadraticCurveTo(cx, mouthY + 2.4, cx - 15, mouthY + 0.6);
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(64, 30, 24, 0.68)';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(cx - 16.5, mouthY + 0.2);
+      ctx.quadraticCurveTo(cx, mouthY + 1.6, cx + 16.5, mouthY + 0.2);
+      ctx.stroke();
+
+      // Subtle heroic battle scar (brow scar for admin, faint cheekbone graze for survivor)
+      if (isAdmin) {
+        ctx.strokeStyle = 'rgba(136, 62, 56, 0.58)';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.moveTo(cx + 28, h * 0.37);
+        ctx.lineTo(cx + 21, h * 0.52);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(232, 194, 174, 0.45)';
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.moveTo(cx + 29, h * 0.37);
+        ctx.lineTo(cx + 22, h * 0.52);
+        ctx.stroke();
+      } else {
+        // Subtle grime smudge & tiny cheekbone scratch for survival realism
+        const grime = ctx.createRadialGradient(cx - 32, h * 0.58, 2, cx - 32, h * 0.58, 16);
+        grime.addColorStop(0, 'rgba(42, 34, 28, 0.22)');
+        grime.addColorStop(1, 'rgba(42, 34, 28, 0)');
+        ctx.fillStyle = grime;
+        ctx.beginPath();
+        ctx.arc(cx - 32, h * 0.58, 16, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    },
+    1,
+    1
+  );
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  humanFaceCache.set(key, tex);
+  return tex;
+}
+
+export function getHumanSkinTexture(variant: 'survivor' | 'admin'): THREE.CanvasTexture {
+  const key = `human_skin_v1_${variant}`;
+  const cached = humanSkinCache.get(key);
+  if (cached) return cached;
+
+  const isAdmin = variant === 'admin';
+  const tex = makeCanvasTex(
+    128,
+    128,
+    (ctx, w, h) => {
+      ctx.fillStyle = isAdmin ? '#cfa080' : '#d6a685';
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 240; i++) {
+        const x = (i * 47 + 9) % w;
+        const y = (i * 31 + 13) % h;
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(148, 92, 68, 0.08)' : 'rgba(255, 232, 212, 0.06)';
+        ctx.fillRect(x, y, 3, 2);
+      }
+    },
+    1,
+    1
+  );
+  humanSkinCache.set(key, tex);
+  return tex;
+}
+
+export function getHumanHairTexture(variant: 'survivor' | 'admin'): THREE.CanvasTexture {
+  const key = `human_hair_v1_${variant}`;
+  const cached = humanHairCache.get(key);
+  if (cached) return cached;
+
+  const isAdmin = variant === 'admin';
+  const tex = makeCanvasTex(
+    128,
+    128,
+    (ctx, w, h) => {
+      ctx.fillStyle = isAdmin ? '#141418' : '#2b1c14';
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 160; i++) {
+        const x = (i * 19) % w;
+        const streak = isAdmin
+          ? i % 11 === 0
+            ? 'rgba(175, 184, 198, 0.24)'
+            : i % 2 === 0
+              ? 'rgba(54, 58, 68, 0.42)'
+              : 'rgba(8, 8, 12, 0.48)'
+          : i % 3 === 0
+            ? 'rgba(104, 70, 48, 0.38)'
+            : 'rgba(20, 12, 8, 0.44)';
+        ctx.strokeStyle = streak;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.bezierCurveTo(x + 4, h * 0.33, x - 4, h * 0.66, x + 2, h);
+        ctx.stroke();
+      }
+    },
+    2,
+    2
+  );
+  humanHairCache.set(key, tex);
+  return tex;
+}
+
+export type HorrorBloodVariant = 'splatter' | 'drag' | 'handprint' | 'pool';
+const horrorBloodDecalCache = new Map<HorrorBloodVariant, THREE.CanvasTexture>();
+
+export function getHorrorBloodDecalTexture(variant: HorrorBloodVariant): THREE.CanvasTexture {
+  const cached = horrorBloodDecalCache.get(variant);
+  if (cached) return cached;
+
+  const tex = makeCanvasTex(
+    256,
+    256,
+    (ctx, w, h) => {
+      ctx.clearRect(0, 0, w, h);
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+
+      if (variant === 'pool') {
+        // Glossy coagulated blood pool with darker clotted center & perimeter spray
+        const base = ctx.createRadialGradient(cx, cy, 8, cx, cy, 102);
+        base.addColorStop(0, 'rgba(42, 2, 4, 0.96)');
+        base.addColorStop(0.45, 'rgba(98, 7, 11, 0.92)');
+        base.addColorStop(0.78, 'rgba(122, 11, 15, 0.68)');
+        base.addColorStop(1, 'rgba(72, 5, 7, 0)');
+        ctx.fillStyle = base;
+        ctx.beginPath();
+        for (let i = 0; i <= 32; i++) {
+          const a = (i / 32) * Math.PI * 2;
+          const r = 74 + Math.sin(a * 3 + 0.6) * 14 + Math.cos(a * 5) * 9 + Math.sin(a * 7) * 5;
+          const px = cx + Math.cos(a) * r;
+          const py = cy + Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+
+        // Perimeter droplets
+        for (let i = 0; i < 26; i++) {
+          const a = (i / 26) * Math.PI * 2 + (i % 3) * 0.17;
+          const dist = 84 + (i % 5) * 9;
+          const rx = 2.5 + (i % 4) * 1.4;
+          const ry = 1.8 + (i % 3) * 1.1;
+          ctx.save();
+          ctx.translate(cx + Math.cos(a) * dist, cy + Math.sin(a) * dist);
+          ctx.rotate(a);
+          ctx.fillStyle = i % 2 === 0 ? 'rgba(116, 9, 13, 0.88)' : 'rgba(58, 4, 6, 0.85)';
+          ctx.beginPath();
+          ctx.ellipse(0, 0, rx * 1.5, ry, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      } else if (variant === 'splatter') {
+        // Violent directional arterial burst & streak spray
+        const core = ctx.createRadialGradient(cx - 10, cy - 6, 4, cx, cy, 56);
+        core.addColorStop(0, 'rgba(64, 4, 7, 0.95)');
+        core.addColorStop(0.55, 'rgba(132, 11, 16, 0.88)');
+        core.addColorStop(1, 'rgba(80, 6, 9, 0)');
+        ctx.fillStyle = core;
+        ctx.beginPath();
+        ctx.ellipse(cx - 8, cy - 4, 48, 34, 0.35, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Radial streaks & whip droplets
+        for (let i = 0; i < 36; i++) {
+          const a = (i * 0.43) % (Math.PI * 2);
+          const len = 36 + (i % 7) * 14;
+          const startR = 16 + (i % 4) * 8;
+          ctx.strokeStyle = i % 3 === 0 ? 'rgba(138, 12, 17, 0.86)' : 'rgba(72, 5, 8, 0.82)';
+          ctx.lineWidth = 1.4 + (i % 4) * 1.1;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(a) * startR, cy + Math.sin(a) * startR);
+          ctx.lineTo(cx + Math.cos(a) * (startR + len), cy + Math.sin(a) * (startR + len));
+          ctx.stroke();
+
+          ctx.fillStyle = 'rgba(124, 10, 14, 0.84)';
+          ctx.beginPath();
+          ctx.arc(cx + Math.cos(a) * (startR + len + 7), cy + Math.sin(a) * (startR + len + 7), 1.8 + (i % 3) * 1.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (variant === 'drag') {
+        // Smeared dragged-body blood trail with parallel claw/finger streaks
+        const dragGrad = ctx.createLinearGradient(cx, 18, cx, h - 18);
+        dragGrad.addColorStop(0, 'rgba(72, 5, 8, 0)');
+        dragGrad.addColorStop(0.18, 'rgba(116, 9, 13, 0.86)');
+        dragGrad.addColorStop(0.55, 'rgba(84, 6, 9, 0.78)');
+        dragGrad.addColorStop(0.88, 'rgba(112, 9, 13, 0.46)');
+        dragGrad.addColorStop(1, 'rgba(64, 4, 6, 0)');
+        ctx.fillStyle = dragGrad;
+        ctx.beginPath();
+        ctx.moveTo(cx - 46, 28);
+        ctx.bezierCurveTo(cx - 58, 92, cx - 34, 168, cx - 22, h - 22);
+        ctx.lineTo(cx + 26, h - 20);
+        ctx.bezierCurveTo(cx + 38, 164, cx + 52, 90, cx + 44, 24);
+        ctx.closePath();
+        ctx.fill();
+
+        // Dark finger/heel scrape grooves down the smear
+        for (let s = -2; s <= 2; s++) {
+          ctx.strokeStyle = s % 2 === 0 ? 'rgba(38, 2, 4, 0.75)' : 'rgba(142, 14, 18, 0.52)';
+          ctx.lineWidth = 4 + (Math.abs(s) % 2) * 2;
+          ctx.beginPath();
+          ctx.moveTo(cx + s * 14, 26);
+          ctx.bezierCurveTo(cx + s * 16 - 6, 104, cx + s * 11 + 8, 174, cx + s * 8, h - 24);
+          ctx.stroke();
+        }
+      } else {
+        // Desperate bloody handprint + claw slide trails for walls & doorways
+        const palm = ctx.createRadialGradient(cx, cy + 16, 6, cx, cy + 16, 38);
+        palm.addColorStop(0, 'rgba(86, 6, 9, 0.94)');
+        palm.addColorStop(0.7, 'rgba(126, 11, 16, 0.82)');
+        palm.addColorStop(1, 'rgba(72, 5, 8, 0)');
+        ctx.fillStyle = palm;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy + 18, 34, 30, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 4 splayed fingers + thumb + downward blood slide streaks
+        const fingers = [
+          { x: cx - 34, y: cy - 2, tx: cx - 44, ty: cy - 30, w: 11 },
+          { x: cx - 19, y: cy - 12, tx: cx - 26, ty: cy - 66, w: 11 },
+          { x: cx - 2, y: cy - 16, tx: cx - 3, ty: cy - 76, w: 12 },
+          { x: cx + 15, y: cy - 12, tx: cx + 21, ty: cy - 68, w: 11 },
+          { x: cx + 30, y: cy - 3, tx: cx + 40, ty: cy - 46, w: 10 },
+        ];
+        for (const f of fingers) {
+          ctx.strokeStyle = 'rgba(116, 9, 13, 0.9)';
+          ctx.lineWidth = f.w;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(f.x, f.y);
+          ctx.lineTo(f.tx, f.ty);
+          ctx.stroke();
+
+          // Downward smeared claw/blood drip under each finger
+          const dg = ctx.createLinearGradient(f.tx, f.ty, f.tx, f.ty + 115);
+          dg.addColorStop(0, 'rgba(118, 9, 13, 0.78)');
+          dg.addColorStop(0.6, 'rgba(74, 5, 8, 0.45)');
+          dg.addColorStop(1, 'rgba(42, 3, 5, 0)');
+          ctx.strokeStyle = dg;
+          ctx.lineWidth = Math.max(3, f.w * 0.48);
+          ctx.beginPath();
+          ctx.moveTo(f.tx, f.ty + 4);
+          ctx.lineTo(f.tx + (f.x - cx) * 0.08, Math.min(h - 10, f.ty + 115));
+          ctx.stroke();
+        }
+      }
+    },
+    1,
+    1
+  );
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  horrorBloodDecalCache.set(variant, tex);
+  return tex;
+}
+
+let cachedRealisticWoodTex: THREE.CanvasTexture | null = null;
+export function getRealisticWoodTexture(): THREE.CanvasTexture {
+  if (cachedRealisticWoodTex) return cachedRealisticWoodTex;
+  const tex = makeCanvasTex(
+    128,
+    128,
+    (ctx, w, h) => {
+      // Deep oiled dark walnut stock wood with realistic grain & combat scratches
+      const base = ctx.createLinearGradient(0, 0, w, 0);
+      base.addColorStop(0, '#2c190f');
+      base.addColorStop(0.5, '#3b2214');
+      base.addColorStop(1, '#26150c');
+      ctx.fillStyle = base;
+      ctx.fillRect(0, 0, w, h);
+
+      for (let y = 0; y < h; y += 2) {
+        const wave = Math.sin(y * 0.14) * 6;
+        ctx.strokeStyle = y % 6 === 0 ? 'rgba(18, 9, 5, 0.46)' : 'rgba(92, 54, 30, 0.24)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.bezierCurveTo(w * 0.33, y + wave, w * 0.66, y - wave, w, y);
+        ctx.stroke();
+      }
+      // Subtle nicks & oil patina
+      for (let i = 0; i < 40; i++) {
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(12, 6, 3, 0.35)' : 'rgba(130, 84, 52, 0.16)';
+        ctx.fillRect((i * 37) % w, (i * 53) % h, 4 + (i % 8), 1);
+      }
+    },
+    2,
+    2
+  );
+  cachedRealisticWoodTex = tex;
+  return tex;
+}
+
+let cachedStippledGripTex: THREE.CanvasTexture | null = null;
+export function getStippledGripTexture(): THREE.CanvasTexture {
+  if (cachedStippledGripTex) return cachedStippledGripTex;
+  const tex = makeCanvasTex(
+    64,
+    64,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#14171a';
+      ctx.fillRect(0, 0, w, h);
+      // Diamond polymer checkering pattern
+      ctx.strokeStyle = 'rgba(4, 6, 8, 0.85)';
+      ctx.lineWidth = 1.1;
+      for (let i = -w; i < w * 2; i += 6) {
+        ctx.beginPath();
+        ctx.moveTo(i, 0);
+        ctx.lineTo(i + h, h);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(i, h);
+        ctx.lineTo(i + h, 0);
+        ctx.stroke();
+      }
+      for (let y = 2; y < h; y += 6) {
+        for (let x = 2; x < w; x += 6) {
+          ctx.fillStyle = 'rgba(96, 104, 112, 0.22)';
+          ctx.fillRect(x, y, 2, 2);
+        }
+      }
+    },
+    3,
+    3
+  );
+  cachedStippledGripTex = tex;
+  return tex;
+}
+
+

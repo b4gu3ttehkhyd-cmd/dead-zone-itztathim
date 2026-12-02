@@ -115,7 +115,6 @@ import { DeadZoneEngine } from '../game/engine';
 import { buildWeaponViewmodel, WeaponViewRig } from '../game/models';
 import { isEmbeddedIframe, launchFullScreenGame, preloadStandaloneBundle, getLastBlobUrl } from '../utils/fullscreenTab';
 import { AdminDevBadge } from './AdminDevBadge';
-import { AdminDevMenu } from './AdminDevMenu';
 import { PlayerTitleBadge, PlayerTitleBadges } from './PlayerTitleBadge';
 import { PWAInstallButton } from './PWAInstallButton';
 import { TesterBadge } from './TesterBadge';
@@ -572,7 +571,7 @@ const CamoPreviewStage: React.FC<{
   );
 };
 
-export const Modals: React.FC<ModalsProps> = ({
+const ModalsInner: React.FC<ModalsProps> = ({
   hud,
   engine,
   uiScale,
@@ -2164,7 +2163,7 @@ export const Modals: React.FC<ModalsProps> = ({
         <div className="safe-pad fixed inset-0 z-30 flex items-center justify-center bg-[#0a0e11]/82 sm:p-4">
           <div
             style={menuCardStyle}
-            className="custom-scroll max-h-[92dvh] w-full max-w-md overflow-y-auto border border-[rgba(188,198,194,0.30)] bg-[#0a0e11]/96 p-4 text-center shadow-2xl backdrop-blur-sm sm:p-6"
+            className="custom-scroll max-h-[92dvh] w-full max-w-md overflow-y-auto border border-[rgba(188,198,194,0.30)] bg-[#0a0e11]/96 p-4 text-center shadow-2xl sm:p-6"
           >
             <div className="font-mono text-[10px] font-bold tracking-[0.16em] text-[#c95656] uppercase">
               [ SIMULATION HALTED ]
@@ -4191,7 +4190,7 @@ export const Modals: React.FC<ModalsProps> = ({
       {/* SQUAD ROOM CODE ENTRY MODAL FOR REGULAR OPERATORS */}
       {selectedSquadForCodeEntry && (
         <div
-          className="safe-pad fixed inset-0 z-50 flex items-center justify-center bg-[#0a0e11]/88 backdrop-blur-sm sm:p-4"
+          className="safe-pad fixed inset-0 z-50 flex items-center justify-center bg-[#0a0e11]/92 sm:p-4"
           onClick={() => setSelectedSquadForCodeEntry(null)}
         >
           <div
@@ -4292,7 +4291,7 @@ export const Modals: React.FC<ModalsProps> = ({
 
         return (
           <div
-            className="safe-pad pointer-events-auto fixed inset-0 z-[75] flex items-center justify-center bg-[#0a0e11]/90 backdrop-blur-sm sm:p-5"
+            className="safe-pad pointer-events-auto fixed inset-0 z-[75] flex items-center justify-center bg-[#0a0e11]/94 sm:p-5"
             onClick={() => setTitlePickerOpen(false)}
           >
             <div
@@ -4665,7 +4664,7 @@ export const Modals: React.FC<ModalsProps> = ({
           <div
             style={menuCardStyle}
             onClick={(e) => e.stopPropagation()}
-            className="custom-scroll max-h-[92dvh] w-full max-w-2xl overflow-y-auto border border-[rgba(188,198,194,0.30)] bg-[#0a0e11]/98 p-4 text-left shadow-2xl backdrop-blur-sm sm:p-6"
+            className="custom-scroll max-h-[92dvh] w-full max-w-2xl overflow-y-auto border border-[rgba(188,198,194,0.30)] bg-[#0a0e11]/98 p-4 text-left shadow-2xl sm:p-6"
           >
             <div className="flex items-start justify-between gap-4 border-b border-[rgba(188,198,194,0.17)] pb-4">
               <div>
@@ -4938,20 +4937,21 @@ export const Modals: React.FC<ModalsProps> = ({
         onClose={() => setBugFixesModalOpen(false)}
         menuScale={uiScale.menuScale}
       />
-
-      {/* EXCLUSIVE ADMIN DEVELOPER CONSOLE (Itztathim Account Only) */}
-      <AdminDevMenu
-        hud={hud}
-        engine={engine}
-        profileName={profile?.usernameKey || profile?.displayName}
-        profileUid={profile?.uid ?? null}
-        leaderboard={leaderboard}
-        onRemoveLeaderboardScore={onRemoveLeaderboardScore}
-        cloudVersion={cloudVersion}
-        onPublishCloudVersion={onPublishCloudVersion}
-        onPreviewWrongUpdate={onPreviewWrongUpdate}
-        menuScale={uiScale.menuScale}
-      />
     </>
   );
 };
+
+export const Modals = React.memo(ModalsInner, (prev, next) => {
+  // During active gameplay with no co-op pause overlay, Modals renders nothing; skip 4,900-line re-renders on every HUD tick.
+  if (
+    prev.hud.screen === 'playing' &&
+    next.hud.screen === 'playing' &&
+    !prev.hud.coop.pausedBy &&
+    !next.hud.coop.pausedBy &&
+    prev.customizingMobileHud === next.customizingMobileHud &&
+    prev.engine === next.engine
+  ) {
+    return true;
+  }
+  return false;
+});

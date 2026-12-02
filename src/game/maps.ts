@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { MapStage } from './config';
 import {
   AABB3D,
@@ -16,6 +17,7 @@ import {
   createSimLaneTexture,
   createSimRoofTexture,
   createSimWallTexture,
+  getHorrorBloodDecalTexture,
 } from './textures';
 
 export interface ObstacleBox {
@@ -1050,78 +1052,78 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     metalness: 0.48,
   });
   const chalkMat = new THREE.MeshStandardMaterial({
-    color: 0xc9c4b4,
-    emissive: 0x242018,
-    emissiveIntensity: 0.14,
-    roughness: 0.72,
+    color: 0x7a8082,
+    emissive: 0x101315,
+    emissiveIntensity: 0.1,
+    roughness: 0.82,
     metalness: 0.12,
   });
-  const crimsonEmissiveMat = new THREE.MeshBasicMaterial({ color: 0x9e2222 });
+  const crimsonEmissiveMat = new THREE.MeshBasicMaterial({ color: 0x99161b });
   const sconceBracketMat = new THREE.MeshStandardMaterial({
-    color: 0x181b1c,
-    roughness: 0.58,
-    metalness: 0.74,
+    color: 0x131618,
+    roughness: 0.62,
+    metalness: 0.72,
   });
-  const sconceBulbMat = new THREE.MeshBasicMaterial({ color: 0xf2ebd6 });
+  const sconceBulbMat = new THREE.MeshBasicMaterial({ color: 0x9ab0b2 });
   const simGlassMat = new THREE.MeshStandardMaterial({
-    color: 0x3b484a,
-    emissive: 0x0e1416,
-    emissiveIntensity: 0.12,
-    roughness: 0.42,
-    metalness: 0.12,
+    color: 0x20292c,
+    emissive: 0x070c0e,
+    emissiveIntensity: 0.1,
+    roughness: 0.45,
+    metalness: 0.14,
     transparent: true,
-    opacity: 0.36,
+    opacity: 0.38,
   });
   const simCrateMat = new THREE.MeshStandardMaterial({
-    map: prepTex(createSimCrateTexture('#2b241d', '#3a2b24')),
-    roughness: 0.86,
+    map: prepTex(createSimCrateTexture('#1b1613', '#2a1816')),
+    roughness: 0.88,
     metalness: 0.18,
-    envMapIntensity: 0.22,
+    envMapIntensity: 0.16,
   });
 
-  // Derelict damp plaster, wainscoting & aged concrete PBR materials
+  // Derelict damp plaster, wainscoting & aged concrete PBR materials (deep dark horror palette)
   const concreteMat = new THREE.MeshStandardMaterial({
-    map: prepTex(createSimWallTexture('#363e3f', '#1d2427', '#14191c')),
-    roughness: 0.92,
+    map: prepTex(createSimWallTexture('#202628', '#121618', '#0a0d0f')),
+    roughness: 0.93,
     metalness: 0.06,
-    envMapIntensity: 0.14,
+    envMapIntensity: 0.1,
   });
   const darkConcreteMat = new THREE.MeshStandardMaterial({
-    map: prepTex(createSimRoofTexture('#161c1f', '#22282b')),
-    roughness: 0.9,
+    map: prepTex(createSimRoofTexture('#0e1214', '#161b1e')),
+    roughness: 0.92,
     metalness: 0.1,
-    envMapIntensity: 0.14,
+    envMapIntensity: 0.1,
   });
-  const corrugatedSteelMat = new THREE.MeshStandardMaterial({ color: 0x202627, roughness: 0.8, metalness: 0.32, envMapIntensity: 0.18 });
+  const corrugatedSteelMat = new THREE.MeshStandardMaterial({ color: 0x161b1d, roughness: 0.82, metalness: 0.34, envMapIntensity: 0.14 });
   const asphaltMat = new THREE.MeshStandardMaterial({
-    map: prepTex(createSimLaneTexture('#090d0f', '#12171a', '#1b2024', 10)),
+    map: prepTex(createSimLaneTexture('#070a0c', '#0f1316', '#161b1e', 10)),
     roughness: 0.9,
     metalness: 0.08,
-    envMapIntensity: 0.08,
+    envMapIntensity: 0.06,
   });
-  const sandbagMat = new THREE.MeshStandardMaterial({ color: 0x454136, roughness: 0.95, metalness: 0.03, envMapIntensity: 0.14 });
-  const refinerySteelMat = new THREE.MeshStandardMaterial({ color: 0x2e343d, roughness: 0.54, metalness: 0.52, envMapIntensity: 0.3 });
-  const hazardAmberMat = new THREE.MeshStandardMaterial({ color: 0xd99b10, roughness: 0.46, metalness: 0.4, envMapIntensity: 0.34 });
-  const gratingDeckMat = new THREE.MeshStandardMaterial({ color: 0x1f242a, roughness: 0.58, metalness: 0.5, envMapIntensity: 0.28 });
-  const labConcreteMat = new THREE.MeshStandardMaterial({ color: 0x465160, roughness: 0.72, metalness: 0.18, envMapIntensity: 0.36 });
+  const sandbagMat = new THREE.MeshStandardMaterial({ color: 0x24221f, roughness: 0.95, metalness: 0.03, envMapIntensity: 0.1 });
+  const refinerySteelMat = new THREE.MeshStandardMaterial({ color: 0x1b1f25, roughness: 0.58, metalness: 0.52, envMapIntensity: 0.22 });
+  const hazardAmberMat = new THREE.MeshStandardMaterial({ color: 0x2e1215, roughness: 0.56, metalness: 0.42, envMapIntensity: 0.24 });
+  const gratingDeckMat = new THREE.MeshStandardMaterial({ color: 0x15191e, roughness: 0.62, metalness: 0.48, envMapIntensity: 0.2 });
+  const labConcreteMat = new THREE.MeshStandardMaterial({ color: 0x232a31, roughness: 0.78, metalness: 0.16, envMapIntensity: 0.22 });
   const labGlassMat = new THREE.MeshStandardMaterial({
-    color: 0x7dd3fc,
-    emissive: 0x0e4f6e,
-    emissiveIntensity: 0.32,
-    roughness: 0.14,
-    metalness: 0.3,
+    color: 0x1f2f34,
+    emissive: 0x071216,
+    emissiveIntensity: 0.22,
+    roughness: 0.22,
+    metalness: 0.24,
     transparent: true,
-    opacity: 0.34,
+    opacity: 0.38,
   });
-  const basaltRockMat = new THREE.MeshStandardMaterial({ color: 0x29211f, roughness: 0.88, metalness: 0.12, envMapIntensity: 0.28 });
-  const rustGirderMat = new THREE.MeshStandardMaterial({ color: 0x573326, roughness: 0.68, metalness: 0.46, envMapIntensity: 0.35 });
-  const magmaGlowMat = new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.85 });
-  const arcticSnowSlateMat = new THREE.MeshStandardMaterial({ color: 0x526174, roughness: 0.78, metalness: 0.16, envMapIntensity: 0.35 });
-  const radomeWhiteMat = new THREE.MeshStandardMaterial({ color: 0xaab8c6, roughness: 0.58, metalness: 0.18, envMapIntensity: 0.42 });
-  const shipHullNavyMat = new THREE.MeshStandardMaterial({ color: 0x1e2c3d, roughness: 0.54, metalness: 0.5, envMapIntensity: 0.38 });
-  const arcticOrangeMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.46, metalness: 0.34, envMapIntensity: 0.38 });
-  const brutalistStoneMat = new THREE.MeshStandardMaterial({ color: 0x2e2838, roughness: 0.8, metalness: 0.2, envMapIntensity: 0.32 });
-  const observatoryBrassMat = new THREE.MeshStandardMaterial({ color: 0xd4a234, roughness: 0.32, metalness: 0.76, envMapIntensity: 0.6 });
+  const basaltRockMat = new THREE.MeshStandardMaterial({ color: 0x191314, roughness: 0.9, metalness: 0.12, envMapIntensity: 0.18 });
+  const rustGirderMat = new THREE.MeshStandardMaterial({ color: 0x331817, roughness: 0.72, metalness: 0.46, envMapIntensity: 0.24 });
+  const magmaGlowMat = new THREE.MeshBasicMaterial({ color: 0x6b0b10, transparent: true, opacity: 0.88 });
+  const arcticSnowSlateMat = new THREE.MeshStandardMaterial({ color: 0x242e38, roughness: 0.8, metalness: 0.16, envMapIntensity: 0.22 });
+  const radomeWhiteMat = new THREE.MeshStandardMaterial({ color: 0x2b333b, roughness: 0.68, metalness: 0.2, envMapIntensity: 0.24 });
+  const shipHullNavyMat = new THREE.MeshStandardMaterial({ color: 0x121b24, roughness: 0.58, metalness: 0.48, envMapIntensity: 0.24 });
+  const arcticOrangeMat = new THREE.MeshStandardMaterial({ color: 0x3a1216, roughness: 0.56, metalness: 0.36, envMapIntensity: 0.24 });
+  const brutalistStoneMat = new THREE.MeshStandardMaterial({ color: 0x1c1a22, roughness: 0.84, metalness: 0.18, envMapIntensity: 0.2 });
+  const observatoryBrassMat = new THREE.MeshStandardMaterial({ color: 0x2c2424, roughness: 0.48, metalness: 0.66, envMapIntensity: 0.32 });
 
   // Track non-colliding footprints so trap hazard rings (5.58m radius) touch NOTHING
   const trapExclCircles: Array<{ stage: MapStage; x: number; z: number; r: number }> = [];
@@ -1182,9 +1184,21 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     sconce.add(backplate, arm, shade, cap);
     mapGroups[stage].add(sconce);
     if (withLight) {
-      registerFlickerLight(stage, x + outX * 0.72, y + 0.14, z + outZ * 0.72, 0xf0e3c0, 26, 3.6, 'amber', 2.8, {
-        isFaulty: true,
-      });
+      const isBloodEmergency = Math.abs(Math.round(x + z)) % 3 === 0;
+      registerFlickerLight(
+        stage,
+        x + outX * 0.72,
+        y + 0.14,
+        z + outZ * 0.72,
+        isBloodEmergency ? 0x99161b : 0x8ea4a8,
+        25,
+        isBloodEmergency ? 3.2 : 2.9,
+        'red',
+        2.5,
+        {
+          isFaulty: true,
+        }
+      );
     }
   };
 
@@ -2348,8 +2362,8 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       obstacles.push({ minX: 39.1, maxX: 41.9, minZ: sz - 1.4, maxZ: sz + 1.4, minY: 0, maxY: 14.5, mapStage: 2 });
     });
     // North & South Ramps up to Turbine Hall Roof Walkway
-    addWalkableRamp(stage, 23.4, 27.0, 15.6, 25.2, 0, 4.64, 'N', gratingDeckMat, theme.accentHex, 0xeab308, 'South Turbine Ramp');
-    addWalkableRamp(stage, 23.4, 27.0, -21.2, -11.6, 0, 4.64, 'S', gratingDeckMat, theme.accentHex, 0xeab308, 'North Turbine Ramp');
+    addWalkableRamp(stage, 23.4, 27.0, 15.6, 25.2, 0, 4.64, 'N', gratingDeckMat, theme.accentHex, 0x8f141a, 'South Turbine Ramp');
+    addWalkableRamp(stage, 23.4, 27.0, -21.2, -11.6, 0, 4.64, 'S', gratingDeckMat, theme.accentHex, 0x8f141a, 'North Turbine Ramp');
 
     // 2) CONTROL OVERPASS (North) — Control Room + Walkable Deck + Elevated East Pipe-Rack Catwalk
     addEnterableRoomShell(stage, overpassSpec, refinerySteelMat, gratingDeckMat, floorMat, theme.accentHex, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
@@ -2366,7 +2380,7 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     ctrlGlass.position.set(-5, 6.1, -35.95);
     g2.add(ctrlGlass);
     // West Ramp up to Control Overpass
-    addWalkableRamp(stage, -21.6, -12.1, -35.8, -32.2, 0, 4.24, 'E', gratingDeckMat, theme.accentHex, 0xeab308, 'Overpass West Ramp');
+    addWalkableRamp(stage, -21.6, -12.1, -35.8, -32.2, 0, 4.24, 'E', gratingDeckMat, theme.accentHex, 0x8f141a, 'Overpass West Ramp');
     // Elevated Pipe-Rack Catwalk spanning East from Control Overpass toward North Turbine Approach
     addWalkableDeck(stage, 12.6, 4.24, -34.0, 20.8, 3.6, 0.3, gratingDeckMat, theme.accentHex, {
       label: 'North Pipe Catwalk',
@@ -2381,7 +2395,7 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       pillarMat: refinerySteelMat,
     });
     // East descent ramp from Pipe-Rack Catwalk down to NE Yard
-    addWalkableRamp(stage, 22.6, 31.2, -35.8, -32.2, 0, 4.24, 'W', gratingDeckMat, theme.accentHex, 0xeab308, 'Pipe Catwalk East Ramp');
+    addWalkableRamp(stage, 22.6, 31.2, -35.8, -32.2, 0, 4.24, 'W', gratingDeckMat, theme.accentHex, 0x8f141a, 'Pipe Catwalk East Ramp');
 
     // 3) SILO PUMP STATION & TWIN COOLING SILOS (West) — Cylindrical Silos + Elevated Silo Catwalk + Overhead Pipes
     addEnterableRoomShell(stage, siloHubSpec, refinerySteelMat, gratingDeckMat, floorMat, theme.accentHex, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
@@ -2448,47 +2462,47 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
         { side: 'E', gapCenter: 34.0, gapWidth: 3.8, height: 1.0 },
       ],
     });
-    addWalkableRamp(stage, -8.4, 0.8, 32.2, 35.8, 0, 4.04, 'W', gratingDeckMat, theme.accentHex, 0xeab308, 'Loading Dock Ramp');
-    // Yellow Overhead Portal Gantry Crane straddling the Loading Dock Forecourt
+    addWalkableRamp(stage, -8.4, 0.8, 32.2, 35.8, 0, 4.04, 'W', gratingDeckMat, theme.accentHex, 0x8f141a, 'Loading Dock Ramp');
+    // Blood-rusted Overhead Portal Gantry Crane straddling the Loading Dock Forecourt
     [-24.5, -7.5].forEach((gx) => {
-      addSimBlock(stage, gx, 4.4, 24.5, 0.85, 8.8, 0.85, hazardAmberMat, true, 0xe62e2e, 0.55);
+      addSimBlock(stage, gx, 4.4, 24.5, 0.85, 8.8, 0.85, hazardAmberMat, true, 0x99161b, 0.55);
     });
-    addSimBlock(stage, -16.0, 8.9, 24.5, 18.6, 1.05, 1.1, hazardAmberMat, false, 0xe62e2e, 0.65);
+    addSimBlock(stage, -16.0, 8.9, 24.5, 18.6, 1.05, 1.1, hazardAmberMat, false, 0x99161b, 0.65);
 
-    // Central Octagonal Reactor Core + Spinning `reactorRingGroup` / `reactorRings` (preserved!)
+    // Central Octagonal Containment Core + Spinning Iron/Crimson Rings (`reactorRingGroup` / `reactorRings` preserved!)
     addSimBlock(2, 0, 0.5, 0, 5.2, 1.0, 5.2, refinerySteelMat, true, theme.accentHex, 0.85);
     const coreColumn = new THREE.Mesh(
       new THREE.CylinderGeometry(1.4, 1.7, 9.5, 8),
       new THREE.MeshStandardMaterial({
-        color: 0xeab308,
-        emissive: 0xeab308,
-        emissiveIntensity: 0.85,
-        roughness: 0.2,
-        metalness: 0.5,
+        color: 0x1c1517,
+        emissive: 0x6b0c12,
+        emissiveIntensity: 0.72,
+        roughness: 0.45,
+        metalness: 0.62,
       })
     );
     coreColumn.position.set(0, 5.2, 0);
     const coreWire = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.CylinderGeometry(2.05, 2.25, 10.2, 8)),
-      getEdgeLineMat(0xe62e2e, 0.82)
+      getEdgeLineMat(0x8f141a, 0.65)
     );
     coreWire.position.set(0, 5.4, 0);
     g2.add(coreColumn, coreWire);
     obstacles.push({ minX: -2.2, maxX: 2.2, minZ: -2.2, maxZ: 2.2, minY: 0, maxY: 10, mapStage: 2 });
 
     reactorRingGroup.position.set(0, 5.2, 0);
-    const rColors = [0xe62e2e, 0xeab308, 0xfdeaea];
+    const rColors = [0x8f141a, 0x24282e, 0x540a0e];
     for (let i = 0; i < 3; i++) {
       const rMesh = new THREE.Mesh(
         new THREE.TorusGeometry(3.2 + i * 0.72, 0.11, 8, 24),
-        new THREE.MeshBasicMaterial({ color: rColors[i] })
+        new THREE.MeshStandardMaterial({ color: rColors[i], emissive: i === 0 ? 0x4a080c : 0x000000, roughness: 0.52, metalness: 0.6 })
       );
       rMesh.rotation.set(i * 0.7, i * 0.9, 0);
       reactorRingGroup.add(rMesh);
       reactorRings.push(rMesh);
     }
     g2.add(reactorRingGroup);
-    registerFlickerLight(2, 0, 6.2, 0, 0xeab308, 28, 1.85, 'amber', 5.2, { isBeacon: true });
+    registerFlickerLight(2, 0, 6.2, 0, 0xa8161d, 28, 1.95, 'red', 4.6, { isBeacon: true });
     trapExclCircles.push({ stage: 2, x: 0, z: 0, r: 6.4 });
 
     // Industrial Shipping Containers & Cooling Valve Manifolds as Asymmetric Ground Cover
@@ -2618,7 +2632,7 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     hBar.rotation.x = -Math.PI / 2;
     hBar.position.set(29.0, 4.47, -24.0);
     g3.add(hRing, hL, hR, hBar);
-    registerFlickerLight(3, 29.0, 5.4, -24.0, 0x38bdf8, 22, 1.5, 'cyan', 3.4, { isBeacon: true });
+    registerFlickerLight(3, 29.0, 5.4, -24.0, 0x99161b, 22, 1.6, 'red', 3.2, { isBeacon: true });
     // Skywalk connecting Helipad Terrace South edge (-16.9) <-> Cleanroom North edge (-4.2)
     addWalkableDeck(stage, 29.0, 4.44, -10.55, 4.6, 13.4, 0.3, labConcreteMat, theme.accentHex, {
       label: 'Helipad Skywalk',
@@ -2629,7 +2643,7 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       railMat: labGlassMat,
     });
     // West Approach Ramp climbing East up to Helipad Terrace
-    addWalkableRamp(stage, 12.6, 21.8, -26.3, -22.7, 0, 4.44, 'E', labConcreteMat, theme.accentHex, 0x38bdf8, 'Helipad Approach Ramp');
+    addWalkableRamp(stage, 12.6, 21.8, -26.3, -22.7, 0, 4.44, 'E', labConcreteMat, theme.accentHex, 0x8f141a, 'Helipad Approach Ramp');
 
     // 4) CRYO-SPECIMEN VAULT (SW) — Cold-Storage Research Vault + Glass Specimen Columns + Walkable Roof + North Ramp
     addEnterableRoomShell(stage, vaultSpec, labConcreteMat, darkConcreteMat, floorMat, theme.accentHex, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
@@ -2640,18 +2654,18 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
         { side: 'N', gapCenter: -30.4, gapWidth: 4.0, height: 1.0 },
       ],
     });
-    addWalkableRamp(stage, -32.2, -28.6, 6.4, 15.9, 0, 4.04, 'S', labConcreteMat, theme.accentHex, 0x38bdf8, 'Cryo Vault Ramp');
+    addWalkableRamp(stage, -32.2, -28.6, 6.4, 15.9, 0, 4.04, 'S', labConcreteMat, theme.accentHex, 0x8f141a, 'Cryo Vault Ramp');
 
     // Central Quarantine Morgue Specimen Centrifuge Column (`dnaGroup` preserved, zero crystals!)
     addSimBlock(3, 0, 0.4, 0, 4.8, 0.8, 4.8, darkConcreteMat, true);
     dnaGroup.position.set(0, 1.0, 0);
     const jarGlassMat = new THREE.MeshStandardMaterial({
-      color: 0x526b66,
-      emissive: 0x162421,
-      emissiveIntensity: 0.25,
-      roughness: 0.35,
+      color: 0x361b1e,
+      emissive: 0x1e080a,
+      emissiveIntensity: 0.32,
+      roughness: 0.32,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.48,
     });
     const specimenCore = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.45, 9.6, 12), jarGlassMat);
     specimenCore.position.y = 4.9;
@@ -2670,7 +2684,7 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     dnaGroup.add(topCap3);
     g3.add(dnaGroup);
     obstacles.push({ minX: -2.4, maxX: 2.4, minZ: -2.4, maxZ: 2.4, minY: 0, maxY: 11, mapStage: 3 });
-    registerFlickerLight(3, 0, 6.4, 0, 0x98b5ad, 26, 2.1, 'amber', 3.4, { isFaulty: true });
+    registerFlickerLight(3, 0, 6.4, 0, 0x8f1a20, 26, 2.0, 'red', 3.4, { isFaulty: true });
     trapExclCircles.push({ stage: 3, x: 0, z: 0, r: 6.2 });
 
     // Modernist Glass Specimen Pods & Stepped Architectural Planter Cover in West/South Courtyards
@@ -2699,28 +2713,28 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     const { floorMat } = buildSimArenaFoundation(stage, 52.5, 22);
     const [crusherSpec, drillSpec, blastSpec, shackSpec] = theme.bunkers;
 
-    // Dramatic North-South Molten Magma Fissure Trench at x = -11.5 crossed by 3 Wide Steel Grating Bridges
+    // Dramatic North-South Blood-Ember Drain Trench at x = -11.5 crossed by 3 Wide Steel Grating Bridges
     const trenchBed = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 102), magmaGlowMat);
     trenchBed.rotation.x = -Math.PI / 2;
     trenchBed.position.set(-11.5, 0.024, 0);
     const trenchCore = new THREE.Mesh(
       new THREE.PlaneGeometry(2.2, 102),
-      new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.78 })
+      new THREE.MeshBasicMaterial({ color: 0x8f1116, transparent: true, opacity: 0.72 })
     );
     trenchCore.rotation.x = -Math.PI / 2;
     trenchCore.position.set(-11.5, 0.03, 0);
     g4.add(trenchBed, trenchCore);
 
-    // 3 Heavy Rust-Steel Grating Bridge Crossings over the Magma Fissure (flush walkable roadbed)
+    // 3 Heavy Rust-Steel Grating Bridge Crossings over the Trench (flush walkable roadbed)
     [-26, 10, 30].forEach((bz) => {
       const bridgeDeck = new THREE.Mesh(getBoxGeo(8.2, 0.14, 7.2), gratingDeckMat);
       bridgeDeck.position.set(-11.5, 0.07, bz);
-      const bEdge = new THREE.LineSegments(getBoxEdges(8.2, 0.14, 7.2), getEdgeLineMat(0xf97316, 0.65));
+      const bEdge = new THREE.LineSegments(getBoxEdges(8.2, 0.14, 7.2), getEdgeLineMat(0x7c1418, 0.55));
       bridgeDeck.add(bEdge);
       g4.add(bridgeDeck);
       // Low steel side trusses framing each crossing
       [-3.5, 3.5].forEach((offZ) => {
-        addSimBlock(stage, -11.5, 0.55, bz + offZ, 7.8, 0.9, 0.35, rustGirderMat, true, 0xf97316, 0.5);
+        addSimBlock(stage, -11.5, 0.55, bz + offZ, 7.8, 0.9, 0.35, rustGirderMat, true, 0x7c1418, 0.45);
       });
     });
 
@@ -2737,10 +2751,10 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     addSimBlock(stage, -41.0, 2.2, -12.0, 4.4, 4.4, 12.0, basaltRockMat, true, theme.accentHex, 0.32);
     addSimBlock(stage, -40.2, 1.3, -2.0, 3.4, 2.6, 8.0, basaltRockMat, true, theme.accentHex, 0.32);
     // Steel Rotary Crusher Hopper on West Roof Edge
-    addSimBlock(stage, -36.5, 5.8, -8.0, 3.8, 2.8, 5.2, rustGirderMat, true, 0xf97316, 0.55);
+    addSimBlock(stage, -36.5, 5.8, -8.0, 3.8, 2.8, 5.2, rustGirderMat, true, 0x8f141a, 0.5);
     // North & South Quarry Ramps climbing onto Ore Crusher Ridge Roof (y = 4.44)
-    addWalkableRamp(stage, -31.8, -28.0, 1.6, 11.2, 0, 4.44, 'N', rustGirderMat, theme.accentHex, 0xf97316, 'Crusher South Ramp');
-    addWalkableRamp(stage, -31.8, -28.0, -27.2, -17.6, 0, 4.44, 'S', rustGirderMat, theme.accentHex, 0xf97316, 'Crusher North Ramp');
+    addWalkableRamp(stage, -31.8, -28.0, 1.6, 11.2, 0, 4.44, 'N', rustGirderMat, theme.accentHex, 0x8f141a, 'Crusher South Ramp');
+    addWalkableRamp(stage, -31.8, -28.0, -27.2, -17.6, 0, 4.44, 'S', rustGirderMat, theme.accentHex, 0x8f141a, 'Crusher North Ramp');
 
     // 2) DRILL-RIG FORTRESS (NE) — Operations Bunker + Towering 16m Open-Lattice Steel Drill Derrick + West Ramp
     addEnterableRoomShell(stage, drillSpec, basaltRockMat, gratingDeckMat, floorMat, theme.accentHex, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
@@ -2769,14 +2783,14 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     // Derrick cross-bracing rings & central rotary drill column
     [6.8, 10.2, 13.6, 16.0].forEach((ry, idx) => {
       const rw = 4.0 - idx * 0.65;
-      addSimBlock(stage, dxC, ry, dzC, rw, 0.28, rw, rustGirderMat, false, 0xf97316, 0.65);
+      addSimBlock(stage, dxC, ry, dzC, rw, 0.28, rw, rustGirderMat, false, 0x8f141a, 0.55);
     });
     const drillShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 12.2, 8), refinerySteelMat);
     drillShaft.position.set(dxC, 10.4, dzC);
     g4.add(drillShaft);
-    registerFlickerLight(4, dxC, 16.6, dzC, 0xf97316, 24, 1.7, 'red', 3.4, { isBeacon: true });
+    registerFlickerLight(4, dxC, 16.6, dzC, 0x99161b, 24, 1.8, 'red', 3.4, { isBeacon: true });
     // West Ground Ramp climbing East onto Drill-Rig Fortress Roof
-    addWalkableRamp(stage, 9.2, 18.9, -27.8, -24.2, 0, 4.44, 'E', rustGirderMat, theme.accentHex, 0xf97316, 'Drill-Rig Ramp');
+    addWalkableRamp(stage, 9.2, 18.9, -27.8, -24.2, 0, 4.44, 'E', rustGirderMat, theme.accentHex, 0x8f141a, 'Drill-Rig Ramp');
 
     // OVERHEAD WALKABLE ORE-CONVEYOR CATWALK spanning across the Magma Trench (Ore Crusher <-> Drill-Rig)
     // Short corner landing joining Crusher NE edge to Conveyor Bridge
@@ -2809,7 +2823,7 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
         { side: 'N', gapCenter: 28.0, gapWidth: 3.8, height: 1.0 },
       ],
     });
-    addWalkableRamp(stage, 26.2, 29.8, 10.8, 20.4, 0, 4.04, 'S', rustGirderMat, theme.accentHex, 0xf97316, 'Blast-Shelter Ramp');
+    addWalkableRamp(stage, 26.2, 29.8, 10.8, 20.4, 0, 4.04, 'S', rustGirderMat, theme.accentHex, 0x8f141a, 'Blast-Shelter Ramp');
 
     // 4) QUARRY POWDER SHACK (SW) — Mining Depot + East Ramp
     addEnterableRoomShell(stage, shackSpec, rustGirderMat, darkConcreteMat, floorMat, theme.accentHex, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
@@ -2820,7 +2834,7 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
         { side: 'E', gapCenter: 30.0, gapWidth: 3.6, height: 1.0 },
       ],
     });
-    addWalkableRamp(stage, -26.8, -18.2, 28.2, 31.8, 0, 4.04, 'W', rustGirderMat, theme.accentHex, 0xf97316, 'Powder Shack Ramp');
+    addWalkableRamp(stage, -26.8, -18.2, 28.2, 31.8, 0, 4.04, 'W', rustGirderMat, theme.accentHex, 0x8f141a, 'Powder Shack Ramp');
 
     // Central Charred Cast-Iron Boiler Furnace Core (`riftGroup` / `riftRings` preserved, zero crystals!)
     addSimBlock(4, 0, 0.45, 0, 4.6, 0.9, 4.6, basaltRockMat, true);
@@ -2828,9 +2842,9 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     const furnaceCore = new THREE.Mesh(
       new THREE.CylinderGeometry(1.35, 1.55, 3.2, 10),
       new THREE.MeshStandardMaterial({
-        color: 0x261714,
-        emissive: 0x7a2612,
-        emissiveIntensity: 0.72,
+        color: 0x1a0e10,
+        emissive: 0x6b0b12,
+        emissiveIntensity: 0.78,
         roughness: 0.78,
         metalness: 0.48,
       })
@@ -2850,7 +2864,7 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     }
     g4.add(riftGroup);
     obstacles.push({ minX: -2.3, maxX: 2.3, minZ: -2.3, maxZ: 2.3, minY: 0, maxY: 6, mapStage: 4 });
-    registerFlickerLight(4, 0, 5.4, 0, 0xc96232, 28, 2.3, 'red', 4.0, { isFire: true });
+    registerFlickerLight(4, 0, 5.4, 0, 0x9e161b, 28, 2.3, 'red', 4.0, { isFire: true });
     trapExclCircles.push({ stage: 4, x: 0, z: 0, r: 6.2 });
 
     // Jagged Stepped Basalt Quarry Rock Outcrops as Natural Mining Cover
@@ -2878,19 +2892,19 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     // Frozen Polar Drydock Ice Sheet under the Icebreaker Hull (SW)
     const drydockIce = new THREE.Mesh(
       new THREE.PlaneGeometry(38, 22),
-      new THREE.MeshStandardMaterial({ color: 0x1c2c3e, roughness: 0.32, metalness: 0.28, envMapIntensity: 0.45 })
+      new THREE.MeshStandardMaterial({ color: 0x111a24, roughness: 0.36, metalness: 0.26, envMapIntensity: 0.28 })
     );
     drydockIce.rotation.x = -Math.PI / 2;
     drydockIce.position.set(-20, 0.025, 27);
     const dockEdge = new THREE.Mesh(
       new THREE.PlaneGeometry(38.4, 0.25),
-      new THREE.MeshBasicMaterial({ color: 0x7dd3fc })
+      new THREE.MeshBasicMaterial({ color: 0x4b5c69 })
     );
     dockEdge.rotation.x = -Math.PI / 2;
     dockEdge.position.set(-20, 0.036, 16.0);
     g5.add(drydockIce, dockEdge);
 
-    // 1) RADOME OBSERVATORY (NW) — Polar Fortress Base + Giant White Geodesic Radome Sphere + Twin Ramps
+    // 1) RADOME OBSERVATORY (NW) — Polar Fortress Base + Darkened Geodesic Radome Sphere + Twin Ramps
     addEnterableRoomShell(stage, radomeSpec, arcticSnowSlateMat, darkConcreteMat, floorMat, theme.accentHex, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
       roofRailings: [
         { side: 'N', height: 1.0 },
@@ -2899,7 +2913,7 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
         { side: 'E', gapCenter: -24.0, gapWidth: 4.0, height: 1.0 },
       ],
     });
-    // Giant Geodesic White Radome perched on NW quadrant of Observatory Roof (leaves generous L-shaped firing deck!)
+    // Giant Geodesic Radome perched on NW quadrant of Observatory Roof
     const radomePed = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 4.0, 1.3, 14), darkConcreteMat);
     radomePed.position.set(-29.0, 4.9, -28.6);
     const radomeSphere = new THREE.Mesh(new THREE.SphereGeometry(4.35, 14, 10), radomeWhiteMat);
@@ -2907,10 +2921,10 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     radomeSphere.castShadow = true;
     g5.add(radomePed, radomeSphere);
     obstacles.push({ minX: -32.8, maxX: -25.2, minZ: -32.4, maxZ: -24.8, minY: 4.24, maxY: 13.0, mapStage: 5 });
-    registerFlickerLight(5, -29.0, 13.4, -28.6, 0xea580c, 22, 1.5, 'red', 3.0, { isBeacon: true });
+    registerFlickerLight(5, -29.0, 13.4, -28.6, 0x99161b, 22, 1.6, 'red', 3.0, { isBeacon: true });
     // Twin Ramps up to Radome Observatory Deck (y = 4.24)
-    addWalkableRamp(stage, -17.8, -8.4, -25.8, -22.2, 0, 4.24, 'W', arcticSnowSlateMat, theme.accentHex, 0x7dd3fc, 'Radome East Ramp');
-    addWalkableRamp(stage, -32.2, -28.6, -18.8, -9.4, 0, 4.24, 'N', arcticSnowSlateMat, theme.accentHex, 0x7dd3fc, 'Radome South Ramp');
+    addWalkableRamp(stage, -17.8, -8.4, -25.8, -22.2, 0, 4.24, 'W', arcticSnowSlateMat, theme.accentHex, 0x8f141a, 'Radome East Ramp');
+    addWalkableRamp(stage, -32.2, -28.6, -18.8, -9.4, 0, 4.24, 'N', arcticSnowSlateMat, theme.accentHex, 0x8f141a, 'Radome South Ramp');
 
     // 2) ICEBREAKER VESSEL HULL (SW) — Naval Hull + Pointed Bow + Walkable Main Deck + Elevated Captain's Bridge + Gangplank
     addEnterableRoomShell(stage, shipSpec, shipHullNavyMat, gratingDeckMat, floorMat, theme.accentHex, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
@@ -2922,7 +2936,7 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
         { side: 'N', gapCenter: -15.0, gapWidth: 4.0, height: 0.96 },
       ],
     });
-    // Bold International Arctic Orange Hull Stripe along North & South Hull Flanks
+    // Dark Oxidized Hull Stripe along North & South Hull Flanks
     const hullStripeN = new THREE.Mesh(getBoxGeo(22.2, 0.52, 0.14), arcticOrangeMat);
     hullStripeN.position.set(-22, 1.9, 21.44);
     const hullStripeS = hullStripeN.clone();
@@ -2955,8 +2969,8 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     // Bridge Radar Mast & Funnel Smokestack
     addSimBlock(stage, -31.2, 7.2, 29.4, 1.5, 3.4, 1.8, arcticOrangeMat, true, theme.accentHex, 0.55);
     // Boarding Gangplank Ramp (y = 0 -> 3.04) & Bridge Companionway Ramp (y = 3.04 -> 5.44)
-    addWalkableRamp(stage, -16.8, -13.2, 14.4, 21.9, 0, 3.04, 'S', arcticOrangeMat, theme.accentHex, 0xfdeaea, 'Ship Gangplank');
-    addWalkableRamp(stage, -26.4, -20.6, 22.8, 26.0, 3.04, 5.44, 'W', gratingDeckMat, theme.accentHex, 0x7dd3fc, 'Bridge Companionway');
+    addWalkableRamp(stage, -16.8, -13.2, 14.4, 21.9, 0, 3.04, 'S', arcticOrangeMat, theme.accentHex, 0x8f141a, 'Ship Gangplank');
+    addWalkableRamp(stage, -26.4, -20.6, 22.8, 26.0, 3.04, 5.44, 'W', gratingDeckMat, theme.accentHex, 0x8f141a, 'Bridge Companionway');
 
     // 3) POLAR BARRACKS (East) — Aerodynamic Snow-Shed Roof + 24m Walkable West Balcony + Heated Pipeline Catwalk
     addEnterableRoomShell(stage, barracksSpec, arcticSnowSlateMat, darkConcreteMat, floorMat, theme.accentHex, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
@@ -2976,17 +2990,17 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     const snowRoof = new THREE.Mesh(getBoxGeo(7.0, 0.34, 24.4), arcticSnowSlateMat);
     snowRoof.position.set(35.4, 5.4, barracksSpec.cz);
     snowRoof.rotation.z = -0.34;
-    const srEdge = new THREE.LineSegments(getBoxEdges(7.0, 0.34, 24.4), getEdgeLineMat(0x7dd3fc, 0.45));
+    const srEdge = new THREE.LineSegments(getBoxEdges(7.0, 0.34, 24.4), getEdgeLineMat(0x4b5c69, 0.35));
     snowRoof.add(srEdge);
     g5.add(snowRoof);
-    // Bright Orange Thermal Accent Strips along Barracks West Wall
+    // Dark Crimson-Iron Accent Strips along Barracks West Wall
     [-6, 4, 14].forEach((bz) => {
       const strip = new THREE.Mesh(getBoxGeo(0.16, 3.8, 0.9), arcticOrangeMat);
       strip.position.set(25.44, 2.0, bz);
       g5.add(strip);
     });
     // South Ramp climbing North onto Polar Barracks Deck
-    addWalkableRamp(stage, 25.2, 28.8, 15.8, 25.0, 0, 4.24, 'N', gratingDeckMat, theme.accentHex, 0x7dd3fc, 'Barracks South Ramp');
+    addWalkableRamp(stage, 25.2, 28.8, 15.8, 25.0, 0, 4.24, 'N', gratingDeckMat, theme.accentHex, 0x8f141a, 'Barracks South Ramp');
 
     // 4) WEATHER RELAY POST (NE) + Heated Pipeline Catwalk linking Barracks <-> Relay + West Ramp
     addEnterableRoomShell(stage, relaySpec, arcticSnowSlateMat, darkConcreteMat, floorMat, theme.accentHex, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
@@ -2999,7 +3013,7 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     });
     // Weather Station Anemometer & Comms Mast on NE roof corner
     addSimBlock(stage, 27.4, 6.8, -34.6, 0.45, 5.4, 0.45, arcticOrangeMat, true, theme.accentHex, 0.65);
-    addWalkableRamp(stage, 10.0, 19.0, -33.8, -30.2, 0, 4.04, 'E', arcticSnowSlateMat, theme.accentHex, 0x7dd3fc, 'Weather Relay Ramp');
+    addWalkableRamp(stage, 10.0, 19.0, -33.8, -30.2, 0, 4.04, 'E', arcticSnowSlateMat, theme.accentHex, 0x8f141a, 'Weather Relay Ramp');
     // Heated Utility Pipeline Catwalk connecting Polar Barracks (-8) <-> Weather Relay Post (-27.25)
     addWalkableDeck(stage, 26.8, 4.14, -17.6, 3.4, 19.8, 0.3, gratingDeckMat, theme.accentHex, {
       label: 'Heated Pipeline Catwalk',
@@ -3013,7 +3027,7 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       ],
       pillarMat: arcticSnowSlateMat,
     });
-    // Insulated Orange Arctic Heating Pipe running along the East flank of the Catwalk
+    // Insulated Dark-Rusted Heating Pipe running along the East flank of the Catwalk
     const heatPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 20.4, 10), arcticOrangeMat);
     heatPipe.rotation.x = Math.PI / 2;
     heatPipe.position.set(29.0, 3.9, -17.6);
@@ -3024,11 +3038,11 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     cryoGroup.position.set(0, 4.5, 0);
     const condenserCore = new THREE.Mesh(
       new THREE.CylinderGeometry(1.25, 1.45, 4.6, 12),
-      new THREE.MeshStandardMaterial({ color: 0x3b4954, roughness: 0.65, metalness: 0.48 })
+      new THREE.MeshStandardMaterial({ color: 0x202932, roughness: 0.65, metalness: 0.48 })
     );
     const condenserBulb = new THREE.Mesh(
       new THREE.CylinderGeometry(0.32, 0.36, 0.52, 10),
-      new THREE.MeshStandardMaterial({ color: 0xa8c2cc, emissive: 0x527380, emissiveIntensity: 0.65, roughness: 0.3 })
+      new THREE.MeshStandardMaterial({ color: 0x7c151a, emissive: 0x6b0c12, emissiveIntensity: 0.72, roughness: 0.3 })
     );
     condenserBulb.position.y = 2.65;
     cryoGroup.add(condenserCore, condenserBulb);
@@ -3044,14 +3058,14 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     }
     g5.add(cryoGroup);
     obstacles.push({ minX: -2.2, maxX: 2.2, minZ: -2.2, maxZ: 2.2, minY: 0, maxY: 6, mapStage: 5 });
-    registerFlickerLight(5, 0, 6.2, 0, 0xa8c2cc, 28, 2.1, 'amber', 3.6, { isFaulty: true });
+    registerFlickerLight(5, 0, 6.2, 0, 0x8f1a20, 28, 2.0, 'red', 3.4, { isFaulty: true });
     trapExclCircles.push({ stage: 5, x: 0, z: 0, r: 6.2 });
 
-    // Polar Orange Shipping Containers & Glacial Ice-Ridge Barricades as Ground Cover
-    addSimBlock(5, 13.5, 1.15, 10.5, 2.4, 2.3, 5.2, arcticOrangeMat, true, 0x7dd3fc, 0.45);
-    addSimBlock(5, -14.5, 1.15, -4.0, 4.6, 1.5, 1.6, arcticSnowSlateMat, true, 0x7dd3fc, 0.45);
-    addSimBlock(5, 8.5, 0.9, -22.5, 4.4, 1.8, 1.4, arcticSnowSlateMat, true, 0x7dd3fc, 0.45);
-    addSimBlock(5, 8.0, 0.9, 34.0, 4.8, 1.8, 1.5, shipHullNavyMat, true, 0x7dd3fc, 0.45);
+    // Polar Dark Shipping Containers & Glacial Ice-Ridge Barricades as Ground Cover
+    addSimBlock(5, 13.5, 1.15, 10.5, 2.4, 2.3, 5.2, arcticOrangeMat, true, 0x526470, 0.45);
+    addSimBlock(5, -14.5, 1.15, -4.0, 4.6, 1.5, 1.6, arcticSnowSlateMat, true, 0x526470, 0.45);
+    addSimBlock(5, 8.5, 0.9, -22.5, 4.4, 1.8, 1.4, arcticSnowSlateMat, true, 0x526470, 0.45);
+    addSimBlock(5, 8.0, 0.9, 34.0, 4.8, 1.8, 1.5, shipHullNavyMat, true, 0x526470, 0.45);
   }
 
   // =========================================================================
@@ -3107,8 +3121,8 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       railMat: brutalistStoneMat,
     });
     // East & West Grand Brutalist Ramps climbing flush onto Arched Colonnade (y = 4.64)
-    addWalkableRamp(stage, -11.4, -2.0, -30.8, -27.2, 0, 4.64, 'W', brutalistStoneMat, theme.accentHex, 0xfacc15, 'Colonnade East Ramp');
-    addWalkableRamp(stage, -42.4, -32.6, -30.8, -27.2, 0, 4.64, 'E', brutalistStoneMat, theme.accentHex, 0xfacc15, 'Colonnade West Ramp');
+    addWalkableRamp(stage, -11.4, -2.0, -30.8, -27.2, 0, 4.64, 'W', brutalistStoneMat, theme.accentHex, 0x8f141a, 'Colonnade East Ramp');
+    addWalkableRamp(stage, -42.4, -32.6, -30.8, -27.2, 0, 4.64, 'E', brutalistStoneMat, theme.accentHex, 0x8f141a, 'Colonnade West Ramp');
 
     // 2) TWIN-BRIDGE VIADUCT (East) — Vaulted Brutalist Viaduct Hall + 26m Elevated Deck + South Arch Skybridge to Observatory
     addEnterableRoomShell(stage, viaductSpec, brutalistStoneMat, darkConcreteMat, floorMat, theme.accentHex, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
@@ -3119,7 +3133,7 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
         { side: 'S', gapCenter: 28.5, gapWidth: 4.6, height: 1.06 },
       ],
     });
-    // Brutalist Exterior Buttress Ribs with Brass Caps along West Viaduct Facade
+    // Brutalist Exterior Buttress Ribs with Blackened Iron Caps along West Viaduct Facade
     [-14, -8, 0, 6].forEach((vz) => {
       addSimBlock(stage, 24.4, 2.2, vz, 0.9, 4.4, 0.9, brutalistStoneMat, true, theme.accentHex, 0.45);
       const ribCap = new THREE.Mesh(getBoxGeo(1.05, 0.24, 1.05), observatoryBrassMat);
@@ -3127,7 +3141,7 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       g6.add(ribCap);
     });
     // North Viaduct Access Ramp
-    addWalkableRamp(stage, 28.8, 32.4, -26.5, -16.6, 0, 4.64, 'S', brutalistStoneMat, theme.accentHex, 0xfacc15, 'Viaduct North Ramp');
+    addWalkableRamp(stage, 28.8, 32.4, -26.5, -16.6, 0, 4.64, 'S', brutalistStoneMat, theme.accentHex, 0x8f141a, 'Viaduct North Ramp');
     // Elevated Arch Skybridge linking Viaduct South edge (z = 9) <-> Slit-Dome Observatory North edge (z = 21)
     addWalkableDeck(stage, 28.5, 4.64, 15.0, 4.4, 12.8, 0.36, brutalistStoneMat, theme.accentHex, {
       label: 'Citadel Arch Skybridge',
@@ -3152,10 +3166,10 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       ],
     });
     // Lower Ziggurat Ramp (Ground -> Tier 1 at y = 4.44)
-    addWalkableRamp(stage, -27.8, -24.2, 9.2, 18.8, 0, 4.44, 'S', brutalistStoneMat, theme.accentHex, 0xfacc15, 'Ziggurat Tier-1 Ramp');
+    addWalkableRamp(stage, -27.8, -24.2, 9.2, 18.8, 0, 4.44, 'S', brutalistStoneMat, theme.accentHex, 0x8f141a, 'Ziggurat Tier-1 Ramp');
     // Tier 2 Monumental Pyramid Block + Upper Firing Terrace at y = 6.84
     addSimBlock(stage, -27.5, 5.5, 27.5, 9.2, 2.2, 8.2, brutalistStoneMat, true, theme.accentHex, 0.55);
-    addWalkableDeck(stage, -27.5, 6.84, 27.5, 9.6, 8.6, 0.28, darkConcreteMat, 0xfacc15, {
+    addWalkableDeck(stage, -27.5, 6.84, 27.5, 9.6, 8.6, 0.28, darkConcreteMat, 0x8f141a, {
       label: 'Ziggurat Summit Deck',
       railings: [
         { side: 'N', height: 0.96 },
@@ -3166,11 +3180,11 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       railMat: brutalistStoneMat,
     });
     // Upper Ziggurat Ramp (Tier 1 at 4.44 -> Tier 2 Summit at 6.84!)
-    addWalkableRamp(stage, -23.2, -18.0, 25.4, 28.8, 4.44, 6.84, 'W', brutalistStoneMat, 0xfacc15, 0xc084fc, 'Ziggurat Summit Ramp');
-    // Brass Astronomical Sundial Obelisk crowning the SW corner of Ziggurat Summit
-    addSimBlock(stage, -30.6, 8.5, 30.2, 1.2, 3.2, 1.2, observatoryBrassMat, true, 0xc084fc, 0.7);
+    addWalkableRamp(stage, -23.2, -18.0, 25.4, 28.8, 4.44, 6.84, 'W', brutalistStoneMat, 0x8f141a, 0x5c1419, 'Ziggurat Summit Ramp');
+    // Iron Obelisk crowning the SW corner of Ziggurat Summit
+    addSimBlock(stage, -30.6, 8.5, 30.2, 1.2, 3.2, 1.2, observatoryBrassMat, true, 0x8f141a, 0.6);
 
-    // 4) SLIT-DOME OBSERVATORY (SE) — Brutalist Stone Drum + Brass Slit Observatory Dome + Giant Refractor Telescope
+    // 4) SLIT-DOME OBSERVATORY (SE) — Brutalist Stone Drum + Slit Observatory Dome + Dark Iron Telescope
     addEnterableRoomShell(stage, obsSpec, brutalistStoneMat, darkConcreteMat, floorMat, theme.accentHex, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
       roofRailings: [
         { side: 'S', height: 1.0 },
@@ -3179,7 +3193,7 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
         { side: 'W', gapCenter: 30.7, gapWidth: 3.8, height: 1.0 },
       ],
     });
-    // Slit Observatory Dome & Angled Brass Telescope perched on center-SE of Observatory Roof
+    // Slit Observatory Dome & Angled Iron Telescope perched on center-SE of Observatory Roof
     const obsDomeL = new THREE.Mesh(
       new THREE.SphereGeometry(4.2, 14, 10, 0.25, Math.PI * 0.85, 0, Math.PI * 0.5),
       brutalistStoneMat
@@ -3200,16 +3214,16 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     g6.add(obsDomeL, obsDomeR, obsRingBrass, telescope);
     obstacles.push({ minX: 23.4, maxX: 30.6, minZ: 25.4, maxZ: 32.6, minY: 4.44, maxY: 8.8, mapStage: 6 });
     // West Observatory Access Ramp
-    addWalkableRamp(stage, 10.0, 19.4, 29.0, 32.4, 0, 4.44, 'E', brutalistStoneMat, theme.accentHex, 0xfacc15, 'Observatory West Ramp');
+    addWalkableRamp(stage, 10.0, 19.4, 29.0, 32.4, 0, 4.44, 'E', brutalistStoneMat, theme.accentHex, 0x8f141a, 'Observatory West Ramp');
 
-    // Central Blackened-Iron Catacomb Reliquary Bell & Brass Orrery (`voidGroup` / `voidRings` preserved, zero crystals!)
+    // Central Blackened-Iron Catacomb Reliquary Bell & Blood-Iron Orrery (`voidGroup` / `voidRings` preserved)
     addSimBlock(6, 0, 0.5, 0, 4.8, 1.0, 4.8, brutalistStoneMat, true);
     voidGroup.position.set(0, 5.2, 0);
     const bellCore = new THREE.Mesh(
       new THREE.CylinderGeometry(0.95, 1.55, 2.4, 12),
-      new THREE.MeshStandardMaterial({ color: 0x262422, roughness: 0.68, metalness: 0.62 })
+      new THREE.MeshStandardMaterial({ color: 0x1b1719, roughness: 0.68, metalness: 0.62 })
     );
-    const tarnishedBronzeMat = new THREE.MeshStandardMaterial({ color: 0x6b5835, roughness: 0.56, metalness: 0.68 });
+    const tarnishedBronzeMat = new THREE.MeshStandardMaterial({ color: 0x3b171b, roughness: 0.56, metalness: 0.68 });
     voidGroup.add(bellCore);
     for (let i = 0; i < 3; i++) {
       const vr = new THREE.Mesh(
@@ -3222,17 +3236,17 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     }
     g6.add(voidGroup);
     obstacles.push({ minX: -2.4, maxX: 2.4, minZ: -2.4, maxZ: 2.4, minY: 0, maxY: 6.5, mapStage: 6 });
-    registerFlickerLight(6, 0, 6.2, 0, 0xd8c89c, 28, 2.2, 'amber', 4.0, { isFaulty: true });
+    registerFlickerLight(6, 0, 6.2, 0, 0x99161b, 28, 2.2, 'red', 4.0, { isFaulty: true });
     trapExclCircles.push({ stage: 6, x: 0, z: 0, r: 6.4 });
 
-    // Asymmetric Brass-Ringed Astronomical Monoliths & Meridian Stone Cover Walls
+    // Asymmetric Iron-Ringed Catacomb Monoliths & Stone Cover Walls
     [
       [-16.5, -9.5],
       [15.5, -13.5],
       [-12.5, 19.5],
       [15.5, 16.5],
     ].forEach(([ox, oz]) => {
-      addSimBlock(6, ox, 2.4, oz, 1.8, 4.8, 1.8, brutalistStoneMat, true, 0xc084fc, 0.65);
+      addSimBlock(6, ox, 2.4, oz, 1.8, 4.8, 1.8, brutalistStoneMat, true, 0x8f141a, 0.55);
       const obRing = new THREE.Mesh(
         new THREE.TorusGeometry(1.45, 0.08, 6, 16),
         observatoryBrassMat
@@ -3241,8 +3255,8 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       obRing.position.set(ox, 4.2, oz);
       g6.add(obRing);
     });
-    addSimBlock(6, -12.0, 0.75, 29.0, 4.6, 1.5, 1.1, brutalistStoneMat, true, 0xfacc15, 0.45);
-    addSimBlock(6, 12.0, 0.75, -28.0, 4.6, 1.5, 1.1, brutalistStoneMat, true, 0xfacc15, 0.45);
+    addSimBlock(6, -12.0, 0.75, 29.0, 4.6, 1.5, 1.1, brutalistStoneMat, true, 0x8f141a, 0.45);
+    addSimBlock(6, 12.0, 0.75, -28.0, 4.6, 1.5, 1.1, brutalistStoneMat, true, 0x8f141a, 0.45);
   }
 
   // =========================================================================
@@ -3320,7 +3334,7 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     dishFeed.rotation.x = 0.78;
     g7.add(dishPed, dishBowl, dishRim, dishFeed);
     obstacles.push({ minX: -62.2, maxX: -56.8, minZ: -64.2, maxZ: -58.8, minY: 4.64, maxY: 10.6, mapStage: 7 });
-    registerFlickerLight(7, -58.8, 10.8, -59.9, 0xf59e0b, 26, 1.6, 'amber', 3.4, { isBeacon: true });
+    registerFlickerLight(7, -58.8, 10.8, -59.9, 0x99161b, 26, 1.7, 'red', 3.4, { isBeacon: true });
     addWalkableRamp(stage, -74.0, -63.6, -59.8, -56.2, 0, 4.64, 'E', concreteMat, 0xe62e2e, theme.accentHex, 'Relay Citadel West Ramp');
     addWalkableRamp(stage, -44.4, -34.0, -59.8, -56.2, 0, 4.64, 'W', concreteMat, 0xe62e2e, theme.accentHex, 'Relay Citadel East Ramp');
 
@@ -3572,11 +3586,11 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       trapExclCircles.push({ stage: 7, x: wx, z: wz, r: 3.6 });
     });
 
-    // Overhead Macro-Grid Highway Gantry Arches
-    addSimGantryArch(7, 0, -34, 11.4, 6.8, true, 0xe62e2e, 0xf59e0b);
-    addSimGantryArch(7, 0, 34, 11.4, 6.8, true, 0xe62e2e, 0xf59e0b);
-    addSimGantryArch(7, -54, 0, 11.4, 6.8, false, 0xe62e2e, 0xf59e0b);
-    addSimGantryArch(7, 54, 0, 11.4, 6.8, false, 0xe62e2e, 0xf59e0b);
+    // Overhead Macro-Grid Highway Gantry Arches (darkened iron & crimson)
+    addSimGantryArch(7, 0, -34, 11.4, 6.8, true, 0x99161b, 0x4b1216);
+    addSimGantryArch(7, 0, 34, 11.4, 6.8, true, 0x99161b, 0x4b1216);
+    addSimGantryArch(7, -54, 0, 11.4, 6.8, false, 0x99161b, 0x4b1216);
+    addSimGantryArch(7, 54, 0, 11.4, 6.8, false, 0x99161b, 0x4b1216);
 
     // Armored Highway Convoy Containers, Tactical Ballistic Cover & Outer Canyon Ridge Monoliths
     [
@@ -3859,25 +3873,28 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     });
   };
 
-  // Mystery Core Crate + Tactical Holographic Sky Beam
+  // Cursed Blood-Iron Mystery Supply Crate + Eerie Crimson Mist Sky Beam (zero yellow!)
   const mysteryBox = new THREE.Group();
   const mCrate = new THREE.Mesh(getBoxGeo(2.2, 0.98, 1.12), simCrateMat);
   mCrate.position.y = 0.49;
   mCrate.castShadow = true;
-  const mWire = new THREE.LineSegments(getBoxEdges(2.28, 1.04, 1.2), getEdgeLineMat(0xfacc15, 0.95));
+  const mWire = new THREE.LineSegments(getBoxEdges(2.28, 1.04, 1.2), getEdgeLineMat(0x99161b, 0.88));
   mWire.position.y = 0.5;
-  const mTrim = new THREE.Mesh(getBoxGeo(2.28, 0.14, 1.2), new THREE.MeshBasicMaterial({ color: 0xfacc15 }));
+  const mTrim = new THREE.Mesh(
+    getBoxGeo(2.28, 0.14, 1.2),
+    new THREE.MeshStandardMaterial({ color: 0x241013, roughness: 0.5, metalness: 0.65 })
+  );
   mTrim.position.y = 0.98;
-  const mGlowLid = new THREE.Mesh(getBoxGeo(1.7, 0.06, 0.6), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+  const mGlowLid = new THREE.Mesh(getBoxGeo(1.7, 0.06, 0.6), new THREE.MeshBasicMaterial({ color: 0xb91c1c }));
   mGlowLid.position.y = 1.04;
-  const mHalo = createBloomHalo(BLOOM_TEXTURES.amber, 3.8, 0.72);
+  const mHalo = createBloomHalo(BLOOM_TEXTURES.red, 3.8, 0.66);
   mHalo.position.y = 1.4;
   const mysteryBeam = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.16, 0.62, 46, 12, 1, true),
+    new THREE.CylinderGeometry(0.14, 0.58, 46, 12, 1, true),
     new THREE.MeshBasicMaterial({
-      color: 0xfacc15,
+      color: 0x991b1b,
       transparent: true,
-      opacity: 0.22,
+      opacity: 0.19,
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
@@ -4004,9 +4021,9 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       }
     }
 
-    // Gritty Survival-Horror Industrial Quarantine Traps (zero floating crystals, zero neon wireframes!)
-    const accentHex = kind === 'tesla' ? 0x8da6ad : kind === 'cryo' ? 0x8ea9b0 : 0xb55331;
-    const bloomTex = kind === 'flame' ? BLOOM_TEXTURES.red : BLOOM_TEXTURES.amber;
+    // Gritty Survival-Horror Industrial Quarantine Traps (dark iron + arterial crimson perimeter rings!)
+    const accentHex = kind === 'tesla' ? 0x991b1b : kind === 'cryo' ? 0x4b6a7a : 0x8f141a;
+    const bloomTex = BLOOM_TEXTURES.red;
     const rustedIronMat = kind === 'flame' ? rustGirderMat : kind === 'cryo' ? arcticSnowSlateMat : gunmetalMat;
 
     const group = new THREE.Group();
@@ -4021,14 +4038,14 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     collar.position.y = 0.34;
     collar.castShadow = true;
 
-    // Subtle weathered painted hazard perimeter on the floor (readable tactical radius without arcade neon!)
+    // Sinister blood-stained danger perimeter ring on the floor
     const hazardRingMat = new THREE.MeshBasicMaterial({
       color: accentHex,
       transparent: true,
-      opacity: 0.22,
+      opacity: 0.34,
       depthWrite: false,
     });
-    const hazardRing = new THREE.Mesh(new THREE.RingGeometry(5.28, 5.48, 32), hazardRingMat);
+    const hazardRing = new THREE.Mesh(new THREE.RingGeometry(5.22, 5.5, 32), hazardRingMat);
     hazardRing.rotation.x = -Math.PI / 2;
     hazardRing.position.y = 0.04;
 
@@ -4201,15 +4218,15 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
   scene.add(skyDome);
 
   const skyCelestialGroup = new THREE.Group();
-  const sunOrbMat = new THREE.MeshBasicMaterial({ color: 0xc9c4b0, fog: false });
+  const sunOrbMat = new THREE.MeshBasicMaterial({ color: 0x8f2428, fog: false });
   const sunOrb = new THREE.Mesh(new THREE.SphereGeometry(4.2, 14, 14), sunOrbMat);
-  const sunHalo = createBloomHalo(BLOOM_TEXTURES.amber, 24, 0.34);
+  const sunHalo = createBloomHalo(BLOOM_TEXTURES.red, 26, 0.36);
   sunHalo.material.fog = false;
   sunOrb.add(sunHalo);
 
-  const moonOrbMat = new THREE.MeshBasicMaterial({ color: 0xd9dfd8, fog: false });
+  const moonOrbMat = new THREE.MeshBasicMaterial({ color: 0xb8c4c8, fog: false });
   const moonOrb = new THREE.Mesh(new THREE.SphereGeometry(3.8, 14, 14), moonOrbMat);
-  const moonHalo = createBloomHalo(BLOOM_TEXTURES.amber, 22, 0.38);
+  const moonHalo = createBloomHalo(BLOOM_TEXTURES.chalk, 24, 0.34);
   moonHalo.material.fog = false;
   moonOrb.add(moonHalo);
 
@@ -4241,175 +4258,175 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     skyTint: number;
   }
 
-  // Eerie realistic survival-horror atmospheres across all 7 locations: thick atmospheric fog, cold desaturated slate-teal darkness so flashlight + tungsten sconces pop dramatically
+  // Oppressive dark survival-horror atmospheres across all 7 maps: zero yellow/warm sunshine, cold abyssal darkness & crimson-ash creeping fog
   const MAP_LIGHTING_PALETTES: Record<MapStage, MapDayNightPalette> = {
     1: {
-      dayBg: 0x0b1013,
-      duskBg: 0x090d10,
-      nightBg: 0x06080a,
-      dayFog: 0.023,
-      duskFog: 0.027,
-      nightFog: 0.031,
-      dayDir: 0x9aa8ad,
-      duskDir: 0x829196,
-      nightDir: 0x6c7c82,
-      dayAmb: 0x5c686b,
-      duskAmb: 0x4b5659,
-      nightAmb: 0x3b4548,
-      dayHemiSky: 0x6f7f82,
-      duskHemiSky: 0x566468,
-      nightHemiSky: 0x3f4c50,
-      dayHemiGround: 0x101416,
-      nightHemiGround: 0x080b0d,
-      daySpore: 0xc9cfc4,
-      nightSpore: 0xa6aea5,
-      sunColor: 0xcbc7b4,
-      moonColor: 0xd9dfd8,
-      skyTint: 0x8e9da0,
+      dayBg: 0x070a0c,
+      duskBg: 0x050709,
+      nightBg: 0x030506,
+      dayFog: 0.026,
+      duskFog: 0.03,
+      nightFog: 0.035,
+      dayDir: 0x7b898e,
+      duskDir: 0x627075,
+      nightDir: 0x4d5a60,
+      dayAmb: 0x454f52,
+      duskAmb: 0x363f42,
+      nightAmb: 0x283033,
+      dayHemiSky: 0x566468,
+      duskHemiSky: 0x414d52,
+      nightHemiSky: 0x2d373b,
+      dayHemiGround: 0x090b0d,
+      nightHemiGround: 0x040607,
+      daySpore: 0xa6aeb0,
+      nightSpore: 0x8a9294,
+      sunColor: 0x8f2428,
+      moonColor: 0xbcc8cc,
+      skyTint: 0x5c686e,
     },
     2: {
-      dayBg: 0x0c0f10,
-      duskBg: 0x0a0c0d,
-      nightBg: 0x060808,
-      dayFog: 0.024,
-      duskFog: 0.028,
-      nightFog: 0.032,
-      dayDir: 0xa69f8c,
-      duskDir: 0x8d8470,
-      nightDir: 0x706c60,
-      dayAmb: 0x5e5b52,
-      duskAmb: 0x4d4a42,
-      nightAmb: 0x3b3934,
-      dayHemiSky: 0x757267,
-      duskHemiSky: 0x5a564d,
-      nightHemiSky: 0x413f39,
-      dayHemiGround: 0x111210,
-      nightHemiGround: 0x080908,
-      daySpore: 0xd1c8b0,
-      nightSpore: 0xa89f8a,
-      sunColor: 0xc9b992,
-      moonColor: 0xd8d3c4,
-      skyTint: 0x938f82,
+      dayBg: 0x080709,
+      duskBg: 0x060507,
+      nightBg: 0x040304,
+      dayFog: 0.027,
+      duskFog: 0.031,
+      nightFog: 0.036,
+      dayDir: 0x7a7e86,
+      duskDir: 0x60646c,
+      nightDir: 0x4a4d54,
+      dayAmb: 0x44474e,
+      duskAmb: 0x34363c,
+      nightAmb: 0x27282e,
+      dayHemiSky: 0x555961,
+      duskHemiSky: 0x3f424a,
+      nightHemiSky: 0x2b2d33,
+      dayHemiGround: 0x0a090b,
+      nightHemiGround: 0x050406,
+      daySpore: 0x9ca0a8,
+      nightSpore: 0x7d8088,
+      sunColor: 0x8c1e24,
+      moonColor: 0xb2b8c2,
+      skyTint: 0x565a62,
     },
     3: {
-      dayBg: 0x091114,
-      duskBg: 0x070d10,
-      nightBg: 0x05090b,
-      dayFog: 0.024,
-      duskFog: 0.028,
-      nightFog: 0.031,
-      dayDir: 0x9ab0ad,
-      duskDir: 0x7d9491,
-      nightDir: 0x627876,
-      dayAmb: 0x546664,
-      duskAmb: 0x435452,
-      nightAmb: 0x344342,
-      dayHemiSky: 0x6d827e,
-      duskHemiSky: 0x526663,
-      nightHemiSky: 0x3b4d4b,
-      dayHemiGround: 0x0d1414,
-      nightHemiGround: 0x070c0c,
-      daySpore: 0xc2d1cc,
-      nightSpore: 0x96a8a3,
-      sunColor: 0xbaccc6,
-      moonColor: 0xd2e0db,
-      skyTint: 0x849c98,
+      dayBg: 0x060b0d,
+      duskBg: 0x04080a,
+      nightBg: 0x030607,
+      dayFog: 0.027,
+      duskFog: 0.031,
+      nightFog: 0.035,
+      dayDir: 0x728784,
+      duskDir: 0x596d6b,
+      nightDir: 0x445654,
+      dayAmb: 0x3d4d4c,
+      duskAmb: 0x2f3d3c,
+      nightAmb: 0x232e2e,
+      dayHemiSky: 0x4d615e,
+      duskHemiSky: 0x384947,
+      nightHemiSky: 0x263534,
+      dayHemiGround: 0x080d0e,
+      nightHemiGround: 0x040708,
+      daySpore: 0x9db0ac,
+      nightSpore: 0x778a87,
+      sunColor: 0x8a1e24,
+      moonColor: 0xb0c4c0,
+      skyTint: 0x506462,
     },
     4: {
-      dayBg: 0x110c0b,
-      duskBg: 0x0d0908,
-      nightBg: 0x080606,
-      dayFog: 0.024,
-      duskFog: 0.028,
-      nightFog: 0.032,
-      dayDir: 0xb09684,
-      duskDir: 0x947968,
-      nightDir: 0x735e52,
-      dayAmb: 0x635249,
-      duskAmb: 0x4f413a,
-      nightAmb: 0x3d322d,
-      dayHemiSky: 0x7a6357,
-      duskHemiSky: 0x5e4a40,
-      nightHemiSky: 0x45352e,
-      dayHemiGround: 0x140e0c,
-      nightHemiGround: 0x0a0706,
-      daySpore: 0xd4b69e,
-      nightSpore: 0xb08b72,
-      sunColor: 0xc99c7b,
-      moonColor: 0xd9c7b8,
-      skyTint: 0x9c8276,
+      dayBg: 0x0b0607,
+      duskBg: 0x080405,
+      nightBg: 0x050203,
+      dayFog: 0.027,
+      duskFog: 0.031,
+      nightFog: 0.036,
+      dayDir: 0x8a6468,
+      duskDir: 0x704c50,
+      nightDir: 0x56383c,
+      dayAmb: 0x4d373a,
+      duskAmb: 0x3b282b,
+      nightAmb: 0x2b1c1f,
+      dayHemiSky: 0x614448,
+      duskHemiSky: 0x4a3135,
+      nightHemiSky: 0x352124,
+      dayHemiGround: 0x0e0708,
+      nightHemiGround: 0x070304,
+      daySpore: 0xb08488,
+      nightSpore: 0x8c5e62,
+      sunColor: 0x99161b,
+      moonColor: 0xc2a8ab,
+      skyTint: 0x69484c,
     },
     5: {
-      dayBg: 0x091016,
-      duskBg: 0x070d12,
-      nightBg: 0x05090d,
-      dayFog: 0.022,
-      duskFog: 0.026,
-      nightFog: 0.03,
-      dayDir: 0x9fb2bf,
-      duskDir: 0x8296a3,
-      nightDir: 0x667985,
-      dayAmb: 0x586873,
-      duskAmb: 0x46545e,
-      nightAmb: 0x36424a,
-      dayHemiSky: 0x708391,
-      duskHemiSky: 0x556773,
-      nightHemiSky: 0x3d4c57,
-      dayHemiGround: 0x0d131a,
-      nightHemiGround: 0x070b0f,
-      daySpore: 0xc8d8e3,
-      nightSpore: 0x9cb0bd,
-      sunColor: 0xb8ccd9,
-      moonColor: 0xd6e4ed,
-      skyTint: 0x879ba8,
+      dayBg: 0x060a0f,
+      duskBg: 0x04070c,
+      nightBg: 0x020508,
+      dayFog: 0.025,
+      duskFog: 0.029,
+      nightFog: 0.034,
+      dayDir: 0x748896,
+      duskDir: 0x5b6e7c,
+      nightDir: 0x455663,
+      dayAmb: 0x3f4d57,
+      duskAmb: 0x313d46,
+      nightAmb: 0x242e36,
+      dayHemiSky: 0x516472,
+      duskHemiSky: 0x3c4c59,
+      nightHemiSky: 0x293640,
+      dayHemiGround: 0x080c12,
+      nightHemiGround: 0x04070a,
+      daySpore: 0xa2b4c2,
+      nightSpore: 0x7b8f9e,
+      sunColor: 0x8f2026,
+      moonColor: 0xb6c8d6,
+      skyTint: 0x526472,
     },
     6: {
-      dayBg: 0x0c0c0e,
-      duskBg: 0x09090b,
-      nightBg: 0x060608,
-      dayFog: 0.024,
-      duskFog: 0.028,
-      nightFog: 0.032,
-      dayDir: 0xa39f96,
-      duskDir: 0x87837b,
-      nightDir: 0x6b6862,
-      dayAmb: 0x5c5a55,
-      duskAmb: 0x4a4844,
-      nightAmb: 0x383734,
-      dayHemiSky: 0x73706a,
-      duskHemiSky: 0x595651,
-      nightHemiSky: 0x403e3b,
-      dayHemiGround: 0x111112,
-      nightHemiGround: 0x080809,
-      daySpore: 0xcfc9bc,
-      nightSpore: 0xa6a094,
-      sunColor: 0xc7c0b0,
-      moonColor: 0xd9d4c7,
-      skyTint: 0x8f8c85,
+      dayBg: 0x08070a,
+      duskBg: 0x060508,
+      nightBg: 0x040305,
+      dayFog: 0.027,
+      duskFog: 0.031,
+      nightFog: 0.036,
+      dayDir: 0x7c7882,
+      duskDir: 0x625e69,
+      nightDir: 0x4c4852,
+      dayAmb: 0x46434a,
+      duskAmb: 0x36343a,
+      nightAmb: 0x28262c,
+      dayHemiSky: 0x57545e,
+      duskHemiSky: 0x423f48,
+      nightHemiSky: 0x2e2c33,
+      dayHemiGround: 0x0a090c,
+      nightHemiGround: 0x050406,
+      daySpore: 0xa29ea8,
+      nightSpore: 0x7f7b86,
+      sunColor: 0x8f1a22,
+      moonColor: 0xb8b4c2,
+      skyTint: 0x585460,
     },
     7: {
-      dayBg: 0x090d10,
-      duskBg: 0x070a0d,
-      nightBg: 0x050709,
-      dayFog: 0.015,
-      duskFog: 0.018,
-      nightFog: 0.021,
-      dayDir: 0xa2adb0,
-      duskDir: 0x859094,
-      nightDir: 0x697478,
-      dayAmb: 0x5a6569,
-      duskAmb: 0x475154,
-      nightAmb: 0x363e41,
-      dayHemiSky: 0x707d82,
-      duskHemiSky: 0x546064,
-      nightHemiSky: 0x3c474a,
-      dayHemiGround: 0x0e1214,
-      nightHemiGround: 0x07090b,
-      daySpore: 0xcfd4cc,
-      nightSpore: 0xa3aba6,
-      sunColor: 0xd1cab6,
-      moonColor: 0xdce2dc,
-      skyTint: 0x8a979b,
+      dayBg: 0x06090b,
+      duskBg: 0x040608,
+      nightBg: 0x020405,
+      dayFog: 0.017,
+      duskFog: 0.021,
+      nightFog: 0.025,
+      dayDir: 0x798489,
+      duskDir: 0x606a6f,
+      nightDir: 0x495358,
+      dayAmb: 0x434c50,
+      duskAmb: 0x343c3f,
+      nightAmb: 0x262d30,
+      dayHemiSky: 0x535e63,
+      duskHemiSky: 0x3e484c,
+      nightHemiSky: 0x2b3337,
+      dayHemiGround: 0x090b0d,
+      nightHemiGround: 0x040607,
+      daySpore: 0xa4acb0,
+      nightSpore: 0x7e878b,
+      sunColor: 0x99161b,
+      moonColor: 0xb8c2c6,
+      skyTint: 0x566066,
     },
   };
 
@@ -4577,6 +4594,190 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
   for (let i = 0; i < zipLines.length; i++) {
     dynamicRoots.add(zipLines[i].pulleyMesh);
   }
+  for (let i = 0; i < barrels.length; i++) {
+    dynamicRoots.add(barrels[i].mesh);
+  }
+
+  // Batch static map meshes & edge line segments per material/shadow bucket to slash draw calls without changing visuals
+  const batchSkipRoots = new Set<THREE.Object3D>(dynamicRoots);
+  for (let i = 0; i < traps.length; i++) {
+    batchSkipRoots.add(traps[i].group);
+  }
+  for (let i = 0; i < flickeringLights.length; i++) {
+    const halo = flickeringLights[i].halo;
+    if (halo) batchSkipRoots.add(halo);
+  }
+
+  const normalizeGeoForMapBatch = (
+    srcGeo: THREE.BufferGeometry,
+    worldMatrix: THREE.Matrix4,
+    keepColor: boolean
+  ): THREE.BufferGeometry | null => {
+    const posSrc = srcGeo.getAttribute('position');
+    if (!posSrc || posSrc.count === 0) return null;
+    const g = srcGeo.index ? srcGeo.toNonIndexed() : srcGeo.clone();
+    g.applyMatrix4(worldMatrix);
+    if (!g.getAttribute('normal')) g.computeVertexNormals();
+    const vCount = g.getAttribute('position').count;
+    if (!g.getAttribute('uv')) {
+      g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(vCount * 2), 2));
+    }
+    for (const attrName of Object.keys(g.attributes)) {
+      if (attrName === 'position' || attrName === 'normal' || attrName === 'uv') continue;
+      if (keepColor && attrName === 'color') continue;
+      g.deleteAttribute(attrName);
+    }
+    g.clearGroups();
+    return g;
+  };
+
+  const batchStaticMapStage = (stageGroup: THREE.Group) => {
+    stageGroup.updateMatrixWorld(true);
+    type MeshBucket = {
+      material: THREE.Material;
+      castShadow: boolean;
+      receiveShadow: boolean;
+      renderOrder: number;
+      hasColor: boolean;
+      meshes: THREE.Mesh[];
+    };
+    type LineBucket = {
+      material: THREE.Material;
+      renderOrder: number;
+      lines: THREE.LineSegments[];
+    };
+
+    const meshBuckets = new Map<string, MeshBucket>();
+    const lineBuckets = new Map<string, LineBucket>();
+
+    const collect = (obj: THREE.Object3D) => {
+      if (!obj.visible || batchSkipRoots.has(obj)) return;
+      if (
+        obj instanceof THREE.Mesh &&
+        !(obj instanceof THREE.InstancedMesh) &&
+        !(obj instanceof THREE.SkinnedMesh) &&
+        obj.children.length === 0 &&
+        !Array.isArray(obj.material) &&
+        obj.geometry &&
+        obj.matrixWorld.determinant() > 0
+      ) {
+        const mat = obj.material as THREE.Material;
+        const hasColor = Boolean(obj.geometry.getAttribute('color'));
+        const key = `${mat.uuid}|${obj.castShadow ? 1 : 0}|${obj.receiveShadow ? 1 : 0}|${obj.renderOrder}|${hasColor ? 1 : 0}`;
+        let bucket = meshBuckets.get(key);
+        if (!bucket) {
+          bucket = {
+            material: mat,
+            castShadow: obj.castShadow,
+            receiveShadow: obj.receiveShadow,
+            renderOrder: obj.renderOrder,
+            hasColor,
+            meshes: [],
+          };
+          meshBuckets.set(key, bucket);
+        }
+        bucket.meshes.push(obj);
+        return;
+      }
+      if (
+        obj instanceof THREE.LineSegments &&
+        obj.children.length === 0 &&
+        !Array.isArray(obj.material) &&
+        obj.geometry &&
+        obj.geometry.getAttribute('position')
+      ) {
+        const mat = obj.material as THREE.Material;
+        const key = `${mat.uuid}|${obj.renderOrder}`;
+        let bucket = lineBuckets.get(key);
+        if (!bucket) {
+          bucket = { material: mat, renderOrder: obj.renderOrder, lines: [] };
+          lineBuckets.set(key, bucket);
+        }
+        bucket.lines.push(obj);
+        return;
+      }
+      const ch = obj.children;
+      for (let i = 0; i < ch.length; i++) {
+        collect(ch[i]);
+      }
+    };
+
+    for (let i = 0; i < stageGroup.children.length; i++) {
+      collect(stageGroup.children[i]);
+    }
+
+    meshBuckets.forEach((bucket) => {
+      if (bucket.meshes.length < 2) return;
+      const geos: THREE.BufferGeometry[] = [];
+      const mergedSrc: THREE.Mesh[] = [];
+      for (let i = 0; i < bucket.meshes.length; i++) {
+        const m = bucket.meshes[i];
+        const norm = normalizeGeoForMapBatch(m.geometry, m.matrixWorld, bucket.hasColor);
+        if (norm) {
+          geos.push(norm);
+          mergedSrc.push(m);
+        }
+      }
+      if (geos.length < 2) {
+        for (let i = 0; i < geos.length; i++) geos[i].dispose();
+        return;
+      }
+      const merged = mergeGeometries(geos, false);
+      for (let i = 0; i < geos.length; i++) geos[i].dispose();
+      if (!merged) return;
+      merged.computeBoundingBox();
+      merged.computeBoundingSphere();
+
+      const mergedMesh = new THREE.Mesh(merged, bucket.material);
+      mergedMesh.castShadow = bucket.castShadow;
+      mergedMesh.receiveShadow = bucket.receiveShadow;
+      mergedMesh.renderOrder = bucket.renderOrder;
+      mergedMesh.matrixAutoUpdate = false;
+      mergedMesh.updateMatrix();
+      stageGroup.add(mergedMesh);
+
+      for (let i = 0; i < mergedSrc.length; i++) {
+        mergedSrc[i].parent?.remove(mergedSrc[i]);
+      }
+    });
+
+    lineBuckets.forEach((bucket) => {
+      if (bucket.lines.length < 2) return;
+      const geos: THREE.BufferGeometry[] = [];
+      const mergedSrc: THREE.LineSegments[] = [];
+      for (let i = 0; i < bucket.lines.length; i++) {
+        const l = bucket.lines[i];
+        const posSrc = l.geometry.getAttribute('position');
+        if (!posSrc || posSrc.count === 0) continue;
+        const g = l.geometry.index ? l.geometry.toNonIndexed() : l.geometry.clone();
+        g.applyMatrix4(l.matrixWorld);
+        for (const attrName of Object.keys(g.attributes)) {
+          if (attrName !== 'position') g.deleteAttribute(attrName);
+        }
+        g.clearGroups();
+        geos.push(g);
+        mergedSrc.push(l);
+      }
+      if (geos.length < 2) {
+        for (let i = 0; i < geos.length; i++) geos[i].dispose();
+        return;
+      }
+      const merged = mergeGeometries(geos, false);
+      for (let i = 0; i < geos.length; i++) geos[i].dispose();
+      if (!merged) return;
+      merged.computeBoundingSphere();
+
+      const mergedLines = new THREE.LineSegments(merged, bucket.material);
+      mergedLines.renderOrder = bucket.renderOrder;
+      mergedLines.matrixAutoUpdate = false;
+      mergedLines.updateMatrix();
+      stageGroup.add(mergedLines);
+
+      for (let i = 0; i < mergedSrc.length; i++) {
+        mergedSrc[i].parent?.remove(mergedSrc[i]);
+      }
+    });
+  };
 
   const freezeStaticSubtree = (obj: THREE.Object3D) => {
     obj.updateMatrix();
@@ -4592,7 +4793,237 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     }
   };
 
+  // =========================================================================
+  // HORROR BLOOD STAINS & SCARY DERELICT PROPS (AUTOMATICALLY BATCHED PER MAP)
+  // =========================================================================
+  const makeBloodDecalMat = (variant: 'pool' | 'splatter' | 'drag' | 'handprint') =>
+    new THREE.MeshStandardMaterial({
+      map: getHorrorBloodDecalTexture(variant),
+      roughness: variant === 'pool' ? 0.14 : 0.28,
+      metalness: 0.14,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+      side: THREE.DoubleSide,
+    });
+  const bloodPoolDecalMat = makeBloodDecalMat('pool');
+  const bloodSplatterDecalMat = makeBloodDecalMat('splatter');
+  const bloodDragDecalMat = makeBloodDecalMat('drag');
+  const bloodHandprintDecalMat = makeBloodDecalMat('handprint');
+  const bloodDecalMats = [bloodPoolDecalMat, bloodSplatterDecalMat, bloodDragDecalMat];
+  const bloodPlaneGeo = new THREE.PlaneGeometry(1, 1);
+  const scaryIronBarMat = new THREE.MeshStandardMaterial({ color: 0x1a1516, roughness: 0.68, metalness: 0.72 });
+  const scaryStrobeRedMat = new THREE.MeshBasicMaterial({ color: 0xbe121b });
+
+  const scatterHorrorBloodAndProps = (stage: MapStage) => {
+    const grp = mapGroups[stage];
+    const theme = SECTOR_SIM_THEMES[stage];
+    const halfExt = stage === 7 ? 102 : 46;
+
+    // Deterministic per-stage PRNG so blood patterns are curated & consistent across sessions
+    let seed = stage * 7919 + 1337;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 0xffffffff;
+    };
+
+    const addFloorBlood = (
+      x: number,
+      y: number,
+      z: number,
+      sx: number,
+      sz: number,
+      rotY: number,
+      mat: THREE.Material
+    ) => {
+      const m = new THREE.Mesh(bloodPlaneGeo, mat);
+      m.rotation.set(-Math.PI / 2, rotY, 0, 'YXZ');
+      m.scale.set(sx, sz, 1);
+      m.position.set(x, y + 0.032, z);
+      m.renderOrder = 1;
+      grp.add(m);
+    };
+
+    const addWallBlood = (
+      x: number,
+      y: number,
+      z: number,
+      rotY: number,
+      w: number,
+      h: number,
+      mat: THREE.Material
+    ) => {
+      const m = new THREE.Mesh(bloodPlaneGeo, mat);
+      m.rotation.y = rotY;
+      m.scale.set(w, h, 1);
+      m.position.set(x, y, z);
+      m.renderOrder = 1;
+      grp.add(m);
+    };
+
+    // 1) Heavy blood pools, arterial bursts & dragged-body trails across arena lanes and open courtyards
+    const groundCount = stage === 7 ? 118 : 66;
+    for (let i = 0; i < groundCount; i++) {
+      const x = (rand() * 2 - 1) * halfExt;
+      const z = (rand() * 2 - 1) * halfExt;
+      if (Math.hypot(x, z) < 3.4) continue;
+      const pick = i % 3;
+      const mat = bloodDecalMats[pick];
+      const baseScale = pick === 2 ? 2.2 + rand() * 3.4 : 1.6 + rand() * 3.1;
+      const aspect = pick === 2 ? 0.55 + rand() * 0.25 : 0.8 + rand() * 0.45;
+      addFloorBlood(x, 0, z, baseScale * aspect, baseScale, rand() * Math.PI * 2, mat);
+    }
+
+    // 2) Concentrated massacre blood smears around the central arena landmark & spawn approach
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2 + rand() * 0.35;
+      const r = 4.2 + rand() * 4.8;
+      addFloorBlood(
+        Math.cos(a) * r,
+        0,
+        Math.sin(a) * r,
+        2.1 + rand() * 2.2,
+        2.1 + rand() * 2.6,
+        a + Math.PI * 0.5,
+        i % 2 === 0 ? bloodPoolDecalMat : bloodDragDecalMat
+      );
+    }
+    // Bloody drag trail right near player spawn (0, 12) for immediate horror atmosphere!
+    addFloorBlood(-1.8, 0, 8.6, 1.9, 3.8, 0.24, bloodDragDecalMat);
+    addFloorBlood(2.4, 0, 10.2, 2.5, 2.3, 1.1, bloodPoolDecalMat);
+    addFloorBlood(-0.6, 0, 15.1, 2.2, 2.0, -0.6, bloodSplatterDecalMat);
+
+    // 3) Every bunker: bloody threshold drag marks, interior floor pools, exterior & interior wall handprints/splatters, rooftop blood, hanging doorway chains & eerie red bulkhead strobes
+    for (let bIdx = 0; bIdx < theme.bunkers.length; bIdx++) {
+      const b = theme.bunkers[bIdx];
+      const hw = b.w * 0.5;
+      const hd = b.d * 0.5;
+
+      // Interior floor pools & splatters
+      for (let k = 0; k < 4; k++) {
+        const ix = b.cx + (rand() * 2 - 1) * (hw - 1.4);
+        const iz = b.cz + (rand() * 2 - 1) * (hd - 1.4);
+        addFloorBlood(ix, 0, iz, 1.7 + rand() * 2.1, 1.7 + rand() * 2.2, rand() * Math.PI * 2, bloodDecalMats[k % 3]);
+      }
+
+      // Rooftop blood splatters on climbable roofs
+      for (let k = 0; k < 3; k++) {
+        const rx = b.cx + (rand() * 2 - 1) * (hw - 1.6);
+        const rz = b.cz + (rand() * 2 - 1) * (hd - 1.6);
+        addFloorBlood(rx, b.h + 0.22, rz, 1.8 + rand() * 2.1, 1.8 + rand() * 2.3, rand() * Math.PI * 2, bloodDecalMats[(k + 1) % 3]);
+      }
+
+      // Doorway threshold drag trail + hanging rusted chains + crimson warning light
+      let dx = b.cx;
+      let dz = b.cz;
+      let dRot = 0;
+      let outX = 0;
+      let outZ = 0;
+      if (b.doorSide === 'N') {
+        dz = b.cz - hd;
+        outZ = -1;
+        dRot = Math.PI;
+      } else if (b.doorSide === 'S') {
+        dz = b.cz + hd;
+        outZ = 1;
+        dRot = 0;
+      } else if (b.doorSide === 'E') {
+        dx = b.cx + hw;
+        outX = 1;
+        dRot = Math.PI / 2;
+      } else {
+        dx = b.cx - hw;
+        outX = -1;
+        dRot = -Math.PI / 2;
+      }
+      addFloorBlood(dx + outX * 1.6, 0, dz + outZ * 1.6, 1.7, 3.6, dRot, bloodDragDecalMat);
+      addFloorBlood(dx - outX * 1.2, 0, dz - outZ * 1.2, 2.2, 2.2, rand() * Math.PI, bloodPoolDecalMat);
+
+      // Desperate bloody handprints & arterial splatters right beside doorway exterior walls
+      const sideX = outZ !== 0 ? 1 : 0;
+      const sideZ = outX !== 0 ? 1 : 0;
+      addWallBlood(
+        dx + outX * 0.34 + sideX * 2.1,
+        1.55,
+        dz + outZ * 0.34 + sideZ * 2.1,
+        dRot,
+        1.45,
+        1.65,
+        bloodHandprintDecalMat
+      );
+      addWallBlood(
+        dx + outX * 0.34 - sideX * 2.1,
+        1.7,
+        dz + outZ * 0.34 - sideZ * 2.1,
+        dRot,
+        1.7,
+        1.5,
+        bloodSplatterDecalMat
+      );
+
+      // Blood smears on opposite exterior flank walls
+      addWallBlood(b.cx + (rand() - 0.5) * (b.w * 0.5), 1.65, b.cz - hd - 0.32, Math.PI, 1.9, 1.6, bloodSplatterDecalMat);
+      addWallBlood(b.cx + (rand() - 0.5) * (b.w * 0.5), 1.5, b.cz + hd + 0.32, 0, 1.6, 1.8, bloodHandprintDecalMat);
+      addWallBlood(b.cx + hw + 0.32, 1.6, b.cz + (rand() - 0.5) * (b.d * 0.5), Math.PI / 2, 1.8, 1.6, bloodSplatterDecalMat);
+      addWallBlood(b.cx - hw - 0.32, 1.55, b.cz + (rand() - 0.5) * (b.d * 0.5), -Math.PI / 2, 1.6, 1.7, bloodHandprintDecalMat);
+
+      // Scary rusted iron barricade stakes & warning beacon beside bunker doorway (non-blocking)
+      for (const sgn of [-1, 1]) {
+        const px = dx + outX * 0.55 + sideX * sgn * 2.05;
+        const pz = dz + outZ * 0.55 + sideZ * sgn * 2.05;
+        const post = new THREE.Mesh(getBoxGeo(0.11, 2.7, 0.11), scaryIronBarMat);
+        post.position.set(px, 1.35, pz);
+        grp.add(post);
+      }
+      // Red bulkhead strobe bar above door lintel
+      const strobeBar = new THREE.Mesh(
+        getBoxGeo(outZ !== 0 ? 0.64 : 0.12, 0.14, outX !== 0 ? 0.64 : 0.12),
+        scaryStrobeRedMat
+      );
+      strobeBar.position.set(dx + outX * 0.36, 3.05, dz + outZ * 0.36);
+      grp.add(strobeBar);
+
+      // Toppled rusted iron drum leaking a dark blood pool near a bunker corner
+      const cxCorner = b.cx + (bIdx % 2 === 0 ? hw + 1.15 : -hw - 1.15);
+      const czCorner = b.cz + (bIdx % 2 === 0 ? hd - 1.2 : -hd + 1.2);
+      const fallenDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 1.05, 8), rustGirderMat);
+      fallenDrum.rotation.set(Math.PI / 2, 0.55 + bIdx, 0);
+      fallenDrum.position.set(cxCorner, 0.42, czCorner);
+      grp.add(fallenDrum);
+      addFloorBlood(cxCorner, 0, czCorner, 2.6, 2.4, bIdx * 1.1, bloodPoolDecalMat);
+    }
+
+    // 4) Blood pools beneath explosive barrels & around world traps
+    for (let i = 0; i < theme.barrels.length; i++) {
+      const [bx, bz] = theme.barrels[i];
+      if (i % 2 === 0) {
+        addFloorBlood(bx + 0.45, 0, bz - 0.35, 1.9, 1.8, rand() * Math.PI * 2, bloodSplatterDecalMat);
+      }
+    }
+    for (let i = 0; i < theme.traps.length; i++) {
+      const tr = theme.traps[i];
+      addFloorBlood(tr.x + 2.3, 0, tr.z + 1.4, 2.5, 2.2, rand() * Math.PI * 2, bloodPoolDecalMat);
+      addFloorBlood(tr.x - 2.1, 0, tr.z - 1.9, 1.8, 3.2, rand() * Math.PI * 2, bloodDragDecalMat);
+    }
+
+    // 5) Sinister barbed-iron perimeter fence posts with dried blood along outer boundary walls
+    const fenceStep = stage === 7 ? 24 : 18;
+    const fenceWall = stage === 7 ? 111.5 : 51.6;
+    for (let pos = -fenceWall + 10; pos <= fenceWall - 10; pos += fenceStep) {
+      // North & South walls blood handprints/smears
+      addWallBlood(pos, 1.8, -fenceWall + 0.12, 0, 2.2, 2.1, bloodSplatterDecalMat);
+      addWallBlood(pos + 5, 1.7, fenceWall - 0.12, Math.PI, 2.0, 2.0, bloodHandprintDecalMat);
+      // East & West walls
+      addWallBlood(-fenceWall + 0.12, 1.75, pos, Math.PI / 2, 2.1, 2.1, bloodHandprintDecalMat);
+      addWallBlood(fenceWall - 0.12, 1.8, pos - 4, -Math.PI / 2, 2.2, 2.0, bloodSplatterDecalMat);
+    }
+  };
+
   ([1, 2, 3, 4, 5, 6, 7] as const).forEach((s) => {
+    scatterHorrorBloodAndProps(s);
+    batchStaticMapStage(mapGroups[s]);
     mapGroups[s].updateMatrixWorld(true);
     for (let i = 0; i < mapGroups[s].children.length; i++) {
       freezeStaticSubtree(mapGroups[s].children[i]);

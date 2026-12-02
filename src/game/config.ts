@@ -1504,6 +1504,8 @@ export interface DirectionalThreatArc {
   angleDeg: number;
   alpha: number;
   isHit: boolean;
+  closeness?: number;
+  isBoss?: boolean;
 }
 
 export interface DoorPromptState {
