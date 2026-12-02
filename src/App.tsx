@@ -1078,7 +1078,7 @@ function DeadZoneAppInner() {
         );
       }
     };
-    const heartbeatId = window.setInterval(sendHeartbeat, 12_000);
+    const heartbeatId = window.setInterval(sendHeartbeat, 25_000);
 
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {

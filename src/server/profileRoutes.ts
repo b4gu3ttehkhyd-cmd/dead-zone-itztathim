@@ -891,9 +891,46 @@ function toLeaderboardEntry(acc: StoredAccount): LeaderboardEntry {
 }
 
 function getSortedLeaderboardEntries(): LeaderboardEntry[] {
-  return Array.from(accountsByUid.values())
-    .filter((acc) => acc.stats.bestScore > 0)
-    .map(toLeaderboardEntry)
+  const mergedByKey = new Map<string, LeaderboardEntry>();
+  const consider = (entry: LeaderboardEntry) => {
+    if (entry.bestScore <= 0) return;
+    const key = entry.uid || entry.usernameKey;
+    if (!key) return;
+    const prev = mergedByKey.get(key);
+    if (
+      !prev ||
+      entry.bestScore > prev.bestScore ||
+      (entry.bestScore === prev.bestScore && entry.updatedAtMs > prev.updatedAtMs)
+    ) {
+      mergedByKey.set(key, entry);
+    }
+  };
+
+  for (const acc of accountsByUid.values()) {
+    if (acc.stats.bestScore > 0) {
+      consider(toLeaderboardEntry(acc));
+    }
+  }
+  for (const fb of firebaseCloudByUid.values()) {
+    if (fb.stats.bestScore > 0) {
+      const equippedTitles = sanitizePlayerTitles(fb.equippedTitles, fb.equippedTitle);
+      consider({
+        uid: fb.uid,
+        displayName: fb.displayName,
+        usernameKey: fb.usernameKey,
+        equippedTitle: equippedTitles[0] ?? null,
+        equippedTitles,
+        bestScore: fb.stats.bestScore,
+        bestWave: fb.stats.bestWave,
+        bestKills: fb.stats.bestKills,
+        totalKills: fb.stats.totalKills,
+        gamesPlayed: fb.stats.gamesPlayed,
+        updatedAtMs: fb.updatedAtMs,
+      });
+    }
+  }
+
+  return Array.from(mergedByKey.values())
     .sort((a, b) => {
       if (b.bestScore !== a.bestScore) return b.bestScore - a.bestScore;
       if (b.bestWave !== a.bestWave) return b.bestWave - a.bestWave;

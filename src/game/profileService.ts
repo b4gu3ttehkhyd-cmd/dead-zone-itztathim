@@ -38,6 +38,16 @@ import { isGoogleSitesHost, isStandalonePopout } from '../utils/fullscreenTab';
 import { computeSafeCoopPlayerCount } from './coopSaveUtils';
 import { deriveFallbackIdentityFromAuth } from './firestoreQuotaGuard';
 import {
+  deleteOnlinePresenceViaFirestoreRest,
+  fetchCoopLeaderboardViaFirestoreRest,
+  fetchLeaderboardViaFirestoreRest,
+  fetchOnlinePlayersViaFirestoreRest,
+  mergeCoopLeaderboardLists,
+  mergeLeaderboardLists,
+  upsertLeaderboardEntryViaFirestoreRest,
+  upsertOnlinePresenceViaFirestoreRest,
+} from './firestoreRestFallback';
+import {
   ABILITIES,
   AbilityId,
   AMMO_MODS,
@@ -2057,7 +2067,7 @@ export async function syncProfileAndLeaderboard(
     updatedAtMs: Date.now(),
   });
 
-  // If Firestore is in quota cooldown, persist directly via Express server backup + local mirror
+  // If Firestore is in quota cooldown, persist directly via Express server backup + Firestore REST leaderboard + local mirror
   if (isFirestoreQuotaCooldownActive()) {
     const serverRes = await firebaseServerSyncFetch<FirebaseServerSyncResponse>('/api/firebase-sync/profile', {
       method: 'PUT',
@@ -2074,6 +2084,27 @@ export async function syncProfileAndLeaderboard(
         resetBestStats: forceClearFromAdminReset,
       }),
     });
+    if (!forceClearFromAdminReset && finalStats.bestScore > 0 && auth.currentUser) {
+      try {
+        const fbToken = await withTimeout(auth.currentUser.getIdToken(), 2500, null);
+        if (fbToken) {
+          void upsertLeaderboardEntryViaFirestoreRest(fbToken, {
+            uid: profile.uid,
+            displayName: cleanDisplayName,
+            usernameKey: cleanUsernameKey,
+            equippedTitle,
+            equippedTitles,
+            bestScore: finalStats.bestScore,
+            bestWave: finalStats.bestWave,
+            bestKills: finalStats.bestKills,
+            totalKills: finalStats.totalKills,
+            gamesPlayed: finalStats.gamesPlayed,
+          });
+        }
+      } catch {
+        // Best-effort REST leaderboard sync
+      }
+    }
     lastSaveStorageMode = serverRes?.ok ? 'cloud' : 'local-fallback';
     return {
       ...profile,
@@ -2762,8 +2793,81 @@ export function subscribeLeaderboard(
     };
   }
 
-  // Express server leaderboard (when on non-blob dev/hosted server or Firestore quota cooldown)
-  if (serverSessionToken || preferNonFirestore || isFirestoreQuotaCooldownActive()) {
+  // Helper: Firestore REST + Express merged leaderboard polling when WebChannel SDK hits quota/transient errors
+  const startCloudRestLeaderboardFallback = (): (() => void) => {
+    let closed = false;
+    let restEntries: LeaderboardEntry[] = [];
+    let expressEntries: LeaderboardEntry[] = [];
+    let hasReceivedData = false;
+
+    const emitMerged = () => {
+      if (closed) return;
+      const merged = mergeLeaderboardLists(restEntries, expressEntries);
+      if (merged.length > 0 || hasReceivedData) {
+        onData(merged);
+      }
+    };
+
+    const pollOnce = async () => {
+      if (closed) return;
+      const tasks: Promise<void>[] = [];
+
+      if (auth.currentUser) {
+        tasks.push(
+          (async () => {
+            try {
+              const idToken = await withTimeout(auth.currentUser!.getIdToken(), 2500, null);
+              if (!idToken || closed) return;
+              const rows = await fetchLeaderboardViaFirestoreRest(idToken);
+              if (rows !== null && !closed) {
+                restEntries = rows;
+                hasReceivedData = true;
+                emitMerged();
+              }
+            } catch {
+              // ignore transient REST errors
+            }
+          })()
+        );
+      }
+
+      if (canUseLocalExpressBackend()) {
+        tasks.push(
+          (async () => {
+            try {
+              const res = await serverApiFetch<{ entries: LeaderboardEntry[] }>('/api/leaderboard');
+              if (!closed) {
+                expressEntries = Array.isArray(res.entries)
+                  ? res.entries.filter((e) => e.bestScore > 0)
+                  : [];
+                hasReceivedData = true;
+                emitMerged();
+              }
+            } catch {
+              // ignore Express fallback errors
+            }
+          })()
+        );
+      }
+
+      await Promise.all(tasks);
+      if (!closed && !hasReceivedData) {
+        onData(buildLocalLeaderboardEntries());
+      }
+    };
+
+    void pollOnce();
+    const timer = window.setInterval(() => {
+      void pollOnce();
+    }, 15000);
+    return () => {
+      closed = true;
+      window.clearInterval(timer);
+    };
+  };
+
+  // Express-only session or guest mode (not signed into Firebase Auth)
+  if (serverSessionToken || preferNonFirestore || !auth.currentUser) {
     serverLeaderboardListeners.add(onData);
     void fetchAndBroadcastServerLeaderboard();
     const timer = window.setInterval(() => {
@@ -2773,6 +2877,11 @@ export function subscribeLeaderboard(
       serverLeaderboardListeners.delete(onData);
       window.clearInterval(timer);
     };
+  }
+
+  // Signed into Firebase Auth while WebChannel SDK is in quota cooldown -> query Firestore REST v1 directly
+  if (isFirestoreQuotaCooldownActive()) {
+    return startCloudRestLeaderboardFallback();
   }
 
   // Live Cloud Firestore leaderboard (when signed in via Firebase Auth)
@@ -2813,15 +2922,7 @@ export function subscribeLeaderboard(
       if (isFirestoreTransientError(err)) {
         if (isFirestoreQuotaError(err)) markFirestoreQuotaExceeded();
         if (!fallbackCleanup) {
-          serverLeaderboardListeners.add(onData);
-          void fetchAndBroadcastServerLeaderboard();
-          const timer = window.setInterval(() => {
-            void fetchAndBroadcastServerLeaderboard();
-          }, 10000);
-          fallbackCleanup = () => {
-            serverLeaderboardListeners.delete(onData);
-            window.clearInterval(timer);
-          };
+          fallbackCleanup = startCloudRestLeaderboardFallback();
         }
         return;
       }
@@ -3144,7 +3245,87 @@ export function subscribeCoopLeaderboard(
     };
   }
 
-  if (serverSessionToken || preferNonFirestore || isFirestoreQuotaCooldownActive()) {
+  const startCloudRestCoopFallback = (): (() => void) => {
+    let closed = false;
+    let restEntries: CoopLeaderboardEntry[] = [];
+    let expressEntries: CoopLeaderboardEntry[] = [];
+    let hasReceivedData = false;
+
+    const emitMerged = () => {
+      if (closed) return;
+      const merged = mergeCoopLeaderboardLists(restEntries, expressEntries);
+      if (merged.length > 0 || hasReceivedData) {
+        onData(merged);
+      }
+    };
+
+    const pollOnce = async () => {
+      if (closed) return;
+      const tasks: Promise<void>[] = [];
+
+      if (auth.currentUser) {
+        tasks.push(
+          (async () => {
+            try {
+              const idToken = await withTimeout(auth.currentUser!.getIdToken(), 2500, null);
+              if (!idToken || closed) return;
+              const rawRows = await fetchCoopLeaderboardViaFirestoreRest(idToken);
+              if (rawRows !== null && !closed) {
+                restEntries = sortCoopLeaderboardList(
+                  rawRows
+                    .map((item) => sanitizeCoopLeaderboardEntry(item))
+                    .filter((item): item is CoopLeaderboardEntry => item !== null && item.combinedScore > 0)
+                );
+                hasReceivedData = true;
+                emitMerged();
+              }
+            } catch {
+              // ignore transient REST errors
+            }
+          })()
+        );
+      }
+
+      if (canUseLocalExpressBackend()) {
+        tasks.push(
+          (async () => {
+            try {
+              const res = await serverApiFetch<{ entries: CoopLeaderboardEntry[] }>('/api/coop-leaderboard');
+              if (!closed) {
+                expressEntries = Array.isArray(res.entries)
+                  ? sortCoopLeaderboardList(
+                      res.entries
+                        .map((e) => sanitizeCoopLeaderboardEntry(e))
+                        .filter((e): e is CoopLeaderboardEntry => e !== null && e.combinedScore > 0)
+                    )
+                  : [];
+                hasReceivedData = true;
+                emitMerged();
+              }
+            } catch {
+              // ignore Express fallback errors
+            }
+          })()
+        );
+      }
+
+      await Promise.all(tasks);
+      if (!closed && !hasReceivedData) {
+        onData(readLocalCoopLeaderboard());
+      }
+    };
+
+    void pollOnce();
+    const timer = window.setInterval(() => {
+      void pollOnce();
+    }, 15000);
+    return () => {
+      closed = true;
+      window.clearInterval(timer);
+    };
+  };
+
+  if (serverSessionToken || preferNonFirestore || !auth.currentUser) {
     serverCoopLeaderboardListeners.add(onData);
     void fetchAndBroadcastServerCoopLeaderboard();
     const timer = window.setInterval(() => {
@@ -3154,6 +3335,10 @@ export function subscribeCoopLeaderboard(
       serverCoopLeaderboardListeners.delete(onData);
       window.clearInterval(timer);
     };
+  }
+
+  if (isFirestoreQuotaCooldownActive()) {
+    return startCloudRestCoopFallback();
   }
 
   let fallbackCleanup: (() => void) | null = null;
@@ -3185,15 +3370,7 @@ export function subscribeCoopLeaderboard(
       if (isFirestoreTransientError(err)) {
         if (isFirestoreQuotaError(err)) markFirestoreQuotaExceeded();
         if (!fallbackCleanup) {
-          serverCoopLeaderboardListeners.add(onData);
-          void fetchAndBroadcastServerCoopLeaderboard();
-          const timer = window.setInterval(() => {
-            void fetchAndBroadcastServerCoopLeaderboard();
-          }, 10000);
-          fallbackCleanup = () => {
-            serverCoopLeaderboardListeners.delete(onData);
-            window.clearInterval(timer);
-          };
+          fallbackCleanup = startCloudRestCoopFallback();
         }
         return;
       }
@@ -3228,7 +3405,10 @@ export function subscribeCoopLeaderboard(
     coopIsHost: boolean;
   }
 
-  const ONLINE_STALE_MS = 35_000;
+  const ONLINE_STALE_MS = 120_000;
+  const FIRESTORE_PRESENCE_MIN_INTERVAL_MS = 45_000;
+  let lastFirestorePresenceKey = '';
+  let lastFirestorePresenceAtMs = 0;
 
   function sanitizePresencePayload(raw: OnlinePresencePayload): {
     uid: string;
@@ -3319,9 +3499,41 @@ export async function upsertOnlinePresence(payload: OnlinePresencePayload): Prom
     auth.currentUser &&
     auth.currentUser.uid === clean.uid &&
     !localVaultSessionKey &&
-    !serverSessionToken &&
-    !isFirestoreQuotaCooldownActive()
+    !serverSessionToken
   ) {
+    const nowMs = Date.now();
+    const presenceSig = [
+      clean.uid,
+      clean.displayName,
+      clean.equippedTitles.join(','),
+      clean.status,
+      clean.wave,
+      clean.mapStage,
+      clean.coopRoomCode ?? '',
+      clean.coopPlayers,
+      clean.coopIsHost ? '1' : '0',
+    ].join('|');
+    if (
+      presenceSig === lastFirestorePresenceKey &&
+      nowMs - lastFirestorePresenceAtMs < FIRESTORE_PRESENCE_MIN_INTERVAL_MS
+    ) {
+      return;
+    }
+    lastFirestorePresenceKey = presenceSig;
+    lastFirestorePresenceAtMs = nowMs;
+
+    if (isFirestoreQuotaCooldownActive()) {
+      try {
+        const fbToken = await withTimeout(auth.currentUser.getIdToken(), 2500, null);
+        if (fbToken) {
+          await upsertOnlinePresenceViaFirestoreRest(fbToken, clean);
+        }
+      } catch {
+        // Ignore transient REST errors
+      }
+      return;
+    }
+
     try {
       await setDoc(doc(db, 'online', clean.uid), {
         ...clean,
@@ -3330,6 +3542,14 @@ export async function upsertOnlinePresence(payload: OnlinePresencePayload): Prom
     } catch (err) {
       if (isFirestoreTransientError(err)) {
         if (isFirestoreQuotaError(err)) markFirestoreQuotaExceeded();
+        try {
+          const fbToken = await withTimeout(auth.currentUser.getIdToken(), 2500, null);
+          if (fbToken) {
+            await upsertOnlinePresenceViaFirestoreRest(fbToken, clean);
+          }
+        } catch {
+          // Ignore transient REST errors
+        }
         return;
       }
       handleFirestoreError(err, OperationType.WRITE, `online/${clean.uid}`);
@@ -3351,10 +3571,28 @@ export async function removeOnlinePresence(uid: string): Promise<void> {
   }
 
   if (auth.currentUser && auth.currentUser.uid === cleanUid && !localVaultSessionKey && !serverSessionToken) {
+    if (isFirestoreQuotaCooldownActive()) {
+      try {
+        const fbToken = await withTimeout(auth.currentUser.getIdToken(), 1500, null);
+        if (fbToken) {
+          await deleteOnlinePresenceViaFirestoreRest(fbToken, cleanUid);
+        }
+      } catch {
+        // Best-effort cleanup on sign-out / tab close
+      }
+      return;
+    }
     try {
       await withTimeout(deleteDoc(doc(db, 'online', cleanUid)), 2000, null);
     } catch {
-      // Best-effort cleanup on sign-out / tab close
+      try {
+        const fbToken = await withTimeout(auth.currentUser.getIdToken(), 1500, null);
+        if (fbToken) {
+          await deleteOnlinePresenceViaFirestoreRest(fbToken, cleanUid);
+        }
+      } catch {
+        // Best-effort cleanup on sign-out / tab close
+      }
     }
   }
 }
@@ -3415,79 +3653,112 @@ export function subscribeOnlinePlayers(
   };
 
   let unsubFirestore: Unsubscribe | null = null;
-  if (!preferNonFirestore && auth.currentUser && !isFirestoreQuotaCooldownActive()) {
-    const minTs = Timestamp.fromMillis(Date.UTC(2020, 0, 1));
-    const q = query(
-      collection(db, 'online'),
-      where('updatedAt', '>=', minTs),
-      orderBy('updatedAt', 'desc'),
-      limit(50)
-    );
-    unsubFirestore = onSnapshot(
-      q,
-      (snapshot) => {
+  let firestoreRestTimer: number | null = null;
+
+  const startFirestoreRestOnlinePolling = () => {
+    if (firestoreRestTimer !== null || disposed || !auth.currentUser) return;
+    const pollRestOnline = async () => {
+      if (disposed || !auth.currentUser) return;
+      try {
+        const idToken = await withTimeout(auth.currentUser.getIdToken(), 2500, null);
+        if (!idToken || disposed) return;
+        const res = await fetchOnlinePlayersViaFirestoreRest(idToken);
+        if (!res || disposed) return;
+        anchorServerMs = res.serverNowMs;
+        anchorLocalMs = Date.now();
         firestoreRows.clear();
-        const selfUid = auth.currentUser?.uid ?? '';
-        snapshot.forEach((docSnap) => {
-          const d = docSnap.data();
-          const tsMs = d.updatedAt instanceof Timestamp ? d.updatedAt.toMillis() : Date.now();
-          if (docSnap.id === selfUid && d.updatedAt instanceof Timestamp) {
-            anchorServerMs = tsMs;
-            anchorLocalMs = Date.now();
-          }
-          const rawStatus = typeof d.status === 'string' ? d.status : 'menu';
-          const status: OnlinePlayerStatus =
-            rawStatus === 'solo' || rawStatus === 'coop_lobby' || rawStatus === 'coop_playing'
-              ? rawStatus
-              : 'menu';
-          const rawCode =
-            typeof d.coopRoomCode === 'string'
-              ? d.coopRoomCode.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8)
-              : '';
-          const coopRoomCode = rawCode.length >= 4 ? rawCode : null;
-          const equippedTitles = sanitizePlayerTitles(d.equippedTitles, d.equippedTitle);
-          firestoreRows.set(docSnap.id, {
-            uid: String(d.uid || docSnap.id),
-            displayName: sanitizeDisplayName(String(d.displayName || 'OPERATOR')) || 'OPERATOR',
-            equippedTitle: equippedTitles[0] ?? null,
-            equippedTitles,
-            status,
-            wave: clampInt(d.wave, 1, 10000, 1),
-            mapStage:
-              d.mapStage === 7
-                ? 7
-                : d.mapStage === 6
-                  ? 6
-                  : d.mapStage === 5
-                    ? 5
-                    : d.mapStage === 4
-                      ? 4
-                      : d.mapStage === 3
-                        ? 3
-                        : d.mapStage === 2
-                          ? 2
-                          : 1,
-            coopRoomCode,
-            coopPlayers: clampInt(d.coopPlayers, 0, 4, 0),
-            coopMaxPlayers: clampInt(d.coopMaxPlayers, 1, 4, 4),
-            coopIsHost: Boolean(d.coopIsHost),
-            updatedAtMs: tsMs,
-          });
-        });
+        for (const p of res.players) {
+          firestoreRows.set(p.uid, p);
+        }
         emitCombined();
-      },
-      (err) => {
-        if (isFirestoreTransientError(err)) {
-          if (isFirestoreQuotaError(err)) markFirestoreQuotaExceeded();
-          return;
-        }
-        try {
-          handleFirestoreError(err, OperationType.LIST, 'online');
-        } catch (wrapped) {
-          onError?.(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
-        }
+      } catch {
+        // Ignore transient REST errors
       }
-    );
+    };
+    void pollRestOnline();
+    firestoreRestTimer = window.setInterval(() => {
+      void pollRestOnline();
+    }, 8000);
+  };
+
+  if (!preferNonFirestore && auth.currentUser && !localVaultSessionKey && !serverSessionToken) {
+    if (isFirestoreQuotaCooldownActive()) {
+      startFirestoreRestOnlinePolling();
+    } else {
+      const minTs = Timestamp.fromMillis(Date.UTC(2020, 0, 1));
+      const q = query(
+        collection(db, 'online'),
+        where('updatedAt', '>=', minTs),
+        orderBy('updatedAt', 'desc'),
+        limit(50)
+      );
+      unsubFirestore = onSnapshot(
+        q,
+        (snapshot) => {
+          firestoreRows.clear();
+          const selfUid = auth.currentUser?.uid ?? '';
+          snapshot.forEach((docSnap) => {
+            const d = docSnap.data();
+            const tsMs = d.updatedAt instanceof Timestamp ? d.updatedAt.toMillis() : Date.now();
+            if (docSnap.id === selfUid && d.updatedAt instanceof Timestamp) {
+              anchorServerMs = tsMs;
+              anchorLocalMs = Date.now();
+            }
+            const rawStatus = typeof d.status === 'string' ? d.status : 'menu';
+            const status: OnlinePlayerStatus =
+              rawStatus === 'solo' || rawStatus === 'coop_lobby' || rawStatus === 'coop_playing'
+                ? rawStatus
+                : 'menu';
+            const rawCode =
+              typeof d.coopRoomCode === 'string'
+                ? d.coopRoomCode.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8)
+                : '';
+            const coopRoomCode = rawCode.length >= 4 ? rawCode : null;
+            const equippedTitles = sanitizePlayerTitles(d.equippedTitles, d.equippedTitle);
+            firestoreRows.set(docSnap.id, {
+              uid: String(d.uid || docSnap.id),
+              displayName: sanitizeDisplayName(String(d.displayName || 'OPERATOR')) || 'OPERATOR',
+              equippedTitle: equippedTitles[0] ?? null,
+              equippedTitles,
+              status,
+              wave: clampInt(d.wave, 1, 10000, 1),
+              mapStage:
+                d.mapStage === 7
+                  ? 7
+                  : d.mapStage === 6
+                    ? 6
+                    : d.mapStage === 5
+                      ? 5
+                      : d.mapStage === 4
+                        ? 4
+                        : d.mapStage === 3
+                          ? 3
+                          : d.mapStage === 2
+                            ? 2
+                            : 1,
+              coopRoomCode,
+              coopPlayers: clampInt(d.coopPlayers, 0, 4, 0),
+              coopMaxPlayers: clampInt(d.coopMaxPlayers, 1, 4, 4),
+              coopIsHost: Boolean(d.coopIsHost),
+              updatedAtMs: tsMs,
+            });
+          });
+          emitCombined();
+        },
+        (err) => {
+          if (isFirestoreTransientError(err)) {
+            if (isFirestoreQuotaError(err)) markFirestoreQuotaExceeded();
+            startFirestoreRestOnlinePolling();
+            return;
+          }
+          try {
+            handleFirestoreError(err, OperationType.LIST, 'online');
+          } catch (wrapped) {
+            onError?.(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+          }
+        }
+      );
+    }
   }
 
   let expressTimer: number | null = null;
@@ -3617,6 +3888,7 @@ export function subscribeOnlinePlayers(
   return () => {
     disposed = true;
     unsubFirestore?.();
+    if (firestoreRestTimer !== null) window.clearInterval(firestoreRestTimer);
     sseAbort?.abort();
     if (sseReconnectTimer !== null) window.clearTimeout(sseReconnectTimer);
     if (expressTimer !== null) window.clearInterval(expressTimer);

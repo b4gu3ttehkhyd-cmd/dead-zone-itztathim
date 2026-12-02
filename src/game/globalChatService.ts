@@ -40,6 +40,11 @@ import {
   isCustomSessionActive,
   withTimeout,
 } from './profileService';
+import {
+  createGlobalChatViaFirestoreRest,
+  deleteGlobalChatViaFirestoreRest,
+  fetchGlobalChatViaFirestoreRest,
+} from './firestoreRestFallback';
 
 async function buildAuthHeaders(includeJson = false): Promise<Headers> {
   const headers = new Headers();
@@ -57,6 +62,8 @@ async function buildAuthHeaders(includeJson = false): Promise<Headers> {
   }
   return headers;
 }
+
+let globalChatFirestoreForbidden = false;
 
 /**
  * Subscribe to Global Menu Chat messages in real time via Firestore + Express SSE.
@@ -77,46 +84,100 @@ export function subscribeGlobalChat(
   };
 
   let unsubFirestore: Unsubscribe | null = null;
-  if (!preferNonFirestore && auth.currentUser && !isCustomSessionActive() && !isFirestoreQuotaCooldownActive()) {
-    const minTs = Timestamp.fromMillis(Date.UTC(2020, 0, 1));
-    const q = query(
-      collection(db, 'globalChat'),
-      where('createdAt', '>=', minTs),
-      orderBy('createdAt', 'desc'),
-      limit(MAX_GLOBAL_CHAT_HISTORY)
-    );
-    unsubFirestore = onSnapshot(
-      q,
-      (snapshot) => {
+  let firestoreRestTimer: number | null = null;
+
+  const startFirestoreRestChatPolling = () => {
+    if (
+      firestoreRestTimer !== null ||
+      disposed ||
+      !auth.currentUser ||
+      globalChatFirestoreForbidden ||
+      canUseLocalExpressBackend()
+    ) {
+      return;
+    }
+    const pollRestChat = async () => {
+      if (disposed || !auth.currentUser || globalChatFirestoreForbidden) return;
+      try {
+        const idToken = await withTimeout(auth.currentUser.getIdToken(), 2500, null);
+        if (!idToken || disposed) return;
+        const { rows, forbidden } = await fetchGlobalChatViaFirestoreRest(idToken, MAX_GLOBAL_CHAT_HISTORY);
+        if (forbidden) {
+          globalChatFirestoreForbidden = true;
+          if (firestoreRestTimer !== null) {
+            window.clearInterval(firestoreRestTimer);
+            firestoreRestTimer = null;
+          }
+          return;
+        }
+        if (!rows || disposed) return;
         const next: GlobalChatMessage[] = [];
-        snapshot.forEach((docSnap) => {
-          const d = docSnap.data();
-          const tsMs = d.createdAt instanceof Timestamp ? d.createdAt.toMillis() : Date.now();
-          const norm = normalizeGlobalChatMessage({
-            ...d,
-            id: docSnap.id,
-            createdAtMs: tsMs,
-          });
+        for (const item of rows) {
+          const norm = normalizeGlobalChatMessage(item);
           if (norm) next.push(norm);
-        });
+        }
         firestoreMessages = next;
         emitCombined();
-      },
-      (err) => {
-        if (isFirestoreQuotaError(err)) {
-          markFirestoreQuotaExceeded();
-          return;
-        }
-        if (isFirestoreTransientError(err) || (canUseLocalExpressBackend() && isFirestorePermissionDeniedError(err))) {
-          return;
-        }
-        try {
-          handleFirestoreError(err, OperationType.LIST, 'globalChat');
-        } catch (wrapped) {
-          onError?.(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
-        }
+      } catch {
+        // Ignore transient REST errors
       }
-    );
+    };
+    void pollRestChat();
+    firestoreRestTimer = window.setInterval(() => {
+      void pollRestChat();
+    }, 8000);
+  };
+
+  if (!preferNonFirestore && auth.currentUser && !isCustomSessionActive() && !globalChatFirestoreForbidden) {
+    if (isFirestoreQuotaCooldownActive()) {
+      startFirestoreRestChatPolling();
+    } else {
+      const minTs = Timestamp.fromMillis(Date.UTC(2020, 0, 1));
+      const q = query(
+        collection(db, 'globalChat'),
+        where('createdAt', '>=', minTs),
+        orderBy('createdAt', 'desc'),
+        limit(MAX_GLOBAL_CHAT_HISTORY)
+      );
+      unsubFirestore = onSnapshot(
+        q,
+        (snapshot) => {
+          const next: GlobalChatMessage[] = [];
+          snapshot.forEach((docSnap) => {
+            const d = docSnap.data();
+            const tsMs = d.createdAt instanceof Timestamp ? d.createdAt.toMillis() : Date.now();
+            const norm = normalizeGlobalChatMessage({
+              ...d,
+              id: docSnap.id,
+              createdAtMs: tsMs,
+            });
+            if (norm) next.push(norm);
+          });
+          firestoreMessages = next;
+          emitCombined();
+        },
+        (err) => {
+          if (isFirestoreQuotaError(err)) {
+            markFirestoreQuotaExceeded();
+            startFirestoreRestChatPolling();
+            return;
+          }
+          if (isFirestorePermissionDeniedError(err)) {
+            globalChatFirestoreForbidden = true;
+            if (canUseLocalExpressBackend()) return;
+          }
+          if (isFirestoreTransientError(err)) {
+            startFirestoreRestChatPolling();
+            return;
+          }
+          try {
+            handleFirestoreError(err, OperationType.LIST, 'globalChat');
+          } catch (wrapped) {
+            onError?.(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+          }
+        }
+      );
+    }
   }
 
   let sseAbort: AbortController | null = null;
@@ -219,6 +280,7 @@ export function subscribeGlobalChat(
   return () => {
     disposed = true;
     unsubFirestore?.();
+    if (firestoreRestTimer !== null) window.clearInterval(firestoreRestTimer);
     sseAbort?.abort();
     if (sseReconnectTimer !== null) window.clearTimeout(sseReconnectTimer);
     if (pollTimer !== null) window.clearInterval(pollTimer);
@@ -288,27 +350,73 @@ export async function sendGlobalChatMessage(
     auth.currentUser &&
     auth.currentUser.uid === sender.uid &&
     !isCustomSessionActive() &&
-    !isFirestoreQuotaCooldownActive()
+    !globalChatFirestoreForbidden
   ) {
-    try {
-      await setDoc(doc(db, 'globalChat', message.id), {
-        id: message.id,
-        uid: message.uid,
-        displayName: message.displayName,
-        equippedTitle: message.equippedTitle,
-        equippedTitles: message.equippedTitles,
-        text: message.text,
-        createdAt: serverTimestamp(),
-      });
-      firestoreOk = true;
-    } catch (err) {
-      if (isFirestoreQuotaError(err)) {
-        markFirestoreQuotaExceeded();
-      } else if (!expressOk || (!isFirestoreTransientError(err) && !isFirestorePermissionDeniedError(err))) {
+    if (isFirestoreQuotaCooldownActive()) {
+      if (!expressOk) {
         try {
-          handleFirestoreError(err, OperationType.CREATE, `globalChat/${message.id}`);
-        } catch (wrapped) {
-          firestoreError = wrapped instanceof Error ? wrapped : new Error(String(wrapped));
+          const fbToken = await withTimeout(auth.currentUser.getIdToken(), 2500, null);
+          if (fbToken) {
+            firestoreOk = await createGlobalChatViaFirestoreRest(fbToken, {
+              id: message.id,
+              uid: message.uid,
+              displayName: message.displayName,
+              equippedTitle: message.equippedTitle ?? null,
+              equippedTitles: message.equippedTitles ?? [],
+              text: message.text,
+            });
+          }
+        } catch {
+          // Ignore transient REST error
+        }
+      }
+    } else {
+      try {
+        await setDoc(doc(db, 'globalChat', message.id), {
+          id: message.id,
+          uid: message.uid,
+          displayName: message.displayName,
+          equippedTitle: message.equippedTitle ?? null,
+          equippedTitles: message.equippedTitles ?? [],
+          text: message.text,
+          createdAt: serverTimestamp(),
+        });
+        firestoreOk = true;
+      } catch (err) {
+        if (isFirestoreQuotaError(err)) {
+          markFirestoreQuotaExceeded();
+          if (!expressOk) {
+            try {
+              const fbToken = await withTimeout(auth.currentUser.getIdToken(), 2500, null);
+              if (fbToken) {
+                firestoreOk = await createGlobalChatViaFirestoreRest(fbToken, {
+                  id: message.id,
+                  uid: message.uid,
+                  displayName: message.displayName,
+                  equippedTitle: message.equippedTitle ?? null,
+                  equippedTitles: message.equippedTitles ?? [],
+                  text: message.text,
+                });
+              }
+            } catch {
+              // Ignore transient REST error
+            }
+          }
+        } else if (isFirestorePermissionDeniedError(err)) {
+          globalChatFirestoreForbidden = true;
+          if (!expressOk) {
+            try {
+              handleFirestoreError(err, OperationType.CREATE, `globalChat/${message.id}`);
+            } catch (wrapped) {
+              firestoreError = wrapped instanceof Error ? wrapped : new Error(String(wrapped));
+            }
+          }
+        } else if (!expressOk || !isFirestoreTransientError(err)) {
+          try {
+            handleFirestoreError(err, OperationType.CREATE, `globalChat/${message.id}`);
+          } catch (wrapped) {
+            firestoreError = wrapped instanceof Error ? wrapped : new Error(String(wrapped));
+          }
         }
       }
     }
@@ -342,15 +450,42 @@ export async function deleteGlobalChatMessage(messageId: string, actorUid: strin
     }
   }
 
-  if (auth.currentUser && !isCustomSessionActive() && !isFirestoreQuotaCooldownActive()) {
+  if (auth.currentUser && !isCustomSessionActive() && !globalChatFirestoreForbidden) {
+    if (isFirestoreQuotaCooldownActive()) {
+      if (!canUseLocalExpressBackend()) {
+        try {
+          const fbToken = await withTimeout(auth.currentUser.getIdToken(), 2000, null);
+          if (fbToken) {
+            await deleteGlobalChatViaFirestoreRest(fbToken, cleanId);
+          }
+        } catch {
+          // Ignore transient REST error
+        }
+      }
+      return;
+    }
     try {
       await deleteDoc(doc(db, 'globalChat', cleanId));
     } catch (err) {
       if (isFirestoreQuotaError(err)) {
         markFirestoreQuotaExceeded();
+        if (!canUseLocalExpressBackend()) {
+          try {
+            const fbToken = await withTimeout(auth.currentUser.getIdToken(), 2000, null);
+            if (fbToken) {
+              await deleteGlobalChatViaFirestoreRest(fbToken, cleanId);
+            }
+          } catch {
+            // Ignore transient REST error
+          }
+        }
         return;
       }
-      if (isFirestoreTransientError(err) || (canUseLocalExpressBackend() && isFirestorePermissionDeniedError(err))) {
+      if (isFirestorePermissionDeniedError(err)) {
+        globalChatFirestoreForbidden = true;
+        if (canUseLocalExpressBackend()) return;
+      }
+      if (isFirestoreTransientError(err)) {
         return;
       }
       try {
