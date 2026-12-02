@@ -92,9 +92,11 @@ import {
   OnlinePlayerEntry,
   OnlinePlayerStatus,
   PersistentStats,
+  PLAYER_TITLE_CATEGORY,
   PLAYER_TITLE_ORDER,
   PLAYER_TITLES,
   PlayerProfileData,
+  PlayerTitleCategory,
   PlayerTitleId,
   PlayerTitleRarity,
   sanitizePlayerTitles,
@@ -622,6 +624,8 @@ export const Modals: React.FC<ModalsProps> = ({
   const manualSaveTimerRef = useRef<number | null>(null);
   const [confirmDeleteSaveId, setConfirmDeleteSaveId] = useState<string | null>(null);
   const [titlePickerOpen, setTitlePickerOpen] = useState(false);
+  const [titleCategoryFilter, setTitleCategoryFilter] = useState<'all' | PlayerTitleCategory>('all');
+  const titleListScrollRef = useRef<HTMLDivElement | null>(null);
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
   const [bugFixesModalOpen, setBugFixesModalOpen] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
@@ -4446,10 +4450,52 @@ export const Modals: React.FC<ModalsProps> = ({
                 </div>
               </div>
 
+              {/* Category Filter Bar */}
+              <div className="flex flex-wrap items-center gap-1.5 border-b border-[rgba(230,46,46,0.22)] bg-[#1b0a0a] px-4 py-2 sm:px-5">
+                {(
+                  [
+                    { id: 'all', label: 'ALL' },
+                    { id: 'waves', label: 'WAVES · 1K' },
+                    { id: 'kills', label: 'KILLS · 100K' },
+                    { id: 'points', label: 'POINTS · 1B' },
+                    { id: 'combat', label: 'COMBAT' },
+                  ] as const
+                ).map((tab) => {
+                  const catIds =
+                    tab.id === 'all'
+                      ? PLAYER_TITLE_ORDER
+                      : PLAYER_TITLE_ORDER.filter((tid) => PLAYER_TITLE_CATEGORY[tid] === tab.id);
+                  const unlockedCount = catIds.filter((tid) => unlockedTitleIds.includes(tid)).length;
+                  const active = titleCategoryFilter === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        setTitleCategoryFilter(tab.id);
+                        if (titleListScrollRef.current) {
+                          titleListScrollRef.current.scrollTop = 0;
+                        }
+                      }}
+                      className={`cursor-pointer border px-2.5 py-1 font-mono text-[10px] font-bold tracking-[0.08em] uppercase ${
+                        active
+                          ? 'border-[#ff5a5a] bg-[#e62e2e] text-white'
+                          : 'border-[rgba(230,46,46,0.3)] bg-[#140808] text-[#fdeaea]/75 hover:border-[#e62e2e] hover:text-[#fdeaea]'
+                      }`}
+                    >
+                      {tab.label} ({unlockedCount}/{catIds.length})
+                    </button>
+                  );
+                })}
+              </div>
+
               {/* Titles Grid */}
-              <div className="custom-scroll flex-1 overflow-y-auto p-4 sm:p-5">
+              <div ref={titleListScrollRef} className="custom-scroll flex-1 overflow-y-auto p-4 sm:p-5">
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                  {PLAYER_TITLE_ORDER.map((id) => {
+                  {PLAYER_TITLE_ORDER.filter(
+                    (id) => titleCategoryFilter === 'all' || PLAYER_TITLE_CATEGORY[id] === titleCategoryFilter
+                  ).map((id) => {
                     const def = PLAYER_TITLES[id];
                     const unlocked = isPlayerTitleUnlocked(id, effectiveTitleStats, profile.camos);
                     const slotIndex = equippedTitleIds.indexOf(id);
