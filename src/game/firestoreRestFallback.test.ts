@@ -13,6 +13,7 @@ import {
   parseGlobalChatRestRows,
   parseLeaderboardRestRows,
   parseOnlineRestRows,
+  shouldWriteFirestorePresence,
 } from './firestoreRestFallback';
 import type { LeaderboardEntry } from './config';
 
@@ -269,3 +270,25 @@ test('commit builders emit exact REQUEST_TIME transforms and schema fields', () 
     timestampValue: '2026-11-01T00:00:00.000Z',
   });
 });
+
+test('shouldWriteFirestorePresence writes immediately on state transitions and skips unchanged pings until 5-min safety keepalive', () => {
+  const t0 = 1_000_000;
+  const menuSig = 'u1|Viper4940||menu|1|1||0|0';
+  const soloSig = 'u1|Viper4940||solo|1|1||0|0';
+  const coopHostSig = 'u1|Viper4940||coop_lobby|1|1|ABCD1|1|1';
+
+  // Initial come-online writes immediately
+  assert.equal(shouldWriteFirestorePresence('', 0, menuSig, t0), true);
+  // Sitting in menu after 45s or 4m59s does NOT write
+  assert.equal(shouldWriteFirestorePresence(menuSig, t0, menuSig, t0 + 45_000), false);
+  assert.equal(shouldWriteFirestorePresence(menuSig, t0, menuSig, t0 + 299_000), false);
+  // Starting a solo game writes immediately
+  assert.equal(shouldWriteFirestorePresence(menuSig, t0, soloSig, t0 + 10_000), true);
+  // Returning to menu writes immediately
+  assert.equal(shouldWriteFirestorePresence(soloSig, t0 + 10_000, menuSig, t0 + 25_000), true);
+  // Hosting a co-op room writes immediately
+  assert.equal(shouldWriteFirestorePresence(menuSig, t0 + 25_000, coopHostSig, t0 + 30_000), true);
+  // Safety keep-alive fires after 5 full minutes of unchanged state
+  assert.equal(shouldWriteFirestorePresence(menuSig, t0, menuSig, t0 + 300_000), true);
+});
+

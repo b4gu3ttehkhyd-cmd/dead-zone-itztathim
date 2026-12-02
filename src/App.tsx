@@ -1078,23 +1078,33 @@ function DeadZoneAppInner() {
         );
       }
     };
-    const heartbeatId = window.setInterval(sendHeartbeat, 25_000);
+    const heartbeatId = window.setInterval(sendHeartbeat, 60_000);
 
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
         sendHeartbeat();
       }
     };
+    const handleOnline = () => {
+      sendHeartbeat();
+    };
+    const handleOffline = () => {
+      void removeOnlinePresence(activeOnlineUid, { unloading: true });
+    };
     const handlePageHide = () => {
-      void removeOnlinePresence(activeOnlineUid);
+      void removeOnlinePresence(activeOnlineUid, { unloading: true });
     };
     document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
     window.addEventListener('pagehide', handlePageHide);
     window.addEventListener('beforeunload', handlePageHide);
 
     return () => {
       window.clearInterval(heartbeatId);
       document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
       window.removeEventListener('pagehide', handlePageHide);
       window.removeEventListener('beforeunload', handlePageHide);
       void removeOnlinePresence(activeOnlineUid);

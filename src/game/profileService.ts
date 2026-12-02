@@ -42,8 +42,11 @@ import {
   fetchCoopLeaderboardViaFirestoreRest,
   fetchLeaderboardViaFirestoreRest,
   fetchOnlinePlayersViaFirestoreRest,
+  fireAndForgetDeleteOnlinePresenceViaFirestoreRest,
+  FIRESTORE_PRESENCE_KEEPALIVE_MS,
   mergeCoopLeaderboardLists,
   mergeLeaderboardLists,
+  shouldWriteFirestorePresence,
   upsertLeaderboardEntryViaFirestoreRest,
   upsertOnlinePresenceViaFirestoreRest,
 } from './firestoreRestFallback';
@@ -3405,10 +3408,11 @@ export function subscribeCoopLeaderboard(
     coopIsHost: boolean;
   }
 
-  const ONLINE_STALE_MS = 120_000;
-  const FIRESTORE_PRESENCE_MIN_INTERVAL_MS = 45_000;
+  const ONLINE_STALE_MS = 390_000;
   let lastFirestorePresenceKey = '';
   let lastFirestorePresenceAtMs = 0;
+  let cachedPresenceAuthUid = '';
+  let cachedPresenceIdToken = '';
 
   function sanitizePresencePayload(raw: OnlinePresencePayload): {
     uid: string;
@@ -3501,6 +3505,19 @@ export async function upsertOnlinePresence(payload: OnlinePresencePayload): Prom
     !localVaultSessionKey &&
     !serverSessionToken
   ) {
+    // Keep a cached ID token fresh so tab-close/pagehide DELETE can run synchronously with keepalive
+    void auth.currentUser
+      .getIdToken()
+      .then((tok) => {
+        if (tok && auth.currentUser?.uid === clean.uid) {
+          cachedPresenceAuthUid = clean.uid;
+          cachedPresenceIdToken = tok;
+        }
+      })
+      .catch(() => {
+        // ignore token refresh failure
+      });
+
     const nowMs = Date.now();
     const presenceSig = [
       clean.uid,
@@ -3514,8 +3531,13 @@ export async function upsertOnlinePresence(payload: OnlinePresencePayload): Prom
       clean.coopIsHost ? '1' : '0',
     ].join('|');
     if (
-      presenceSig === lastFirestorePresenceKey &&
-      nowMs - lastFirestorePresenceAtMs < FIRESTORE_PRESENCE_MIN_INTERVAL_MS
+      !shouldWriteFirestorePresence(
+        lastFirestorePresenceKey,
+        lastFirestorePresenceAtMs,
+        presenceSig,
+        nowMs,
+        FIRESTORE_PRESENCE_KEEPALIVE_MS
+      )
     ) {
       return;
     }
@@ -3526,6 +3548,8 @@ export async function upsertOnlinePresence(payload: OnlinePresencePayload): Prom
       try {
         const fbToken = await withTimeout(auth.currentUser.getIdToken(), 2500, null);
         if (fbToken) {
+          cachedPresenceAuthUid = clean.uid;
+          cachedPresenceIdToken = fbToken;
           await upsertOnlinePresenceViaFirestoreRest(fbToken, clean);
         }
       } catch {
@@ -3545,6 +3569,8 @@ export async function upsertOnlinePresence(payload: OnlinePresencePayload): Prom
         try {
           const fbToken = await withTimeout(auth.currentUser.getIdToken(), 2500, null);
           if (fbToken) {
+            cachedPresenceAuthUid = clean.uid;
+            cachedPresenceIdToken = fbToken;
             await upsertOnlinePresenceViaFirestoreRest(fbToken, clean);
           }
         } catch {
@@ -3557,9 +3583,15 @@ export async function upsertOnlinePresence(payload: OnlinePresencePayload): Prom
   }
 }
 
-export async function removeOnlinePresence(uid: string): Promise<void> {
+export async function removeOnlinePresence(
+  uid: string,
+  options?: { unloading?: boolean }
+): Promise<void> {
   const cleanUid = uid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
   if (!cleanUid) return;
+
+  lastFirestorePresenceKey = '';
+  lastFirestorePresenceAtMs = 0;
 
   if (canUseLocalExpressBackend()) {
     void fetch(`/api/online/${encodeURIComponent(cleanUid)}`, {
@@ -3571,9 +3603,18 @@ export async function removeOnlinePresence(uid: string): Promise<void> {
   }
 
   if (auth.currentUser && auth.currentUser.uid === cleanUid && !localVaultSessionKey && !serverSessionToken) {
+    // During pagehide/beforeunload, fire synchronous keepalive REST DELETE so browser teardown doesn't cancel it
+    if (options?.unloading && cachedPresenceAuthUid === cleanUid && cachedPresenceIdToken) {
+      fireAndForgetDeleteOnlinePresenceViaFirestoreRest(cachedPresenceIdToken, cleanUid);
+      return;
+    }
+
     if (isFirestoreQuotaCooldownActive()) {
       try {
-        const fbToken = await withTimeout(auth.currentUser.getIdToken(), 1500, null);
+        const fbToken =
+          cachedPresenceAuthUid === cleanUid && cachedPresenceIdToken
+            ? cachedPresenceIdToken
+            : await withTimeout(auth.currentUser.getIdToken(), 1500, null);
         if (fbToken) {
           await deleteOnlinePresenceViaFirestoreRest(fbToken, cleanUid);
         }
@@ -3586,7 +3627,10 @@ export async function removeOnlinePresence(uid: string): Promise<void> {
       await withTimeout(deleteDoc(doc(db, 'online', cleanUid)), 2000, null);
     } catch {
       try {
-        const fbToken = await withTimeout(auth.currentUser.getIdToken(), 1500, null);
+        const fbToken =
+          cachedPresenceAuthUid === cleanUid && cachedPresenceIdToken
+            ? cachedPresenceIdToken
+            : await withTimeout(auth.currentUser.getIdToken(), 1500, null);
         if (fbToken) {
           await deleteOnlinePresenceViaFirestoreRest(fbToken, cleanUid);
         }

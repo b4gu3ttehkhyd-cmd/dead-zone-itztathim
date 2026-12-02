@@ -582,6 +582,27 @@ export function buildLeaderboardCommitBody(
   };
 }
 
+export const FIRESTORE_PRESENCE_KEEPALIVE_MS = 5 * 60 * 1000;
+
+/**
+ * Pure event-driven Firestore presence write predicate.
+ * Writes immediately whenever the player's state changes (online, start game,
+ * wave/sector change, host/join co-op, return to menu), and otherwise only
+ * refreshes once per safety keep-alive window (default 5 min) so crashed tabs
+ * can still auto-expire without wasting daily write quota.
+ */
+export function shouldWriteFirestorePresence(
+  prevSig: string,
+  prevAtMs: number,
+  nextSig: string,
+  nowMs: number,
+  keepaliveMs = FIRESTORE_PRESENCE_KEEPALIVE_MS
+): boolean {
+  if (!nextSig) return false;
+  if (!prevSig || prevSig !== nextSig) return true;
+  return nowMs - prevAtMs >= keepaliveMs;
+}
+
 const FIRESTORE_REST_WRITE_COOLDOWN_MS = 5 * 60 * 1000;
 let firestoreRestWriteCooldownUntil = 0;
 
@@ -687,6 +708,27 @@ export async function upsertOnlinePresenceViaFirestoreRest(
     return false;
   }
   return Boolean(resp && resp.ok);
+}
+
+export function fireAndForgetDeleteOnlinePresenceViaFirestoreRest(
+  idToken: string,
+  uid: string
+): boolean {
+  if (!idToken || isFirestoreRestWriteCooldownActive()) return false;
+  const cleanUid = uid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  if (!cleanUid) return false;
+  try {
+    void fetch(`${FIRESTORE_REST_BASE}/online/${encodeURIComponent(cleanUid)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${idToken}` },
+      keepalive: true,
+    }).catch(() => {
+      // Best-effort unload cleanup
+    });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function deleteOnlinePresenceViaFirestoreRest(

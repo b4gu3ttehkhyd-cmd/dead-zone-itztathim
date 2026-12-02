@@ -268,7 +268,7 @@ async function startServer(): Promise<void> {
     });
   });
 
-  const ONLINE_TTL_MS = 120_000;
+  const ONLINE_TTL_MS = 390_000;
   const onlinePresence = new Map<string, OnlinePlayerEntry>();
   const onlineJsonParser = express.json({ limit: '16kb' });
   const onlineSseClients = new Set<{
