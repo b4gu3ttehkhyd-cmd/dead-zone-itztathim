@@ -5,6 +5,7 @@ import { AdminJoinedMarquee } from './components/AdminJoinedMarquee';
 import { DocsCoverOverlay } from './components/DocsCoverOverlay';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FullScreenGate } from './components/FullScreenGate';
+import { HorrorAtmosphereOverlay } from './components/HorrorAtmosphereOverlay';
 import { HudOverlay } from './components/HudOverlay';
 import { Modals } from './components/Modals';
 import { OfflineIndicator } from './components/OfflineIndicator';
@@ -1120,6 +1121,17 @@ function DeadZoneAppInner() {
   }, [showFullScreenGate, showAuthGate]);
 
   useEffect(() => {
+    const state = docsCoverVisible
+      ? 'docs'
+      : showFullScreenGate
+        ? 'gate'
+        : showAuthGate
+          ? 'auth'
+          : (hud?.screen ?? 'loading');
+    document.body.dataset.state = state;
+  }, [docsCoverVisible, showFullScreenGate, showAuthGate, hud?.screen]);
+
+  useEffect(() => {
     const rootPx = docsCoverVisible ? 16 : Number((16 * uiScale.overallScale).toFixed(2));
     document.documentElement.style.fontSize = `${rootPx}px`;
     return () => {
@@ -1503,8 +1515,19 @@ function DeadZoneAppInner() {
   }, []);
 
   return (
-    <div className="relative h-[100dvh] w-full overflow-hidden bg-[#140808]">
+    <div className="relative h-[100dvh] w-full overflow-hidden bg-[#07090b]">
       <div ref={containerRef} className="h-full w-full" />
+
+      {!docsCoverVisible && (
+        <HorrorAtmosphereOverlay
+          screen={showFullScreenGate ? 'gate' : showAuthGate ? 'auth' : (hud?.screen ?? 'menu')}
+          hp={hud?.hp ?? 100}
+          maxHp={hud?.maxHp ?? 100}
+          nearestEnemyDist={hud?.nearestEnemyDist ?? Infinity}
+          horrorFlicker={hud?.horrorFlicker ?? 1}
+          localDowned={Boolean(hud?.localDowned)}
+        />
+      )}
 
       {/* STEP 1: Full-Screen Gate FIRST when embedded in an iframe */}
       {showFullScreenGate && (

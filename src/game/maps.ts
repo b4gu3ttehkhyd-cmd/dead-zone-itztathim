@@ -864,7 +864,7 @@ export class FlowFieldNav {
 }
 
 // =========================================================================
-// VECTOR MERIDIAN SKY DOME TEXTURE (CRIMSON-OBSIDIAN TACTICAL SIMULATION)
+// OVERCAST NOCTURNAL HORROR SKY DOME (COLD SLATE MIST & BROODING CLOUDS)
 // =========================================================================
 function createMeridianSkyTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
@@ -872,46 +872,28 @@ function createMeridianSkyTexture(): THREE.CanvasTexture {
   c.height = 512;
   const ctx = c.getContext('2d')!;
 
-  // Vertical gradient: deep crimson-obsidian zenith -> rich blood-oxide horizon band -> dark nadir
   const grad = ctx.createLinearGradient(0, 0, 0, 512);
-  grad.addColorStop(0.0, '#070305');
-  grad.addColorStop(0.28, '#120609');
-  grad.addColorStop(0.45, '#2b0b0f');
-  grad.addColorStop(0.5, '#4b1116');
-  grad.addColorStop(0.55, '#1f080a');
-  grad.addColorStop(1.0, '#090304');
+  grad.addColorStop(0.0, '#040608');
+  grad.addColorStop(0.32, '#080d10');
+  grad.addColorStop(0.48, '#10181b');
+  grad.addColorStop(0.56, '#0a1013');
+  grad.addColorStop(1.0, '#040608');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 1024, 512);
 
-  // Subtle vector meridian longitude & latitude lines
-  ctx.strokeStyle = 'rgba(230, 46, 46, 0.22)';
-  ctx.lineWidth = 1.25;
-  for (let x = 0; x < 1024; x += 64) {
+  // Brooding nocturnal mist & low overcast cloud strata
+  for (let i = 0; i < 42; i++) {
+    const cx = (i * 173 + 61) % 1024;
+    const cy = 60 + ((i * 59) % 210);
+    const rx = 70 + (i % 5) * 44;
+    const ry = 18 + (i % 3) * 14;
+    const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, rx);
+    g.addColorStop(0, i % 2 === 0 ? 'rgba(32, 46, 50, 0.24)' : 'rgba(18, 26, 30, 0.32)');
+    g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, 512);
-    ctx.stroke();
-  }
-  for (let y = 32; y < 480; y += 44) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(1024, y);
-    ctx.stroke();
-  }
-
-  // Horizon laser datum line
-  ctx.fillStyle = 'rgba(230, 46, 46, 0.65)';
-  ctx.fillRect(0, 255, 1024, 2);
-  ctx.fillStyle = 'rgba(253, 234, 234, 0.25)';
-  ctx.fillRect(0, 254, 1024, 1);
-
-  // Crisp terminal telemetry star-pixels in upper dome
-  for (let i = 0; i < 240; i++) {
-    const sx = (i * 197 + 41) % 1024;
-    const sy = 16 + ((i * 89) % 210);
-    ctx.fillStyle = i % 5 === 0 ? 'rgba(230, 46, 46, 0.72)' : 'rgba(253, 234, 234, 0.48)';
-    const sz = i % 9 === 0 ? 3 : 1.8;
-    ctx.fillRect(sx, sy, sz, sz);
+    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   const tex = new THREE.CanvasTexture(c);
@@ -969,27 +951,27 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
 
   const flowField = new FlowFieldNav();
 
-  // Calibrated tactical simulation lighting rig
-  const ambientLight = new THREE.AmbientLight(0xd4b8b8, 0.72);
-  const hemiLight = new THREE.HemisphereLight(0xfdeaea, 0x240b0e, 0.8);
-  const dirLight = new THREE.DirectionalLight(0xfff1f2, 1.35);
+  // High-contrast survival-horror lighting rig (fast 512px soft shadows + localized flickering sconces)
+  const ambientLight = new THREE.AmbientLight(0x1f2a30, 0.12);
+  const hemiLight = new THREE.HemisphereLight(0x3a4a54, 0x06080a, 0.18);
+  const dirLight = new THREE.DirectionalLight(0x8ba0ad, 0.48);
   dirLight.position.set(26, 48, 22);
   dirLight.castShadow = true;
-  dirLight.shadow.mapSize.set(1024, 1024);
-  dirLight.shadow.camera.near = 4;
-  dirLight.shadow.camera.far = 140;
-  const sSpan = 58;
+  dirLight.shadow.mapSize.set(512, 512);
+  dirLight.shadow.camera.near = 6;
+  dirLight.shadow.camera.far = 130;
+  const sSpan = 52;
   dirLight.shadow.camera.left = -sSpan;
   dirLight.shadow.camera.right = sSpan;
   dirLight.shadow.camera.top = sSpan;
   dirLight.shadow.camera.bottom = -sSpan;
-  dirLight.shadow.bias = -0.0005;
+  dirLight.shadow.bias = -0.0008;
   scene.add(ambientLight, hemiLight, dirLight);
 
   // Fixed 4-slot dynamic PointLight pool (always mounted so shader recompilation never stalls mid-wave)
   const pooledLights: THREE.PointLight[] = [];
   for (let i = 0; i < 4; i++) {
-    const pl = new THREE.PointLight(0xffffff, 0, 30, 1.25);
+    const pl = new THREE.PointLight(0xe8dfc4, 0, 26, 1.55);
     pl.position.set(0, -100, 0);
     scene.add(pl);
     pooledLights.push(pl);
@@ -1038,70 +1020,86 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
   };
 
   const getEdgeLineMat = (hex: number, opacity = 0.85): THREE.LineBasicMaterial => {
-    const k = `${hex.toString(16)}_${opacity.toFixed(2)}`;
+    // Convert legacy bright neon edge outlines into subtle weathered dark iron architectural seams
+    const isNeonLegacy =
+      hex === 0xe62e2e || hex === 0xff2438 || hex === 0x38bdf8 || hex === 0xc084fc || hex === 0x7dd3fc || hex === 0xf97316;
+    const horrorHex = isNeonLegacy ? 0x262e31 : hex;
+    const horrorOp = Math.min(0.24, opacity * 0.28);
+    const k = `${horrorHex.toString(16)}_${horrorOp.toFixed(2)}`;
     let m = lineMatCache.get(k);
     if (!m) {
       m = new THREE.LineBasicMaterial({
-        color: hex,
-        transparent: opacity < 1,
-        opacity,
+        color: horrorHex,
+        transparent: true,
+        opacity: horrorOp,
       });
       lineMatCache.set(k, m);
     }
     return m;
   };
 
-  // Shared tactical obsidian materials
+  // Shared weathered derelict corridor & rusted iron materials
   const obsidianTrimMat = new THREE.MeshStandardMaterial({
-    color: 0x160a0c,
-    roughness: 0.36,
-    metalness: 0.78,
+    color: 0x161c1f,
+    roughness: 0.76,
+    metalness: 0.35,
   });
   const gunmetalMat = new THREE.MeshStandardMaterial({
-    color: 0x2a1b1f,
-    roughness: 0.34,
-    metalness: 0.82,
+    color: 0x23292c,
+    roughness: 0.66,
+    metalness: 0.48,
   });
   const chalkMat = new THREE.MeshStandardMaterial({
-    color: 0xfdeaea,
-    emissive: 0x451212,
-    emissiveIntensity: 0.25,
-    roughness: 0.45,
-    metalness: 0.15,
+    color: 0xc9c4b4,
+    emissive: 0x242018,
+    emissiveIntensity: 0.14,
+    roughness: 0.72,
+    metalness: 0.12,
   });
-  const crimsonEmissiveMat = new THREE.MeshBasicMaterial({ color: 0xe62e2e });
+  const crimsonEmissiveMat = new THREE.MeshBasicMaterial({ color: 0x9e2222 });
+  const sconceBracketMat = new THREE.MeshStandardMaterial({
+    color: 0x181b1c,
+    roughness: 0.58,
+    metalness: 0.74,
+  });
+  const sconceBulbMat = new THREE.MeshBasicMaterial({ color: 0xf2ebd6 });
   const simGlassMat = new THREE.MeshStandardMaterial({
-    color: 0xe62e2e,
-    emissive: 0x6b1111,
-    emissiveIntensity: 0.32,
-    roughness: 0.14,
-    metalness: 0.35,
+    color: 0x3b484a,
+    emissive: 0x0e1416,
+    emissiveIntensity: 0.12,
+    roughness: 0.42,
+    metalness: 0.12,
     transparent: true,
-    opacity: 0.26,
+    opacity: 0.36,
   });
   const simCrateMat = new THREE.MeshStandardMaterial({
-    map: prepTex(createSimCrateTexture('#190b0d', '#e62e2e')),
-    roughness: 0.48,
-    metalness: 0.45,
-    envMapIntensity: 0.35,
-  });
-
-  // Real-world architectural PBR palette (calibrated low envMapIntensity so dark concrete/steel stays grounded + subtle wireframe edges pop)
-  const concreteMat = new THREE.MeshStandardMaterial({
-    map: prepTex(createSimWallTexture('#26292e', '#32363d', '#5c626d')),
+    map: prepTex(createSimCrateTexture('#2b241d', '#3a2b24')),
     roughness: 0.86,
-    metalness: 0.14,
-    envMapIntensity: 0.24,
-  });
-  const darkConcreteMat = new THREE.MeshStandardMaterial({
-    map: prepTex(createSimRoofTexture('#191b1f', '#3a3e46')),
-    roughness: 0.84,
     metalness: 0.18,
     envMapIntensity: 0.22,
   });
-  const corrugatedSteelMat = new THREE.MeshStandardMaterial({ color: 0x262e29, roughness: 0.62, metalness: 0.44, envMapIntensity: 0.28 });
-  const asphaltMat = new THREE.MeshStandardMaterial({ color: 0x151619, roughness: 0.92, metalness: 0.08, envMapIntensity: 0.18 });
-  const sandbagMat = new THREE.MeshStandardMaterial({ color: 0x51483b, roughness: 0.94, metalness: 0.04, envMapIntensity: 0.2 });
+
+  // Derelict damp plaster, wainscoting & aged concrete PBR materials
+  const concreteMat = new THREE.MeshStandardMaterial({
+    map: prepTex(createSimWallTexture('#363e3f', '#1d2427', '#14191c')),
+    roughness: 0.92,
+    metalness: 0.06,
+    envMapIntensity: 0.14,
+  });
+  const darkConcreteMat = new THREE.MeshStandardMaterial({
+    map: prepTex(createSimRoofTexture('#161c1f', '#22282b')),
+    roughness: 0.9,
+    metalness: 0.1,
+    envMapIntensity: 0.14,
+  });
+  const corrugatedSteelMat = new THREE.MeshStandardMaterial({ color: 0x202627, roughness: 0.8, metalness: 0.32, envMapIntensity: 0.18 });
+  const asphaltMat = new THREE.MeshStandardMaterial({
+    map: prepTex(createSimLaneTexture('#090d0f', '#12171a', '#1b2024', 10)),
+    roughness: 0.9,
+    metalness: 0.08,
+    envMapIntensity: 0.08,
+  });
+  const sandbagMat = new THREE.MeshStandardMaterial({ color: 0x454136, roughness: 0.95, metalness: 0.03, envMapIntensity: 0.14 });
   const refinerySteelMat = new THREE.MeshStandardMaterial({ color: 0x2e343d, roughness: 0.54, metalness: 0.52, envMapIntensity: 0.3 });
   const hazardAmberMat = new THREE.MeshStandardMaterial({ color: 0xd99b10, roughness: 0.46, metalness: 0.4, envMapIntensity: 0.34 });
   const gratingDeckMat = new THREE.MeshStandardMaterial({ color: 0x1f242a, roughness: 0.58, metalness: 0.5, envMapIntensity: 0.28 });
@@ -1141,7 +1139,8 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     haloSize = 2.8,
     opts?: { isBeacon?: boolean; isFaulty?: boolean; isFire?: boolean }
   ) => {
-    const halo = createBloomHalo(BLOOM_TEXTURES[haloKey], haloSize, 0.58);
+    const resolvedHaloKey = haloKey === 'cyan' || haloKey === 'purple' ? 'amber' : haloKey;
+    const halo = createBloomHalo(BLOOM_TEXTURES[resolvedHaloKey], haloSize, 0.48);
     halo.position.set(x, y, z);
     mapGroups[stage].add(halo);
     flickeringLights.push({
@@ -1161,7 +1160,35 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     });
   };
 
-  // Core architectural primitive: solid obsidian tactical block + optional crisp vector edge outline
+  // Classic wrought-iron & pale-tungsten hallway wall sconce (mirrors reference derelict corridor sconces)
+  const mountWallSconce = (
+    stage: MapStage,
+    x: number,
+    y: number,
+    z: number,
+    outX: number,
+    outZ: number,
+    withLight = true
+  ) => {
+    const sconce = new THREE.Group();
+    sconce.position.set(x + outX * 0.28, y, z + outZ * 0.28);
+    const backplate = new THREE.Mesh(getBoxGeo(outX !== 0 ? 0.08 : 0.22, 0.36, outZ !== 0 ? 0.08 : 0.22), sconceBracketMat);
+    const arm = new THREE.Mesh(getBoxGeo(outX !== 0 ? 0.28 : 0.06, 0.06, outZ !== 0 ? 0.28 : 0.06), sconceBracketMat);
+    arm.position.set(outX * 0.14, -0.04, outZ * 0.14);
+    const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.1, 0.22, 8), sconceBulbMat);
+    shade.position.set(outX * 0.26, 0.08, outZ * 0.26);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.04, 8), sconceBracketMat);
+    cap.position.set(outX * 0.26, 0.2, outZ * 0.26);
+    sconce.add(backplate, arm, shade, cap);
+    mapGroups[stage].add(sconce);
+    if (withLight) {
+      registerFlickerLight(stage, x + outX * 0.72, y + 0.14, z + outZ * 0.72, 0xf0e3c0, 26, 3.6, 'amber', 2.8, {
+        isFaulty: true,
+      });
+    }
+  };
+
+  // Core architectural primitive: solid weathered structure block (wireframe edge lines removed for realism & 2x FPS)
   const addSimBlock = (
     stage: MapStage,
     x: number,
@@ -1172,8 +1199,8 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     d: number,
     mat: THREE.Material,
     collide = true,
-    edgeHex?: number,
-    edgeOpacity = 0.82,
+    _edgeHex?: number,
+    _edgeOpacity = 0.82,
     castShadow = h > 1.5,
     isDeckSlab = false
   ): THREE.Mesh => {
@@ -1181,11 +1208,6 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     mesh.position.set(x, y, z);
     mesh.castShadow = castShadow;
     mesh.receiveShadow = true;
-    if (edgeHex !== undefined) {
-      const edges = new THREE.LineSegments(getBoxEdges(w, h, d), getEdgeLineMat(edgeHex, edgeOpacity));
-      edges.scale.setScalar(1.003);
-      mesh.add(edges);
-    }
     mapGroups[stage].add(mesh);
     if (collide) {
       obstacles.push({
@@ -1439,12 +1461,12 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       addSimBlock(stage, cx + ox, h / 2 + 0.1, cz + oz, 0.72, h + 0.3, 0.72, obsidianTrimMat, false, edgeHex, 0.95, false);
     });
 
-    // Roof telemetry mast + beacon light
+    // Roof radio mast + industrial bulkhead aviation warning bulb (no floating crystal)
     const mastX = cx + (doorSide === 'E' ? -w * 0.22 : w * 0.22);
     const mastZ = cz + (doorSide === 'S' ? -d * 0.22 : d * 0.22);
-    addSimBlock(stage, mastX, h + 2.3, mastZ, 0.18, 3.2, 0.18, gunmetalMat, false, accentHex, 0.7, false);
-    const tip = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), new THREE.MeshBasicMaterial({ color: accentHex }));
-    tip.position.set(mastX, h + 4.05, mastZ);
+    addSimBlock(stage, mastX, h + 2.3, mastZ, 0.16, 3.2, 0.16, gunmetalMat, false, undefined, 0.7, false);
+    const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.22, 8), crimsonEmissiveMat);
+    tip.position.set(mastX, h + 4.0, mastZ);
     mapGroups[stage].add(tip);
 
     // Interior holographic ceiling light strip & tactical supply console (kept away from door aisle)
@@ -1671,16 +1693,11 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
         railMat
       );
       curb.position.set(isNS ? off : 0, 0.38, isNS ? 0 : off);
-      const cEdge = new THREE.LineSegments(
-        getBoxEdges(isNS ? 0.18 : slopeLen, 0.52, isNS ? slopeLen : 0.18),
-        getEdgeLineMat(accentHex, 0.5)
-      );
-      curb.add(cEdge);
       rampGroup.add(curb);
     });
 
-    // Subtle illuminated directional tread bars so players spot ramps effortlessly
-    const treadMat = new THREE.MeshBasicMaterial({ color: accentHex, transparent: true, opacity: 0.72 });
+    // Weathered steel traction tread bars on ramps
+    const treadMat = new THREE.MeshStandardMaterial({ color: 0x5c6360, roughness: 0.85, metalness: 0.38 });
     const treadCount = Math.max(3, Math.floor(slopeLen / 2.2));
     for (let i = 0; i < treadCount; i++) {
       const frac = (i + 0.5) / treadCount - 0.5;
@@ -1863,13 +1880,14 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
           }
           addSimBlock(stage, wx + outX * 0.85, doorH + 0.24, cz, 1.5, 0.16, doorW + 1.2, darkConcreteMat, false, accentHex, 0.65, true);
         }
-        const strip = new THREE.Mesh(
-          getBoxGeo(isNS ? doorW + 0.3 : 0.16, 0.1, isNS ? 0.16 : doorW + 0.3),
-          new THREE.MeshBasicMaterial({ color: accentHex })
-        );
-        strip.position.set(wx + outX * 0.3, doorH + 0.12, wz + outZ * 0.3);
-        mapGroups[stage].add(strip);
-        registerFlickerLight(stage, wx + outX * 1.1, doorH + 0.15, wz + outZ * 1.1, accentHex, 16, 1.25, haloKey, 2.2);
+        // Classic flickering wrought-iron corridor wall sconces flanking each doorway
+        if (isNS) {
+          mountWallSconce(stage, cx - doorW * 0.62, doorH - 0.35, wz, 0, outZ, true);
+          mountWallSconce(stage, cx + doorW * 0.62, doorH - 0.35, wz, 0, outZ, false);
+        } else {
+          mountWallSconce(stage, wx, doorH - 0.35, cz - doorW * 0.62, outX, 0, true);
+          mountWallSconce(stage, wx, doorH - 0.35, cz + doorW * 0.62, outX, 0, false);
+        }
         addDoor(stage, wx, wz, doorW, doorH, isNS, name, accentHex, doorDefaultHex);
       } else if (solidSet.has(side)) {
         addSimBlock(
@@ -1890,8 +1908,8 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       }
     }
 
-    // Subtle interior ceiling lighting bar
-    const ceilBar = new THREE.Mesh(getBoxGeo(Math.min(w * 0.45, 5.5), 0.08, 0.22), new THREE.MeshBasicMaterial({ color: 0xfdeaea }));
+    // Dim sickly fluorescent ceiling tube inside derelict rooms
+    const ceilBar = new THREE.Mesh(getBoxGeo(Math.min(w * 0.45, 5.5), 0.08, 0.22), new THREE.MeshBasicMaterial({ color: 0xcfc8b0 }));
     ceilBar.position.set(cx, h - 0.14, cz);
     mapGroups[stage].add(ceilBar);
 
@@ -1917,28 +1935,28 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     const theme = SECTOR_SIM_THEMES[stage];
     const g = mapGroups[stage];
 
-    // Extended infinite-feel dark outer simulation horizon grid (fades smoothly into crimson-obsidian fog)
+    // Extended dark outer fog floor
     const outerSpan = stage === 7 ? 440 : 300;
     const outerFloorTex = prepTex(
-      createSimGridFloorTexture(theme.floorBaseCss, 'rgba(230, 46, 46, 0.35)', 'rgba(230, 46, 46, 0.09)', theme.accentCss, stage === 7 ? 42 : 28)
+      createSimGridFloorTexture(theme.floorBaseCss, 'rgba(36, 44, 46, 0.2)', 'rgba(24, 30, 32, 0.1)', theme.accentCss, stage === 7 ? 42 : 28)
     );
     const outerFloor = new THREE.Mesh(
       new THREE.PlaneGeometry(outerSpan, outerSpan),
-      new THREE.MeshStandardMaterial({ map: outerFloorTex, roughness: 0.94, metalness: 0.15 })
+      new THREE.MeshStandardMaterial({ map: outerFloorTex, roughness: 0.96, metalness: 0.06 })
     );
     outerFloor.rotation.x = -Math.PI / 2;
     outerFloor.position.y = -0.06;
     g.add(outerFloor);
 
-    // Crisp playable simulation arena floor
+    // Damp derelict arena floor
     const arenaSize = halfExtent * 2 + 4;
     const floorTex = prepTex(
       createSimGridFloorTexture(theme.floorBaseCss, theme.gridMajorCss, theme.gridMinorCss, theme.accentCss, repeatCount)
     );
     const floorMat = new THREE.MeshStandardMaterial({
       map: floorTex,
-      roughness: 0.72,
-      metalness: 0.28,
+      roughness: 0.88,
+      metalness: 0.1,
     });
     const mainFloor = new THREE.Mesh(new THREE.PlaneGeometry(arenaSize, arenaSize), floorMat);
     mainFloor.rotation.x = -Math.PI / 2;
@@ -1947,25 +1965,25 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
 
     const wallMat = new THREE.MeshStandardMaterial({
       map: prepTex(createSimWallTexture(theme.wallBaseCss, theme.wallPanelCss, theme.accentCss)),
-      roughness: 0.48,
-      metalness: 0.56,
+      roughness: 0.88,
+      metalness: 0.1,
     });
     const roofMat = new THREE.MeshStandardMaterial({
       map: prepTex(createSimRoofTexture(theme.roofBaseCss, theme.accentCss)),
-      roughness: 0.42,
-      metalness: 0.65,
+      roughness: 0.86,
+      metalness: 0.18,
     });
     const laneMat = new THREE.MeshStandardMaterial({
-      map: prepTex(createSimLaneTexture(theme.wallBaseCss, '#e62e2e', theme.accentCss, stage === 7 ? 24 : 12)),
-      roughness: 0.52,
-      metalness: 0.38,
+      map: prepTex(createSimLaneTexture(theme.floorBaseCss, '#2b3235', theme.accentCss, stage === 7 ? 24 : 12)),
+      roughness: 0.9,
+      metalness: 0.08,
     });
 
-    // Invisible boundary colliders + glowing red vector perimeter fence rails & monolith pylons
+    // Invisible boundary colliders + rusted iron containment fence rails & weathered concrete posts
     const bound = halfExtent + 1.0;
     const railSpan = bound * 2;
-    const railMat = new THREE.MeshBasicMaterial({ color: 0xe62e2e });
-    const railMatSub = new THREE.MeshBasicMaterial({ color: theme.accentHex, transparent: true, opacity: 0.65 });
+    const railMat = new THREE.MeshStandardMaterial({ color: 0x262a2c, roughness: 0.78, metalness: 0.56 });
+    const railMatSub = new THREE.MeshStandardMaterial({ color: 0x322926, roughness: 0.82, metalness: 0.45 });
 
     // Invisible physics boundary walls so entities stay cleanly inside the arena
     obstacles.push(
@@ -1975,10 +1993,10 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       { minX: bound - 0.4, maxX: bound + 1.2, minZ: -bound - 1, maxZ: bound + 1, minY: 0, maxY: 6, mapStage: stage }
     );
 
-    // Luminous laser perimeter rails at 3 heights
-    [0.45, 1.45, 2.55].forEach((ry, idx) => {
+    // Rusted iron containment rails at 3 heights
+    [0.5, 1.45, 2.45].forEach((ry, idx) => {
       const m = idx === 1 ? railMat : railMatSub;
-      const thick = idx === 1 ? 0.12 : 0.06;
+      const thick = idx === 1 ? 0.12 : 0.07;
       const nRail = new THREE.Mesh(getBoxGeo(railSpan, thick, thick), m);
       nRail.position.set(0, ry, -bound);
       const sRail = new THREE.Mesh(getBoxGeo(railSpan, thick, thick), m);
@@ -1990,20 +2008,26 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       g.add(nRail, sRail, wRail, eRail);
     });
 
-    // Perimeter tactical monolith pylons along all 4 sides + distant outer skyline towers
+    // Weathered concrete perimeter posts + periodic eerie tungsten sconces
     const pylonStep = stage === 7 ? 28 : 18;
+    let postIdx = 0;
     for (let p = -bound; p <= bound + 0.1; p += pylonStep) {
       const isCorner = Math.abs(Math.abs(p) - bound) < 1;
-      const ph = isCorner ? 7.2 : 4.2;
-      addSimBlock(stage, p, ph / 2, -bound, 0.9, ph, 0.9, obsidianTrimMat, false, 0xe62e2e, 0.95, false);
-      addSimBlock(stage, p, ph / 2, bound, 0.9, ph, 0.9, obsidianTrimMat, false, 0xe62e2e, 0.95, false);
-      if (!isCorner) {
-        addSimBlock(stage, -bound, ph / 2, p, 0.9, ph, 0.9, obsidianTrimMat, false, 0xe62e2e, 0.95, false);
-        addSimBlock(stage, bound, ph / 2, p, 0.9, ph, 0.9, obsidianTrimMat, false, 0xe62e2e, 0.95, false);
+      const ph = isCorner ? 6.2 : 3.9;
+      addSimBlock(stage, p, ph / 2, -bound, 0.9, ph, 0.9, obsidianTrimMat, false, undefined, 0, false);
+      addSimBlock(stage, p, ph / 2, bound, 0.9, ph, 0.9, obsidianTrimMat, false, undefined, 0, false);
+      if (postIdx % 2 === 1 && !isCorner) {
+        mountWallSconce(stage, p, 3.1, -bound, 0, 1, true);
+        mountWallSconce(stage, p, 3.1, bound, 0, -1, false);
       }
+      if (!isCorner) {
+        addSimBlock(stage, -bound, ph / 2, p, 0.9, ph, 0.9, obsidianTrimMat, false, undefined, 0, false);
+        addSimBlock(stage, bound, ph / 2, p, 0.9, ph, 0.9, obsidianTrimMat, false, undefined, 0, false);
+      }
+      postIdx++;
     }
 
-    // Distant horizon silhouette wireframe towers outside playable boundary for rich spatial depth
+    // Distant fog-shrouded silhouette structures beyond containment perimeter
     const towerCount = stage === 7 ? 20 : 14;
     const outerDist = halfExtent + (stage === 7 ? 38 : 26);
     for (let i = 0; i < towerCount; i++) {
@@ -2016,15 +2040,14 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       const tz = s * dOut;
       const tw = 3.8 + (i % 4) * 1.4;
       const th = 14 + ((i * 7 + stage * 5) % 24);
-      addSimBlock(stage, tx, th / 2, tz, tw, th, tw, obsidianTrimMat, false, i % 2 === 0 ? 0xe62e2e : theme.accentHex, 0.52, false);
+      addSimBlock(stage, tx, th / 2, tz, tw, th, tw, obsidianTrimMat, false, undefined, 0, false);
     }
 
-    // All 7 sectors build bespoke real-world asymmetric multi-level architectures below
     return { wallMat, roofMat, laneMat, floorMat };
   };
 
   // =========================================================================
-  // MAP 1: FORWARD OPERATING BASE — ASYMMETRIC MILITARY CHECKPOINT & HANGAR
+  // MAP 1: WARD 04 — ABANDONED CORRIDOR & QUARANTINE YARD
   // =========================================================================
   {
     const stage: MapStage = 1;
@@ -2033,12 +2056,12 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     const { roofMat, floorMat } = buildSimArenaFoundation(stage, 52.5, 22);
     const [hqSpec, towerSpec, hangarSpec, guardSpec] = theme.bunkers;
 
-    // Offset Convoy Asphalt Road running N-S at x = -4 + angled concrete apron to Vehicle Hangar
+    // Damp cracked corridor asphalt lane running N-S at x = -4 + courtyard slab
     const convoyRoad = new THREE.Mesh(new THREE.PlaneGeometry(9.2, 102), asphaltMat);
     convoyRoad.rotation.x = -Math.PI / 2;
     convoyRoad.position.set(-4, 0.025, 0);
     convoyRoad.receiveShadow = true;
-    const roadEdgeL = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 102), new THREE.MeshBasicMaterial({ color: 0xe62e2e }));
+    const roadEdgeL = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 102), new THREE.MeshStandardMaterial({ color: 0x3b4244, roughness: 0.9 }));
     roadEdgeL.rotation.x = -Math.PI / 2;
     roadEdgeL.position.set(-8.5, 0.036, 0);
     const roadEdgeR = roadEdgeL.clone();
@@ -2048,10 +2071,10 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     hangarApron.position.set(22, 0.022, 22);
     hangarApron.receiveShadow = true;
     g1.add(convoyRoad, roadEdgeL, roadEdgeR, hangarApron);
-    // Dashed convoy centerline markings
-    const dashMat = new THREE.MeshBasicMaterial({ color: 0xfdeaea, transparent: true, opacity: 0.45 });
+    // Faint faded paint centerline dashes
+    const dashMat = new THREE.MeshStandardMaterial({ color: 0x727874, roughness: 0.92, transparent: true, opacity: 0.35 });
     for (let z = -46; z <= 46; z += 6) {
-      const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 2.8), dashMat);
+      const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 2.6), dashMat);
       dash.rotation.x = -Math.PI / 2;
       dash.position.set(-4, 0.035, z);
       g1.add(dash);
@@ -2191,43 +2214,48 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     });
     addWalkableRamp(stage, -32.2, -28.6, 13.0, 21.8, 0, 4.04, 'S', concreteMat, 0xe62e2e, 0xfdeaea, 'Guardhouse Ramp');
     // Striped Checkpoint Boom Gate projecting partially toward convoy lane (high enough to walk under)
-    addSimBlock(stage, -22.2, 0.7, 25.5, 0.7, 1.4, 0.7, darkConcreteMat, true, 0xe62e2e, 0.65);
-    const boomArm = new THREE.Mesh(getBoxGeo(7.5, 0.16, 0.16), new THREE.MeshBasicMaterial({ color: 0xe62e2e }));
+    addSimBlock(stage, -22.2, 0.7, 25.5, 0.7, 1.4, 0.7, darkConcreteMat, true, 0x3b4246, 0.45);
+    const boomArm = new THREE.Mesh(
+      getBoxGeo(7.5, 0.16, 0.16),
+      new THREE.MeshStandardMaterial({ color: 0x5c2424, roughness: 0.8, metalness: 0.35 })
+    );
     boomArm.position.set(-18.8, 2.8, 25.5);
     boomArm.rotation.z = 0.42;
     g1.add(boomArm);
 
-    // Central Tactical Command Radar Plinth (at 0,0 — spawn is wide open at 0,12!)
+    // Central Derelict Quarantine Floodlight & Rotary Siren Mast (at 0,0 — zero sci-fi crystals!)
     const ringFloor = new THREE.Mesh(
-      new THREE.RingGeometry(4.0, 5.8, 8),
-      new THREE.MeshBasicMaterial({ color: 0xe62e2e, side: THREE.DoubleSide, transparent: true, opacity: 0.42 })
+      new THREE.RingGeometry(4.0, 5.8, 12),
+      new THREE.MeshStandardMaterial({ color: 0x1a1f22, roughness: 0.94, metalness: 0.14, side: THREE.DoubleSide })
     );
     ringFloor.rotation.x = -Math.PI / 2;
     ringFloor.position.y = 0.04;
     g1.add(ringFloor);
-    addSimBlock(1, 0, 0.45, 0, 3.4, 0.9, 3.4, concreteMat, true, 0xe62e2e, 0.75);
-    addSimBlock(1, 0, 3.7, 0, 1.25, 5.8, 1.25, darkConcreteMat, true, 0xe62e2e, 0.85);
-    const spireBeacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.9, 0), crimsonEmissiveMat);
-    spireBeacon.position.set(0, 7.4, 0);
-    const spireCage = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.OctahedronGeometry(1.4, 0)),
-      getEdgeLineMat(0xfdeaea, 0.8)
+    addSimBlock(1, 0, 0.45, 0, 3.4, 0.9, 3.4, concreteMat, true);
+    addSimBlock(1, 0, 3.7, 0, 1.15, 5.8, 1.15, darkConcreteMat, true);
+    // Rusted iron floodlight cross-arm, dual hooded lamps & rotary red quarantine siren
+    const sirenCrossArm = new THREE.Mesh(getBoxGeo(2.8, 0.18, 0.22), rustGirderMat);
+    sirenCrossArm.position.set(0, 6.55, 0);
+    const sirenCap = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.56, 0.34, 10), gunmetalMat);
+    sirenCap.position.set(0, 6.82, 0);
+    const sirenBulb = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.22, 0.24, 0.42, 10),
+      new THREE.MeshStandardMaterial({ color: 0x8f1d1d, emissive: 0x6b1414, emissiveIntensity: 0.9, roughness: 0.38 })
     );
-    spireCage.position.set(0, 7.4, 0);
-    const spireLaser = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.12, 0.32, 34, 10, 1, true),
-      new THREE.MeshBasicMaterial({
-        color: 0xe62e2e,
-        transparent: true,
-        opacity: 0.16,
-        side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-    );
-    spireLaser.position.set(0, 21, 0);
-    g1.add(spireBeacon, spireCage, spireLaser);
-    registerFlickerLight(1, 0, 7.4, 0, 0xe62e2e, 26, 1.75, 'red', 4.4, { isBeacon: true });
+    sirenBulb.position.set(0, 7.18, 0);
+    const sirenLid = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.28, 0.1, 10), sconceBracketMat);
+    sirenLid.position.set(0, 7.42, 0);
+    [-1.15, 1.15].forEach((fx) => {
+      const hood = new THREE.Mesh(getBoxGeo(0.52, 0.34, 0.38), gunmetalMat);
+      hood.position.set(fx, 6.45, 0);
+      hood.rotation.x = 0.35;
+      const lens = new THREE.Mesh(getBoxGeo(0.4, 0.22, 0.06), sconceBulbMat);
+      lens.position.set(0, 0, 0.18);
+      hood.add(lens);
+      g1.add(hood);
+    });
+    g1.add(sirenCrossArm, sirenCap, sirenBulb, sirenLid);
+    registerFlickerLight(1, 0, 7.2, 0, 0xb8382c, 26, 2.2, 'red', 3.0, { isBeacon: true });
     trapExclCircles.push({ stage: 1, x: 0, z: 0, r: 6.2 });
 
     // Sandbag Fighting Positions & Concrete Jersey Barriers (asymmetric military checkpoints)
@@ -2272,13 +2300,13 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     ringInner.position.y = 0.025;
     const ringEdge1 = new THREE.Mesh(
       new THREE.RingGeometry(11.3, 11.7, 32),
-      new THREE.MeshBasicMaterial({ color: 0xeab308, side: THREE.DoubleSide })
+      new THREE.MeshStandardMaterial({ color: 0x5c5338, roughness: 0.88, side: THREE.DoubleSide })
     );
     ringEdge1.rotation.x = -Math.PI / 2;
     ringEdge1.position.y = 0.04;
     const ringEdge2 = new THREE.Mesh(
       new THREE.RingGeometry(16.3, 16.7, 32),
-      new THREE.MeshBasicMaterial({ color: 0xe62e2e, side: THREE.DoubleSide })
+      new THREE.MeshStandardMaterial({ color: 0x4f2422, roughness: 0.88, side: THREE.DoubleSide })
     );
     ringEdge2.rotation.x = -Math.PI / 2;
     ringEdge2.position.y = 0.04;
@@ -2614,36 +2642,35 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     });
     addWalkableRamp(stage, -32.2, -28.6, 6.4, 15.9, 0, 4.04, 'S', labConcreteMat, theme.accentHex, 0x38bdf8, 'Cryo Vault Ramp');
 
-    // Central Towering Double-Helix Wireframe Spire (`dnaGroup` preserved!)
-    addSimBlock(3, 0, 0.4, 0, 4.8, 0.8, 4.8, labConcreteMat, true, theme.accentHex, 0.85);
+    // Central Quarantine Morgue Specimen Centrifuge Column (`dnaGroup` preserved, zero crystals!)
+    addSimBlock(3, 0, 0.4, 0, 4.8, 0.8, 4.8, darkConcreteMat, true);
     dnaGroup.position.set(0, 1.0, 0);
-    const strandAMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
-    const strandBMat = new THREE.MeshBasicMaterial({ color: 0xe62e2e });
-    const rungMat = new THREE.MeshBasicMaterial({ color: 0xfdeaea });
-    const nodeGeo = new THREE.OctahedronGeometry(0.32, 0);
-    for (let i = 0; i < 16; i++) {
-      const y = i * 0.65;
-      const ang = i * 0.52;
-      const rx = Math.cos(ang) * 1.45;
-      const rz = Math.sin(ang) * 1.45;
-      const nA = new THREE.Mesh(nodeGeo, strandAMat);
-      nA.position.set(rx, y, rz);
-      const nB = new THREE.Mesh(nodeGeo, strandBMat);
-      nB.position.set(-rx, y, -rz);
-      const rung = new THREE.Mesh(getBoxGeo(2.8, 0.08, 0.08), rungMat);
-      rung.position.set(0, y, 0);
-      rung.rotation.y = -ang;
-      dnaGroup.add(nA, nB, rung);
+    const jarGlassMat = new THREE.MeshStandardMaterial({
+      color: 0x526b66,
+      emissive: 0x162421,
+      emissiveIntensity: 0.25,
+      roughness: 0.35,
+      transparent: true,
+      opacity: 0.42,
+    });
+    const specimenCore = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.45, 9.6, 12), jarGlassMat);
+    specimenCore.position.y = 4.9;
+    const innerSpine = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 9.8, 8), rustGirderMat);
+    innerSpine.position.y = 4.9;
+    dnaGroup.add(specimenCore, innerSpine);
+    for (let i = 0; i < 5; i++) {
+      const y = 0.6 + i * 2.15;
+      const flange = new THREE.Mesh(new THREE.TorusGeometry(1.62, 0.12, 6, 14), gunmetalMat);
+      flange.rotation.x = Math.PI / 2;
+      flange.position.y = y;
+      dnaGroup.add(flange);
     }
-    const dnaCage = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.CylinderGeometry(2.15, 2.15, 11.2, 8)),
-      getEdgeLineMat(0x38bdf8, 0.62)
-    );
-    dnaCage.position.set(0, 5.4, 0);
-    dnaGroup.add(dnaCage);
+    const topCap3 = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.85, 0.55, 12), obsidianTrimMat);
+    topCap3.position.y = 9.95;
+    dnaGroup.add(topCap3);
     g3.add(dnaGroup);
     obstacles.push({ minX: -2.4, maxX: 2.4, minZ: -2.4, maxZ: 2.4, minY: 0, maxY: 11, mapStage: 3 });
-    registerFlickerLight(3, 0, 6.4, 0, 0x38bdf8, 28, 1.85, 'cyan', 5.0, { isBeacon: true });
+    registerFlickerLight(3, 0, 6.4, 0, 0x98b5ad, 26, 2.1, 'amber', 3.4, { isFaulty: true });
     trapExclCircles.push({ stage: 3, x: 0, z: 0, r: 6.2 });
 
     // Modernist Glass Specimen Pods & Stepped Architectural Planter Cover in West/South Courtyards
@@ -2795,38 +2822,35 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     });
     addWalkableRamp(stage, -26.8, -18.2, 28.2, 31.8, 0, 4.04, 'W', rustGirderMat, theme.accentHex, 0xf97316, 'Powder Shack Ramp');
 
-    // Central Levitating Spinning Rift Singularity (`riftGroup` / `riftRings` preserved!)
-    addSimBlock(4, 0, 0.45, 0, 4.6, 0.9, 4.6, basaltRockMat, true, 0xf97316, 0.85);
-    riftGroup.position.set(0, 5.2, 0);
-    const riftCore = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(1.55, 0),
+    // Central Charred Cast-Iron Boiler Furnace Core (`riftGroup` / `riftRings` preserved, zero crystals!)
+    addSimBlock(4, 0, 0.45, 0, 4.6, 0.9, 4.6, basaltRockMat, true);
+    riftGroup.position.set(0, 4.6, 0);
+    const furnaceCore = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.35, 1.55, 3.2, 10),
       new THREE.MeshStandardMaterial({
-        color: 0xe62e2e,
-        emissive: 0xf97316,
-        emissiveIntensity: 1.05,
-        roughness: 0.18,
-        metalness: 0.6,
+        color: 0x261714,
+        emissive: 0x7a2612,
+        emissiveIntensity: 0.72,
+        roughness: 0.78,
+        metalness: 0.48,
       })
     );
-    const riftCage = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.IcosahedronGeometry(2.05, 0)),
-      getEdgeLineMat(0xfdeaea, 0.85)
-    );
-    riftGroup.add(riftCore, riftCage);
+    const furnaceCap = new THREE.Mesh(new THREE.CylinderGeometry(1.65, 1.45, 0.42, 10), rustGirderMat);
+    furnaceCap.position.y = 1.75;
+    riftGroup.add(furnaceCore, furnaceCap);
 
-    const riftRingColors = [0xff3324, 0xf97316, 0xfacc15];
     for (let i = 0; i < 3; i++) {
       const rr = new THREE.Mesh(
-        new THREE.TorusGeometry(2.8 + i * 0.72, 0.1, 8, 22),
-        new THREE.MeshBasicMaterial({ color: riftRingColors[i] })
+        new THREE.TorusGeometry(2.35 + i * 0.55, 0.12, 6, 18),
+        i === 1 ? gunmetalMat : rustGirderMat
       );
-      rr.rotation.set(0.6 * i, 1.1 * i, 0.3 * i);
+      rr.rotation.set(0.45 * i, 1.1 * i, 0.25 * i);
       riftGroup.add(rr);
       riftRings.push(rr);
     }
     g4.add(riftGroup);
     obstacles.push({ minX: -2.3, maxX: 2.3, minZ: -2.3, maxZ: 2.3, minY: 0, maxY: 6, mapStage: 4 });
-    registerFlickerLight(4, 0, 5.8, 0, 0xf97316, 30, 1.9, 'red', 5.2, { isFire: true });
+    registerFlickerLight(4, 0, 5.4, 0, 0xc96232, 28, 2.3, 'red', 4.0, { isFire: true });
     trapExclCircles.push({ stage: 4, x: 0, z: 0, r: 6.2 });
 
     // Jagged Stepped Basalt Quarry Rock Outcrops as Natural Mining Cover
@@ -2878,15 +2902,10 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     // Giant Geodesic White Radome perched on NW quadrant of Observatory Roof (leaves generous L-shaped firing deck!)
     const radomePed = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 4.0, 1.3, 14), darkConcreteMat);
     radomePed.position.set(-29.0, 4.9, -28.6);
-    const radomeSphere = new THREE.Mesh(new THREE.IcosahedronGeometry(4.4, 1), radomeWhiteMat);
+    const radomeSphere = new THREE.Mesh(new THREE.SphereGeometry(4.35, 14, 10), radomeWhiteMat);
     radomeSphere.position.set(-29.0, 8.8, -28.6);
     radomeSphere.castShadow = true;
-    const radomeWire = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.IcosahedronGeometry(4.46, 1)),
-      getEdgeLineMat(0x7dd3fc, 0.55)
-    );
-    radomeWire.position.copy(radomeSphere.position);
-    g5.add(radomePed, radomeSphere, radomeWire);
+    g5.add(radomePed, radomeSphere);
     obstacles.push({ minX: -32.8, maxX: -25.2, minZ: -32.4, maxZ: -24.8, minY: 4.24, maxY: 13.0, mapStage: 5 });
     registerFlickerLight(5, -29.0, 13.4, -28.6, 0xea580c, 22, 1.5, 'red', 3.0, { isBeacon: true });
     // Twin Ramps up to Radome Observatory Deck (y = 4.24)
@@ -3000,40 +3019,32 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     heatPipe.position.set(29.0, 3.9, -17.6);
     g5.add(heatPipe);
 
-    // Central Levitating Cryo Crystalline Spire (`cryoGroup` / `cryoRings` preserved!)
-    addSimBlock(5, 0, 0.45, 0, 4.4, 0.9, 4.4, arcticSnowSlateMat, true, 0x7dd3fc, 0.85);
-    cryoGroup.position.set(0, 5.4, 0);
-    const cryoCore = new THREE.Mesh(
-      new THREE.OctahedronGeometry(1.75, 0),
-      new THREE.MeshStandardMaterial({
-        color: 0x7dd3fc,
-        emissive: 0x38bdf8,
-        emissiveIntensity: 0.9,
-        roughness: 0.14,
-        metalness: 0.45,
-      })
+    // Central Frosted Cold-Storage Condenser Tower (`cryoGroup` / `cryoRings` preserved, zero crystals!)
+    addSimBlock(5, 0, 0.45, 0, 4.4, 0.9, 4.4, arcticSnowSlateMat, true);
+    cryoGroup.position.set(0, 4.5, 0);
+    const condenserCore = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.25, 1.45, 4.6, 12),
+      new THREE.MeshStandardMaterial({ color: 0x3b4954, roughness: 0.65, metalness: 0.48 })
     );
-    cryoCore.scale.set(0.85, 1.55, 0.85);
-    const cryoWire = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.OctahedronGeometry(2.1, 0)),
-      getEdgeLineMat(0xe62e2e, 0.8)
+    const condenserBulb = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.32, 0.36, 0.52, 10),
+      new THREE.MeshStandardMaterial({ color: 0xa8c2cc, emissive: 0x527380, emissiveIntensity: 0.65, roughness: 0.3 })
     );
-    cryoWire.scale.set(0.85, 1.55, 0.85);
-    cryoGroup.add(cryoCore, cryoWire);
+    condenserBulb.position.y = 2.65;
+    cryoGroup.add(condenserCore, condenserBulb);
 
-    const cryoRingCols = [0x7dd3fc, 0xe62e2e, 0xe0f2fe];
     for (let i = 0; i < 3; i++) {
       const cr = new THREE.Mesh(
-        new THREE.TorusGeometry(2.6 + i * 0.78, 0.09, 6, 6),
-        new THREE.MeshBasicMaterial({ color: cryoRingCols[i] })
+        new THREE.TorusGeometry(2.1 + i * 0.52, 0.11, 6, 14),
+        i === 1 ? gunmetalMat : arcticSnowSlateMat
       );
-      cr.rotation.set(Math.PI / 2 + i * 0.45, i * 0.7, 0);
+      cr.rotation.set(Math.PI / 2 + i * 0.25, i * 0.7, 0);
       cryoGroup.add(cr);
       cryoRings.push(cr);
     }
     g5.add(cryoGroup);
     obstacles.push({ minX: -2.2, maxX: 2.2, minZ: -2.2, maxZ: 2.2, minY: 0, maxY: 6, mapStage: 5 });
-    registerFlickerLight(5, 0, 6.0, 0, 0x7dd3fc, 28, 1.8, 'cyan', 5.0, { isBeacon: true });
+    registerFlickerLight(5, 0, 6.2, 0, 0xa8c2cc, 28, 2.1, 'amber', 3.6, { isFaulty: true });
     trapExclCircles.push({ stage: 5, x: 0, z: 0, r: 6.2 });
 
     // Polar Orange Shipping Containers & Glacial Ice-Ridge Barricades as Ground Cover
@@ -3055,20 +3066,20 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
 
     // Monumental Astronomical Meridian Floor Dial (centered at 0,0)
     const crucibleRing = new THREE.Mesh(
-      new THREE.RingGeometry(11.5, 21.5, 40),
-      new THREE.MeshStandardMaterial({ color: 0x191224, roughness: 0.62, metalness: 0.34, envMapIntensity: 0.35 })
+      new THREE.RingGeometry(11.5, 21.5, 32),
+      new THREE.MeshStandardMaterial({ color: 0x16171a, roughness: 0.86, metalness: 0.18 })
     );
     crucibleRing.rotation.x = -Math.PI / 2;
     crucibleRing.position.y = 0.025;
     const cEdgeA = new THREE.Mesh(
-      new THREE.RingGeometry(11.3, 11.65, 40),
-      new THREE.MeshBasicMaterial({ color: 0xc084fc, side: THREE.DoubleSide })
+      new THREE.RingGeometry(11.3, 11.65, 32),
+      new THREE.MeshStandardMaterial({ color: 0x3b3630, roughness: 0.78, side: THREE.DoubleSide })
     );
     cEdgeA.rotation.x = -Math.PI / 2;
     cEdgeA.position.y = 0.038;
     const cEdgeB = new THREE.Mesh(
-      new THREE.RingGeometry(21.3, 21.7, 40),
-      new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide })
+      new THREE.RingGeometry(21.3, 21.7, 32),
+      new THREE.MeshStandardMaterial({ color: 0x4f4536, roughness: 0.78, side: THREE.DoubleSide })
     );
     cEdgeB.rotation.x = -Math.PI / 2;
     cEdgeB.position.y = 0.038;
@@ -3191,25 +3202,19 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     // West Observatory Access Ramp
     addWalkableRamp(stage, 10.0, 19.4, 29.0, 32.4, 0, 4.44, 'E', brutalistStoneMat, theme.accentHex, 0xfacc15, 'Observatory West Ramp');
 
-    // Central Nested Astrolabe Wireframe Crucible (`voidGroup` / `voidRings` preserved!)
-    addSimBlock(6, 0, 0.5, 0, 4.8, 1.0, 4.8, brutalistStoneMat, true, 0xfacc15, 0.85);
-    voidGroup.position.set(0, 6.2, 0);
-    const voidCore = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(1.65, 1),
-      new THREE.MeshStandardMaterial({
-        color: 0x14081c,
-        emissive: 0xc084fc,
-        emissiveIntensity: 0.95,
-        roughness: 0.16,
-        metalness: 0.72,
-      })
+    // Central Blackened-Iron Catacomb Reliquary Bell & Brass Orrery (`voidGroup` / `voidRings` preserved, zero crystals!)
+    addSimBlock(6, 0, 0.5, 0, 4.8, 1.0, 4.8, brutalistStoneMat, true);
+    voidGroup.position.set(0, 5.2, 0);
+    const bellCore = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.95, 1.55, 2.4, 12),
+      new THREE.MeshStandardMaterial({ color: 0x262422, roughness: 0.68, metalness: 0.62 })
     );
-    voidGroup.add(voidCore);
-    const voidRingCols = [0xe62e2e, 0xc084fc, 0xfacc15, 0xfdeaea];
-    for (let i = 0; i < 4; i++) {
+    const tarnishedBronzeMat = new THREE.MeshStandardMaterial({ color: 0x6b5835, roughness: 0.56, metalness: 0.68 });
+    voidGroup.add(bellCore);
+    for (let i = 0; i < 3; i++) {
       const vr = new THREE.Mesh(
-        new THREE.TorusGeometry(2.65 + i * 0.85, 0.1, 8, 28),
-        new THREE.MeshBasicMaterial({ color: voidRingCols[i] })
+        new THREE.TorusGeometry(2.35 + i * 0.72, 0.1, 6, 20),
+        i % 2 === 0 ? tarnishedBronzeMat : gunmetalMat
       );
       vr.rotation.set(i * 0.55, i * 0.85, i * 0.35);
       voidGroup.add(vr);
@@ -3217,7 +3222,7 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     }
     g6.add(voidGroup);
     obstacles.push({ minX: -2.4, maxX: 2.4, minZ: -2.4, maxZ: 2.4, minY: 0, maxY: 6.5, mapStage: 6 });
-    registerFlickerLight(6, 0, 6.6, 0, 0xc084fc, 32, 1.95, 'purple', 5.6, { isBeacon: true });
+    registerFlickerLight(6, 0, 6.2, 0, 0xd8c89c, 28, 2.2, 'amber', 4.0, { isFaulty: true });
     trapExclCircles.push({ stage: 6, x: 0, z: 0, r: 6.4 });
 
     // Asymmetric Brass-Ringed Astronomical Monoliths & Meridian Stone Cover Walls
@@ -3270,9 +3275,9 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     g7.add(hwyNS, hwyEW);
 
     const spurMat = new THREE.MeshStandardMaterial({
-      map: prepTex(createSimLaneTexture('#180d0a', '#f59e0b', '#e62e2e', 14)),
-      roughness: 0.56,
-      metalness: 0.35,
+      map: prepTex(createSimLaneTexture('#13171a', '#7c6d4c', '#5e2222', 14)),
+      roughness: 0.78,
+      metalness: 0.14,
     });
     [
       [-46, -46, 6.4, 96, 0.78],
@@ -3525,19 +3530,17 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       addWalkableRamp(stage, 8.6, 18.2, oz - 1.8, oz + 1.8, 0, 4.24, 'W', gratingDeckMat, 0xe62e2e, theme.accentHex, `${label} East Ramp`);
     });
 
-    // Central Signal Obelisk Tower at (0, -4) — clear of player spawn at (0, 12)!
-    addSimBlock(7, 0, 0.6, -4, 6.2, 1.2, 6.2, obsidianTrimMat, true, 0xe62e2e, 0.95);
-    addSimBlock(7, 0, 8.2, -4, 2.8, 14.2, 2.8, gunmetalMat, true, theme.accentHex, 0.95);
-    const topRing = new THREE.Mesh(
-      new THREE.TorusGeometry(3.4, 0.14, 8, 24),
-      new THREE.MeshBasicMaterial({ color: 0xe62e2e })
-    );
-    topRing.rotation.x = Math.PI / 2;
-    topRing.position.set(0, 14.5, -4);
-    const topBeacon = new THREE.Mesh(new THREE.OctahedronGeometry(1.15, 0), new THREE.MeshBasicMaterial({ color: 0xf59e0b }));
-    topBeacon.position.set(0, 16.5, -4);
-    g7.add(topRing, topBeacon);
-    registerFlickerLight(7, 0, 16.5, -4, 0xf59e0b, 42, 2.1, 'amber', 6.4, { isBeacon: true });
+    // Central Derelict Radio Relay Tower at (0, -4) — zero floating crystals!
+    addSimBlock(7, 0, 0.6, -4, 6.2, 1.2, 6.2, obsidianTrimMat, true);
+    addSimBlock(7, 0, 8.2, -4, 2.6, 14.2, 2.6, gunmetalMat, true);
+    const topGallery = new THREE.Mesh(new THREE.CylinderGeometry(3.1, 3.1, 0.32, 12), rustGirderMat);
+    topGallery.position.set(0, 14.8, -4);
+    const radioSpire = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.32, 3.4, 8), gunmetalMat);
+    radioSpire.position.set(0, 16.5, -4);
+    const topBeacon = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.28, 0.44, 10), crimsonEmissiveMat);
+    topBeacon.position.set(0, 18.2, -4);
+    g7.add(topGallery, radioSpire, topBeacon);
+    registerFlickerLight(7, 0, 18.0, -4, 0xb8342a, 42, 2.4, 'red', 4.6, { isBeacon: true });
     trapExclBoxes.push({ stage: 7, minX: -5, maxX: 5, minZ: -9, maxZ: 1 });
 
     // 4 Kinetic Wireframe Vector Wind-Turbines (`frontierWindmills` rotated by engine.ts)
@@ -3670,12 +3673,12 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
   const barrelBodyGeo = new THREE.CylinderGeometry(0.42, 0.42, 1.24, 10);
   const barrelBandGeo = new THREE.CylinderGeometry(0.45, 0.45, 0.22, 10);
   const barrelCapGeo = new THREE.CylinderGeometry(0.16, 0.16, 0.09, 8);
-  const barrelBodyMat = new THREE.MeshStandardMaterial({ color: 0x260c0e, roughness: 0.36, metalness: 0.72 });
+  const barrelBodyMat = new THREE.MeshStandardMaterial({ color: 0x261414, roughness: 0.62, metalness: 0.56 });
   const barrelBandMat = new THREE.MeshStandardMaterial({
-    color: 0xe62e2e,
-    emissive: 0xe62e2e,
-    emissiveIntensity: 0.75,
-    roughness: 0.28,
+    color: 0x7d1c1c,
+    emissive: 0x3b0b0b,
+    emissiveIntensity: 0.35,
+    roughness: 0.58,
   });
 
   const jumpPadBaseGeo = new THREE.CylinderGeometry(1.55, 1.85, 0.22, 8);
@@ -3683,25 +3686,40 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
   const jumpPadRingGeo = new THREE.TorusGeometry(1.22, 0.08, 8, 22);
   const jumpPadChevronGeo = new THREE.ConeGeometry(0.48, 0.85, 4);
   const jumpPadCoreMat = new THREE.MeshStandardMaterial({
-    color: 0xe62e2e,
-    emissive: 0xe62e2e,
-    emissiveIntensity: 1.05,
-    roughness: 0.22,
-    metalness: 0.55,
+    color: 0x354242,
+    emissive: 0x453b28,
+    emissiveIntensity: 0.45,
+    roughness: 0.55,
+    metalness: 0.6,
   });
-  const jumpPadRingMat = new THREE.MeshBasicMaterial({ color: 0xfdeaea, transparent: true, opacity: 0.86 });
-  const jumpPadChevronMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.92 });
+  const jumpPadRingMat = new THREE.MeshStandardMaterial({
+    color: 0x9ca49c,
+    emissive: 0x3b382c,
+    emissiveIntensity: 0.35,
+    roughness: 0.62,
+    transparent: true,
+    opacity: 0.78,
+  });
+  const jumpPadChevronMat = new THREE.MeshStandardMaterial({
+    color: 0xdfd9c3,
+    emissive: 0x6b644e,
+    emissiveIntensity: 0.42,
+    roughness: 0.55,
+    transparent: true,
+    opacity: 0.76,
+  });
 
   const zipTowerGeo = new THREE.CylinderGeometry(0.24, 0.34, 1.0, 8);
-  const zipBeaconGeo = new THREE.OctahedronGeometry(0.36, 0);
-  const zipCableMat = new THREE.MeshBasicMaterial({ color: 0xe62e2e });
-  const zipAccentMat = new THREE.MeshBasicMaterial({ color: 0xfdeaea });
+  const zipBeaconGeo = new THREE.CylinderGeometry(0.14, 0.18, 0.26, 8);
+  const zipCableMat = new THREE.MeshStandardMaterial({ color: 0x3b4246, roughness: 0.78, metalness: 0.65 });
+  const zipAccentMat = new THREE.MeshStandardMaterial({ color: 0x5c625e, roughness: 0.78, metalness: 0.42 });
+  const zipBeaconMat = new THREE.MeshBasicMaterial({ color: 0xd8d1ba });
   const zipPulleyMat = new THREE.MeshStandardMaterial({
-    color: 0xfacc15,
-    emissive: 0xe62e2e,
-    emissiveIntensity: 0.65,
-    roughness: 0.25,
-    metalness: 0.8,
+    color: 0x4f473d,
+    emissive: 0x1e160f,
+    emissiveIntensity: 0.2,
+    roughness: 0.72,
+    metalness: 0.72,
   });
 
   const addExplosiveBarrel = (stage: MapStage, id: string, rawX: number, rawZ: number) => {
@@ -3714,9 +3732,7 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     band.position.y = 0.68;
     const cap = new THREE.Mesh(barrelCapGeo, gunmetalMat);
     cap.position.set(0.14, 1.26, 0);
-    const glowDot = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), new THREE.MeshBasicMaterial({ color: 0xff4d2e }));
-    glowDot.position.set(0, 1.36, 0);
-    mesh.add(body, band, cap, glowDot);
+    mesh.add(body, band, cap);
     mapGroups[stage].add(mesh);
 
     barrels.push({
@@ -3761,7 +3777,7 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       chevronMesh.rotation.x = 0.45;
     }
 
-    const halo = createBloomHalo(BLOOM_TEXTURES.red, 3.8, 0.56);
+    const halo = createBloomHalo(BLOOM_TEXTURES.amber, 2.6, 0.24);
     halo.position.y = 0.45;
     group.add(base, core, pulseRing, chevronMesh, halo);
     mapGroups[stage].add(group);
@@ -3806,9 +3822,9 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       const padRing = new THREE.Mesh(new THREE.TorusGeometry(1.04, 0.07, 6, 16), zipAccentMat);
       padRing.rotation.x = Math.PI / 2;
       padRing.position.set(tx, 0.24, tz);
-      const beacon = new THREE.Mesh(zipBeaconGeo, zipCableMat);
+      const beacon = new THREE.Mesh(zipBeaconGeo, zipBeaconMat);
       beacon.position.set(tx, cableY + 1.15, tz);
-      const halo = createBloomHalo(BLOOM_TEXTURES.red, 3.2, 0.56);
+      const halo = createBloomHalo(BLOOM_TEXTURES.amber, 2.0, 0.24);
       halo.position.set(tx, cableY + 1.15, tz);
       group.add(pole, pad, padRing, beacon, halo);
       obstacles.push({ minX: tx - 0.42, maxX: tx + 0.42, minZ: tz - 0.42, maxZ: tz + 0.42, minY: 0, maxY: cableY, mapStage: stage });
@@ -3988,138 +4004,139 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       }
     }
 
-    const accentHex = kind === 'tesla' ? 0x38bdf8 : kind === 'cryo' ? 0x67e8f9 : 0xff4d2e;
-    const crimsonFrameHex = 0xe62e2e;
-    const bloomTex = kind === 'flame' ? BLOOM_TEXTURES.red : BLOOM_TEXTURES.cyan;
+    // Gritty Survival-Horror Industrial Quarantine Traps (zero floating crystals, zero neon wireframes!)
+    const accentHex = kind === 'tesla' ? 0x8da6ad : kind === 'cryo' ? 0x8ea9b0 : 0xb55331;
+    const bloomTex = kind === 'flame' ? BLOOM_TEXTURES.red : BLOOM_TEXTURES.amber;
+    const rustedIronMat = kind === 'flame' ? rustGirderMat : kind === 'cryo' ? arcticSnowSlateMat : gunmetalMat;
 
     const group = new THREE.Group();
     group.position.set(x, 0, z);
 
-    // Hexagonal Obsidian Stealth Armor Base Plinth + Crisp Crimson-Vector Wireframe
-    const baseGeo = new THREE.CylinderGeometry(1.42, 1.78, 0.2, 6);
-    const base = new THREE.Mesh(baseGeo, obsidianTrimMat);
-    base.position.y = 0.1;
-    const baseEdge = new THREE.LineSegments(new THREE.EdgesGeometry(baseGeo), getEdgeLineMat(crimsonFrameHex, 0.9));
-    baseEdge.scale.setScalar(1.006);
-    base.add(baseEdge);
+    // Cracked Concrete Plinth + Bolted Cast-Iron Generator Base
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 1.36, 0.22, 10), darkConcreteMat);
+    base.position.y = 0.11;
+    base.receiveShadow = true;
 
-    // Secondary beveled tactical step collar
-    const collarGeo = new THREE.CylinderGeometry(0.92, 1.18, 0.18, 6);
-    const collar = new THREE.Mesh(collarGeo, gunmetalMat);
-    collar.position.y = 0.28;
-    collar.add(new THREE.LineSegments(new THREE.EdgesGeometry(collarGeo), getEdgeLineMat(accentHex, 0.78)));
+    const collar = new THREE.Mesh(getBoxGeo(1.18, 0.24, 1.18), obsidianTrimMat);
+    collar.position.y = 0.34;
+    collar.castShadow = true;
 
-    // Dual-concentric tactical hazard perimeter (inner crimson datum + outer functional accent hex-ring)
-    const hazardRingMat = new THREE.MeshBasicMaterial({ color: accentHex, transparent: true, opacity: 0.44 });
-    const hazardRing = new THREE.Mesh(new THREE.TorusGeometry(5.5, 0.08, 6, 36), hazardRingMat);
-    hazardRing.rotation.x = Math.PI / 2;
-    hazardRing.position.y = 0.08;
-    const crimsonInnerRing = new THREE.Mesh(
-      new THREE.TorusGeometry(5.18, 0.04, 4, 6),
-      new THREE.MeshBasicMaterial({ color: crimsonFrameHex, transparent: true, opacity: 0.5 })
-    );
-    crimsonInnerRing.rotation.x = Math.PI / 2;
-    crimsonInnerRing.position.y = 0.09;
+    // Subtle weathered painted hazard perimeter on the floor (readable tactical radius without arcade neon!)
+    const hazardRingMat = new THREE.MeshBasicMaterial({
+      color: accentHex,
+      transparent: true,
+      opacity: 0.22,
+      depthWrite: false,
+    });
+    const hazardRing = new THREE.Mesh(new THREE.RingGeometry(5.28, 5.48, 32), hazardRingMat);
+    hazardRing.rotation.x = -Math.PI / 2;
+    hazardRing.position.y = 0.04;
 
-    // Faceted Hexagonal Obsidian Core Pylon + Glowing Wireframe Cage
-    const pylonGeo = new THREE.CylinderGeometry(0.28, 0.46, 2.48, 6);
-    const pylon = new THREE.Mesh(pylonGeo, obsidianTrimMat);
-    pylon.position.y = 1.42;
-    pylon.castShadow = true;
-    const pylonEdge = new THREE.LineSegments(new THREE.EdgesGeometry(pylonGeo), getEdgeLineMat(crimsonFrameHex, 0.85));
-    pylonEdge.scale.setScalar(1.015);
-    pylon.add(pylonEdge);
-
-    // 4 Angled Obsidian Tactical Stabilizer Fins with Crimson-Vector Edges & Functional Emitter Strips
-    const finGeo = new THREE.BoxGeometry(0.14, 1.52, 0.56);
-    const finEdgeGeo = new THREE.EdgesGeometry(finGeo);
-    const finStripMat = new THREE.MeshBasicMaterial({ color: accentHex });
-    for (let fi = 0; fi < 4; fi++) {
-      const ang = (fi * Math.PI) / 2 + Math.PI / 4;
-      const fin = new THREE.Mesh(finGeo, obsidianTrimMat);
-      fin.position.set(Math.sin(ang) * 0.58, 0.96, Math.cos(ang) * 0.58);
-      fin.rotation.y = ang;
-      fin.rotation.x = -0.22;
-      fin.add(new THREE.LineSegments(finEdgeGeo, getEdgeLineMat(crimsonFrameHex, 0.85)));
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.15, 0.08), finStripMat);
-      strip.position.set(0, 0.04, 0.28);
-      fin.add(strip);
-      group.add(fin);
+    // Heavy Mechanical Core Assembly tailored to each trap type
+    const coreGroup = new THREE.Group();
+    if (kind === 'tesla') {
+      // High-Voltage Quarantine Transformer Box + Dual Ceramic Insulator Stacks + Copper Winding Coils
+      const cabinet = new THREE.Mesh(getBoxGeo(0.92, 1.38, 0.84), rustedIronMat);
+      cabinet.position.y = 1.12;
+      cabinet.castShadow = true;
+      const copperMat = new THREE.MeshStandardMaterial({ color: 0x6e432b, roughness: 0.58, metalness: 0.66 });
+      const ceramicMat = new THREE.MeshStandardMaterial({ color: 0x8f8a7d, roughness: 0.52, metalness: 0.14 });
+      for (const sx of [-0.26, 0.26]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.82, 8), ceramicMat);
+        post.position.set(sx, 2.18, 0);
+        coreGroup.add(post);
+        for (let r = 0; r < 3; r++) {
+          const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.06, 10), ceramicMat);
+          disc.position.set(sx, 1.94 + r * 0.22, 0);
+          coreGroup.add(disc);
+        }
+      }
+      const coilBand = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.54, 0.24, 10), copperMat);
+      coilBand.position.y = 1.48;
+      coreGroup.add(cabinet, coilBand);
+    } else if (kind === 'cryo') {
+      // Pressurized Liquid-Nitrogen Coolant Tank + Frosted Steel Manifold & Shutoff Valve
+      const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.48, 1.85, 12), rustedIronMat);
+      tank.position.y = 1.35;
+      tank.castShadow = true;
+      const strapMat = gunmetalMat;
+      for (const sy of [0.85, 1.45, 1.95]) {
+        const strap = new THREE.Mesh(new THREE.TorusGeometry(0.49, 0.04, 6, 14), strapMat);
+        strap.rotation.x = Math.PI / 2;
+        strap.position.y = sy;
+        coreGroup.add(strap);
+      }
+      const valvePipe = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.55, 8), gunmetalMat);
+      valvePipe.position.set(0.48, 1.65, 0);
+      valvePipe.rotation.z = Math.PI / 2;
+      const valveWheel = new THREE.Mesh(
+        new THREE.TorusGeometry(0.22, 0.035, 6, 10),
+        new THREE.MeshStandardMaterial({ color: 0x7d2323, roughness: 0.72, metalness: 0.35 })
+      );
+      valveWheel.rotation.y = Math.PI / 2;
+      valveWheel.position.set(0.74, 1.65, 0);
+      coreGroup.add(tank, valvePipe, valveWheel);
+    } else {
+      // Heavy Rusted Incinerator Fuel Drum Furnace + Iron Grate & Smokestack Flue
+      const furnace = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.6, 1.62, 10), rustedIronMat);
+      furnace.position.y = 1.24;
+      furnace.castShadow = true;
+      const grateMat = new THREE.MeshStandardMaterial({
+        color: 0x2a1410,
+        emissive: 0x6b200d,
+        emissiveIntensity: 0.5,
+        roughness: 0.8,
+      });
+      const emberWindow = new THREE.Mesh(getBoxGeo(0.42, 0.48, 1.12), grateMat);
+      emberWindow.position.y = 1.15;
+      const flue = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.9, 8), obsidianTrimMat);
+      flue.position.y = 2.38;
+      coreGroup.add(furnace, emberWindow, flue);
     }
 
-    // Faceted Hexagonal Vector Emitter Coils (distinctive silhouette per trap kind)
-    const coilMat = new THREE.MeshBasicMaterial({ color: accentHex });
-    const crimsonWireCoilMat = new THREE.MeshBasicMaterial({ color: crimsonFrameHex, wireframe: true });
-    const coil1 = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.065, 6, 6), coilMat);
-    coil1.rotation.x = Math.PI / 2;
-    coil1.position.y = 1.68;
-    const coil1Cage = new THREE.Mesh(new THREE.TorusGeometry(0.66, 0.09, 4, 6), crimsonWireCoilMat);
-    coil1.add(coil1Cage);
+    // Grounded Industrial Bulkhead Cage Warning Lamp (replaces floating glowing crystal!)
+    const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.18, 10), sconceBracketMat);
+    lampBase.position.y = 2.66;
+    const statusLedMat = new THREE.MeshBasicMaterial({ color: 0x6ba87c });
+    const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.15, 0.26, 10), statusLedMat);
+    beacon.position.y = 2.86;
+    const lampCap = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.07, 10), sconceBracketMat);
+    lampCap.position.y = 3.01;
 
-    const coil2 = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.055, 6, 6), coilMat);
-    coil2.rotation.x = Math.PI / 2;
-    coil2.rotation.z = Math.PI / 6;
-    coil2.position.y = 2.28;
+    const halo = createBloomHalo(bloomTex, 2.2, 0.34);
+    halo.position.y = 2.86;
 
-    // Overhead Obsidian Crown Shroud around the status prism
-    const crownGeo = new THREE.CylinderGeometry(0.36, 0.24, 0.28, 6);
-    const crown = new THREE.Mesh(crownGeo, gunmetalMat);
-    crown.position.y = 2.58;
-    crown.add(new THREE.LineSegments(new THREE.EdgesGeometry(crownGeo), getEdgeLineMat(crimsonFrameHex, 0.9)));
-
-    const statusLedMat = new THREE.MeshBasicMaterial({ color: 0x34d399 });
-    const beaconGeo = new THREE.OctahedronGeometry(0.32, 0);
-    const beacon = new THREE.Mesh(beaconGeo, statusLedMat);
-    beacon.position.y = 3.04;
-    beacon.add(new THREE.LineSegments(new THREE.EdgesGeometry(beaconGeo), getEdgeLineMat(0xfdeaea, 0.9)));
-
-    const halo = createBloomHalo(bloomTex, 3.4, 0.52);
-    halo.position.y = 3.02;
-
-    // Active Tactical Vector Field FX (Hexagonal Plasma Ring + Faceted Containment Barrier)
+    // Active Atmospheric Hazard Field FX (ground mist/spark/ember ring + translucent containment veil, zero wireframes!)
     const fxGroup = new THREE.Group();
     fxGroup.visible = false;
     const ringMesh = new THREE.Mesh(
-      new THREE.TorusGeometry(4.85, 0.13, 6, 12),
+      new THREE.TorusGeometry(4.85, 0.11, 6, 20),
       new THREE.MeshBasicMaterial({
         color: accentHex,
         transparent: true,
-        opacity: 0.84,
+        opacity: 0.62,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
     );
     ringMesh.rotation.x = Math.PI / 2;
-    ringMesh.position.y = 1.28;
-    const fxCrimsonRing = new THREE.Mesh(
-      new THREE.TorusGeometry(5.05, 0.06, 4, 6),
-      new THREE.MeshBasicMaterial({
-        color: crimsonFrameHex,
-        transparent: true,
-        opacity: 0.75,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-    );
-    ringMesh.add(fxCrimsonRing);
+    ringMesh.position.y = 0.85;
 
-    const domeGeo = new THREE.CylinderGeometry(5.2, 5.2, 2.45, 12, 1, true);
     const domeMesh = new THREE.Mesh(
-      domeGeo,
+      new THREE.CylinderGeometry(5.15, 5.15, 2.15, 16, 1, true),
       new THREE.MeshBasicMaterial({
         color: accentHex,
         transparent: true,
-        opacity: 0.18,
+        opacity: 0.12,
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
     );
-    domeMesh.position.y = 1.25;
-    domeMesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(domeGeo), getEdgeLineMat(crimsonFrameHex, 0.45)));
+    domeMesh.position.y = 1.08;
     fxGroup.add(ringMesh, domeMesh);
 
-    group.add(base, collar, hazardRing, crimsonInnerRing, pylon, coil1, coil2, crown, beacon, halo, fxGroup);
+    group.add(base, collar, hazardRing, coreGroup, lampBase, beacon, lampCap, halo, fxGroup);
     mapGroups[stage].add(group);
     obstacles.push({ minX: x - 0.72, maxX: x + 0.72, minZ: z - 0.72, maxZ: z + 0.72, minY: 0, maxY: 2.8, mapStage: stage });
 
@@ -4176,35 +4193,25 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
   const skyDomeMat = new THREE.MeshBasicMaterial({
     map: createMeridianSkyTexture(),
     side: THREE.BackSide,
-    fog: false,
+    fog: true,
     depthWrite: false,
   });
-  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(225, 28, 16), skyDomeMat);
+  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(150, 24, 14), skyDomeMat);
   skyDome.renderOrder = -10;
   scene.add(skyDome);
 
   const skyCelestialGroup = new THREE.Group();
-  const sunOrbMat = new THREE.MeshBasicMaterial({ color: 0xe62e2e, fog: false });
-  const sunOrb = new THREE.Mesh(new THREE.SphereGeometry(5.2, 14, 14), sunOrbMat);
-  const sunWire = new THREE.Mesh(
-    new THREE.TorusGeometry(8.2, 0.22, 6, 24),
-    new THREE.MeshBasicMaterial({ color: 0xfdeaea, fog: false, transparent: true, opacity: 0.65 })
-  );
-  sunWire.rotation.x = 1.1;
-  const sunHalo = createBloomHalo(BLOOM_TEXTURES.red, 30, 0.72);
+  const sunOrbMat = new THREE.MeshBasicMaterial({ color: 0xc9c4b0, fog: false });
+  const sunOrb = new THREE.Mesh(new THREE.SphereGeometry(4.2, 14, 14), sunOrbMat);
+  const sunHalo = createBloomHalo(BLOOM_TEXTURES.amber, 24, 0.34);
   sunHalo.material.fog = false;
-  sunOrb.add(sunWire, sunHalo);
+  sunOrb.add(sunHalo);
 
-  const moonOrbMat = new THREE.MeshBasicMaterial({ color: 0xfdeaea, fog: false });
-  const moonOrb = new THREE.Mesh(new THREE.SphereGeometry(4.0, 14, 14), moonOrbMat);
-  const moonWire = new THREE.Mesh(
-    new THREE.TorusGeometry(6.6, 0.18, 6, 20),
-    new THREE.MeshBasicMaterial({ color: 0xe62e2e, fog: false, transparent: true, opacity: 0.75 })
-  );
-  moonWire.rotation.x = 0.8;
-  const moonHalo = createBloomHalo(BLOOM_TEXTURES.red, 22, 0.55);
+  const moonOrbMat = new THREE.MeshBasicMaterial({ color: 0xd9dfd8, fog: false });
+  const moonOrb = new THREE.Mesh(new THREE.SphereGeometry(3.8, 14, 14), moonOrbMat);
+  const moonHalo = createBloomHalo(BLOOM_TEXTURES.amber, 22, 0.38);
   moonHalo.material.fog = false;
-  moonOrb.add(moonWire, moonHalo);
+  moonOrb.add(moonHalo);
 
   skyCelestialGroup.add(sunOrb, moonOrb);
   scene.add(skyCelestialGroup);
@@ -4234,190 +4241,190 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     skyTint: number;
   }
 
-  // Cohesive Crimson-Obsidian Tactical Simulation palettes across all 7 sectors (bright readable PBR key lights, atmospheric dark-crimson horizon fog)
+  // Eerie realistic survival-horror atmospheres across all 7 locations: thick atmospheric fog, cold desaturated slate-teal darkness so flashlight + tungsten sconces pop dramatically
   const MAP_LIGHTING_PALETTES: Record<MapStage, MapDayNightPalette> = {
     1: {
-      dayBg: 0x260c0e,
-      duskBg: 0x330d10,
-      nightBg: 0x120607,
-      dayFog: 0.0052,
-      duskFog: 0.0076,
-      nightFog: 0.0108,
-      dayDir: 0xfff1f2,
-      duskDir: 0xfca5a5,
-      nightDir: 0xe2c4c4,
-      dayAmb: 0xd4b2b5,
-      duskAmb: 0xb06c70,
-      nightAmb: 0x6b4548,
-      dayHemiSky: 0xfdeaea,
-      duskHemiSky: 0xf87171,
-      nightHemiSky: 0x6e2b2e,
-      dayHemiGround: 0x2c1114,
-      nightHemiGround: 0x140708,
-      daySpore: 0xfdeaea,
-      nightSpore: 0xe62e2e,
-      sunColor: 0xff3b3b,
-      moonColor: 0xfdeaea,
-      skyTint: 0xffffff,
+      dayBg: 0x0b1013,
+      duskBg: 0x090d10,
+      nightBg: 0x06080a,
+      dayFog: 0.023,
+      duskFog: 0.027,
+      nightFog: 0.031,
+      dayDir: 0x9aa8ad,
+      duskDir: 0x829196,
+      nightDir: 0x6c7c82,
+      dayAmb: 0x5c686b,
+      duskAmb: 0x4b5659,
+      nightAmb: 0x3b4548,
+      dayHemiSky: 0x6f7f82,
+      duskHemiSky: 0x566468,
+      nightHemiSky: 0x3f4c50,
+      dayHemiGround: 0x101416,
+      nightHemiGround: 0x080b0d,
+      daySpore: 0xc9cfc4,
+      nightSpore: 0xa6aea5,
+      sunColor: 0xcbc7b4,
+      moonColor: 0xd9dfd8,
+      skyTint: 0x8e9da0,
     },
     2: {
-      dayBg: 0x22120b,
-      duskBg: 0x2e140a,
-      nightBg: 0x110906,
-      dayFog: 0.0058,
-      duskFog: 0.0082,
-      nightFog: 0.0112,
-      dayDir: 0xfef3c7,
-      duskDir: 0xfbbf24,
-      nightDir: 0xd4c49a,
-      dayAmb: 0xc9b48a,
-      duskAmb: 0x9c7b4a,
-      nightAmb: 0x5c4b32,
-      dayHemiSky: 0xfde68a,
-      duskHemiSky: 0xeab308,
-      nightHemiSky: 0x5c3e14,
-      dayHemiGround: 0x26170b,
-      nightHemiGround: 0x120a06,
-      daySpore: 0xfef08a,
-      nightSpore: 0xeab308,
-      sunColor: 0xeab308,
-      moonColor: 0xfdeaea,
-      skyTint: 0xffe8c2,
+      dayBg: 0x0c0f10,
+      duskBg: 0x0a0c0d,
+      nightBg: 0x060808,
+      dayFog: 0.024,
+      duskFog: 0.028,
+      nightFog: 0.032,
+      dayDir: 0xa69f8c,
+      duskDir: 0x8d8470,
+      nightDir: 0x706c60,
+      dayAmb: 0x5e5b52,
+      duskAmb: 0x4d4a42,
+      nightAmb: 0x3b3934,
+      dayHemiSky: 0x757267,
+      duskHemiSky: 0x5a564d,
+      nightHemiSky: 0x413f39,
+      dayHemiGround: 0x111210,
+      nightHemiGround: 0x080908,
+      daySpore: 0xd1c8b0,
+      nightSpore: 0xa89f8a,
+      sunColor: 0xc9b992,
+      moonColor: 0xd8d3c4,
+      skyTint: 0x938f82,
     },
     3: {
-      dayBg: 0x171022,
-      duskBg: 0x211126,
-      nightBg: 0x0d0914,
-      dayFog: 0.005,
-      duskFog: 0.0074,
-      nightFog: 0.0102,
-      dayDir: 0xf0f9ff,
-      duskDir: 0xbae6fd,
-      nightDir: 0x93c5fd,
-      dayAmb: 0xb8c8de,
-      duskAmb: 0x828ea8,
-      nightAmb: 0x4b5878,
-      dayHemiSky: 0xbae6fd,
-      duskHemiSky: 0x38bdf8,
-      nightHemiSky: 0x25486e,
-      dayHemiGround: 0x1a1426,
-      nightHemiGround: 0x0d0a14,
-      daySpore: 0x7dd3fc,
-      nightSpore: 0x38bdf8,
-      sunColor: 0x38bdf8,
-      moonColor: 0xe0f2fe,
-      skyTint: 0xd8d8ff,
+      dayBg: 0x091114,
+      duskBg: 0x070d10,
+      nightBg: 0x05090b,
+      dayFog: 0.024,
+      duskFog: 0.028,
+      nightFog: 0.031,
+      dayDir: 0x9ab0ad,
+      duskDir: 0x7d9491,
+      nightDir: 0x627876,
+      dayAmb: 0x546664,
+      duskAmb: 0x435452,
+      nightAmb: 0x344342,
+      dayHemiSky: 0x6d827e,
+      duskHemiSky: 0x526663,
+      nightHemiSky: 0x3b4d4b,
+      dayHemiGround: 0x0d1414,
+      nightHemiGround: 0x070c0c,
+      daySpore: 0xc2d1cc,
+      nightSpore: 0x96a8a3,
+      sunColor: 0xbaccc6,
+      moonColor: 0xd2e0db,
+      skyTint: 0x849c98,
     },
     4: {
-      dayBg: 0x2e0b0a,
-      duskBg: 0x3b0e0a,
-      nightBg: 0x140506,
-      dayFog: 0.0056,
-      duskFog: 0.008,
-      nightFog: 0.011,
-      dayDir: 0xffedd5,
-      duskDir: 0xfb923c,
-      nightDir: 0xfca5a5,
-      dayAmb: 0xd4a498,
-      duskAmb: 0xa66052,
-      nightAmb: 0x63332e,
-      dayHemiSky: 0xfdba74,
-      duskHemiSky: 0xf97316,
-      nightHemiSky: 0x7a2614,
-      dayHemiGround: 0x2e0e0b,
-      nightHemiGround: 0x140606,
-      daySpore: 0xfdba74,
-      nightSpore: 0xf97316,
-      sunColor: 0xf97316,
-      moonColor: 0xfca5a5,
-      skyTint: 0xffd2be,
+      dayBg: 0x110c0b,
+      duskBg: 0x0d0908,
+      nightBg: 0x080606,
+      dayFog: 0.024,
+      duskFog: 0.028,
+      nightFog: 0.032,
+      dayDir: 0xb09684,
+      duskDir: 0x947968,
+      nightDir: 0x735e52,
+      dayAmb: 0x635249,
+      duskAmb: 0x4f413a,
+      nightAmb: 0x3d322d,
+      dayHemiSky: 0x7a6357,
+      duskHemiSky: 0x5e4a40,
+      nightHemiSky: 0x45352e,
+      dayHemiGround: 0x140e0c,
+      nightHemiGround: 0x0a0706,
+      daySpore: 0xd4b69e,
+      nightSpore: 0xb08b72,
+      sunColor: 0xc99c7b,
+      moonColor: 0xd9c7b8,
+      skyTint: 0x9c8276,
     },
     5: {
-      dayBg: 0x141726,
-      duskBg: 0x1c1426,
-      nightBg: 0x0b0e18,
-      dayFog: 0.0048,
-      duskFog: 0.007,
-      nightFog: 0.0098,
-      dayDir: 0xf8fafc,
-      duskDir: 0xbae6fd,
-      nightDir: 0x93c5fd,
-      dayAmb: 0xc8d8eb,
-      duskAmb: 0x869ab8,
-      nightAmb: 0x4b6282,
-      dayHemiSky: 0xe0f2fe,
-      duskHemiSky: 0x7dd3fc,
-      nightHemiSky: 0x284e73,
-      dayHemiGround: 0x161c2e,
-      nightHemiGround: 0x0b0e18,
-      daySpore: 0xe0f2fe,
-      nightSpore: 0x7dd3fc,
-      sunColor: 0x7dd3fc,
-      moonColor: 0xf8fafc,
-      skyTint: 0xd6e8ff,
+      dayBg: 0x091016,
+      duskBg: 0x070d12,
+      nightBg: 0x05090d,
+      dayFog: 0.022,
+      duskFog: 0.026,
+      nightFog: 0.03,
+      dayDir: 0x9fb2bf,
+      duskDir: 0x8296a3,
+      nightDir: 0x667985,
+      dayAmb: 0x586873,
+      duskAmb: 0x46545e,
+      nightAmb: 0x36424a,
+      dayHemiSky: 0x708391,
+      duskHemiSky: 0x556773,
+      nightHemiSky: 0x3d4c57,
+      dayHemiGround: 0x0d131a,
+      nightHemiGround: 0x070b0f,
+      daySpore: 0xc8d8e3,
+      nightSpore: 0x9cb0bd,
+      sunColor: 0xb8ccd9,
+      moonColor: 0xd6e4ed,
+      skyTint: 0x879ba8,
     },
     6: {
-      dayBg: 0x220c2c,
-      duskBg: 0x2b0c2e,
-      nightBg: 0x110618,
-      dayFog: 0.0052,
-      duskFog: 0.0074,
-      nightFog: 0.0102,
-      dayDir: 0xfaf5ff,
-      duskDir: 0xe9d5ff,
-      nightDir: 0xd8b4fe,
-      dayAmb: 0xcbb4de,
-      duskAmb: 0x946bb5,
-      nightAmb: 0x593a75,
-      dayHemiSky: 0xe9d5ff,
-      duskHemiSky: 0xc084fc,
-      nightHemiSky: 0x4a2070,
-      dayHemiGround: 0x240e30,
-      nightHemiGround: 0x110618,
-      daySpore: 0xfacc15,
-      nightSpore: 0xc084fc,
-      sunColor: 0xc084fc,
-      moonColor: 0xfacc15,
-      skyTint: 0xf0ccff,
+      dayBg: 0x0c0c0e,
+      duskBg: 0x09090b,
+      nightBg: 0x060608,
+      dayFog: 0.024,
+      duskFog: 0.028,
+      nightFog: 0.032,
+      dayDir: 0xa39f96,
+      duskDir: 0x87837b,
+      nightDir: 0x6b6862,
+      dayAmb: 0x5c5a55,
+      duskAmb: 0x4a4844,
+      nightAmb: 0x383734,
+      dayHemiSky: 0x73706a,
+      duskHemiSky: 0x595651,
+      nightHemiSky: 0x403e3b,
+      dayHemiGround: 0x111112,
+      nightHemiGround: 0x080809,
+      daySpore: 0xcfc9bc,
+      nightSpore: 0xa6a094,
+      sunColor: 0xc7c0b0,
+      moonColor: 0xd9d4c7,
+      skyTint: 0x8f8c85,
     },
     7: {
-      dayBg: 0x280e0c,
-      duskBg: 0x36120c,
-      nightBg: 0x130707,
-      dayFog: 0.0028,
-      duskFog: 0.0042,
-      nightFog: 0.0058,
-      dayDir: 0xfffbeb,
-      duskDir: 0xfdba74,
-      nightDir: 0xe6c8b5,
-      dayAmb: 0xd8beb4,
-      duskAmb: 0xa67662,
-      nightAmb: 0x61443c,
-      dayHemiSky: 0xfdeaea,
-      duskHemiSky: 0xf59e0b,
-      nightHemiSky: 0x6e3220,
-      dayHemiGround: 0x2b130e,
-      nightHemiGround: 0x140908,
-      daySpore: 0xfde68a,
-      nightSpore: 0xf59e0b,
-      sunColor: 0xf59e0b,
-      moonColor: 0xfdeaea,
-      skyTint: 0xffe4cc,
+      dayBg: 0x090d10,
+      duskBg: 0x070a0d,
+      nightBg: 0x050709,
+      dayFog: 0.015,
+      duskFog: 0.018,
+      nightFog: 0.021,
+      dayDir: 0xa2adb0,
+      duskDir: 0x859094,
+      nightDir: 0x697478,
+      dayAmb: 0x5a6569,
+      duskAmb: 0x475154,
+      nightAmb: 0x363e41,
+      dayHemiSky: 0x707d82,
+      duskHemiSky: 0x546064,
+      nightHemiSky: 0x3c474a,
+      dayHemiGround: 0x0e1214,
+      nightHemiGround: 0x07090b,
+      daySpore: 0xcfd4cc,
+      nightSpore: 0xa3aba6,
+      sunColor: 0xd1cab6,
+      moonColor: 0xdce2dc,
+      skyTint: 0x8a979b,
     },
   };
 
-  const scratchBg = new THREE.Color(0x140808);
-  const scratchDir = new THREE.Color(0xfff1f2);
-  const scratchAmb = new THREE.Color(0xd4b2b5);
-  const scratchHemiSky = new THREE.Color(0xfdeaea);
-  const scratchHemiGround = new THREE.Color(0x240b0e);
-  const scratchSpore = new THREE.Color(0xe62e2e);
+  const scratchBg = new THREE.Color(0x070a0c);
+  const scratchDir = new THREE.Color(0x9aa8ad);
+  const scratchAmb = new THREE.Color(0x525e61);
+  const scratchHemiSky = new THREE.Color(0x667478);
+  const scratchHemiGround = new THREE.Color(0x0b0f11);
+  const scratchSpore = new THREE.Color(0xc9cfc4);
   const tmpDayCol = new THREE.Color();
   const tmpDuskCol = new THREE.Color();
   const tmpNightCol = new THREE.Color();
 
   scene.background = scratchBg;
-  const activeFog = new THREE.FogExp2(0x140808, 0.0085);
+  const activeFog = new THREE.FogExp2(0x070a0c, 0.026);
   scene.fog = activeFog;
 
   let lightQualityScale = 0.75;
@@ -4478,9 +4485,8 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     activeFog.color.copy(scratchBg);
     activeFog.density = pal.dayFog * nDay + pal.duskFog * nDusk + pal.nightFog * nNight;
 
-    // Keep sky dome centered around active player/map and softly tinted per sector
     skyDome.position.set(centerX, 0, centerZ);
-    skyDomeMat.color.setHex(pal.skyTint).multiplyScalar(0.86 + nDay * 0.24 - nNight * 0.12);
+    skyDomeMat.color.setHex(pal.skyTint).multiplyScalar(0.55 + nDay * 0.14 - nNight * 0.1);
 
     const isDayArc = sunSin >= 0;
     const lightRadius = activeStage === 7 ? 78 : 48;
@@ -4494,17 +4500,17 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     sunOrb.position.set(centerX + sunCos * skyDist, sunSin * skyDist * 0.68 + 14, centerZ - 48);
     sunOrb.visible = sunSin > -0.18;
     sunOrbMat.color.setHex(pal.sunColor);
-    sunHalo.material.opacity = Math.max(0, Math.min(0.82, (sunSin + 0.18) * 1.1));
+    sunHalo.material.opacity = Math.max(0, Math.min(0.4, (sunSin + 0.18) * 0.5));
 
     moonOrb.position.set(centerX - sunCos * skyDist, -sunSin * skyDist * 0.68 + 14, centerZ - 48);
     moonOrb.visible = -sunSin > -0.18;
     moonOrbMat.color.setHex(pal.moonColor);
-    moonHalo.material.opacity = Math.max(0, Math.min(0.68, (-sunSin + 0.18) * 1.05));
+    moonHalo.material.opacity = Math.max(0, Math.min(0.45, (-sunSin + 0.18) * 0.55));
 
-    // Strong readable PBR contrast even in dark obsidian simulation sectors
-    const dayBoost = 1.08 + nDay * 0.45 - nNight * 0.14;
-    const ambBoost = 1.08 + nDay * 0.48 - nNight * 0.16;
-    const hemiBoost = 1.05 + nDay * 0.45 - nNight * 0.14;
+    // Deep high-contrast survival-horror lighting: pitch-dark periphery, cold moonlight rim, dramatic flashlight & tungsten sconce pools
+    const dayBoost = 0.88 + nDay * 0.18 - nNight * 0.14;
+    const ambBoost = 0.84 + nDay * 0.16 - nNight * 0.14;
+    const hemiBoost = 0.86 + nDay * 0.16 - nNight * 0.12;
 
     const wantsShadows = q > 0.3;
     if (renderer.shadowMap.enabled !== wantsShadows) renderer.shadowMap.enabled = wantsShadows;
@@ -4515,10 +4521,10 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     hemiLight.color.copy(scratchHemiSky);
     hemiLight.groundColor.copy(scratchHemiGround);
 
-    dirLight.intensity = (0.85 + q * 0.72) * dayBoost;
-    ambientLight.intensity = (0.58 + q * 0.34) * ambBoost;
-    hemiLight.intensity = (0.58 + q * 0.36) * hemiBoost;
-    renderer.toneMappingExposure = 1.08 + nDay * 0.2 + nDusk * 0.08;
+    dirLight.intensity = (0.22 + q * 0.18) * dayBoost;
+    ambientLight.intensity = (0.06 + q * 0.04) * ambBoost;
+    hemiLight.intensity = (0.1 + q * 0.06) * hemiBoost;
+    renderer.toneMappingExposure = 0.94 + nDay * 0.05;
 
     (spores.material as THREE.PointsMaterial).color.copy(scratchSpore);
     return nNight;

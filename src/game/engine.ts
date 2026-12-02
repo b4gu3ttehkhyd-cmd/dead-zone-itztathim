@@ -12,6 +12,7 @@ import {
   segmentIntersectsAABB3D,
   WEAPON_THEME_PROFILES,
 } from './tacticalTheme';
+import { computeFlashlightHorrorFlicker, computeSconceFlicker } from './horrorAtmosphere';
 import {
   ABILITIES,
   AbilityId,
@@ -129,7 +130,14 @@ import {
   shouldFlushWorldSnapshot,
 } from './netSyncUtils';
 import { SoundEngine } from './sound';
-import { BLOOM_TEXTURES, createBloomHalo } from './textures';
+import { BLOOM_TEXTURES, createBloomHalo, getBloodPoolTexture } from './textures';
+import {
+  computeSurvivorRigPose,
+  computeZombieHorrorPose,
+  createEmptySurvivorPose,
+  createEmptyZombiePose,
+  selectBloodParticleHex,
+} from './horrorAnimation';
 
 const STATS_KEY = 'deadzone3d_stats_v2';
 const CAMOS_STORAGE_KEY = 'dz3d_camos_v1';
@@ -175,6 +183,7 @@ interface ZombieEntity {
 
 interface DyingZombie {
   group: THREE.Group;
+  rig?: ZombieRig;
   vel: THREE.Vector3;
   fallDirX: number;
   fallDirZ: number;
@@ -503,6 +512,10 @@ export class DeadZoneEngine {
   private activeRandomEvent: RandomEventState | null = null;
   private lastRandomEventId: RandomEventId | null = null;
   private flashlightOn = true;
+  private nearestEnemyDist = Infinity;
+  private horrorFlicker = 1;
+  private readonly flashlightBaseIntensity = 46;
+  private readonly flashlightFillBaseIntensity = 0.9;
   private padVelX = 0;
   private padVelZ = 0;
   private jumpPadCd = 0;
@@ -662,6 +675,13 @@ export class DeadZoneEngine {
   private projectiles: Projectile[] = [];
   private fxList: TransientFx[] = [];
   private pickups: PickupEntity[] = [];
+  private static readonly MAX_BLOOD_POOLS = 32;
+  private bloodPools: Array<{ mesh: THREE.Mesh; mapStage: MapStage; targetScale: number; age: number }> = [];
+  private bloodPoolCursor = 0;
+  private readonly bloodPoolGeo = new THREE.PlaneGeometry(1, 1);
+  private bloodPoolMat: THREE.MeshStandardMaterial | null = null;
+  private readonly zombiePoseScratch = createEmptyZombiePose();
+  private readonly survivorPoseScratch = createEmptySurvivorPose();
 
   // Shared VFX geometries/materials (Tactical Crimson-Obsidian Simulation / Vector-Wireframe aesthetic)
   private readonly shellBrassGeo = new THREE.BoxGeometry(0.013, 0.013, 0.036);
@@ -804,6 +824,7 @@ export class DeadZoneEngine {
     this.railTiltedTorusGeo,
     this.shoveArcGeo,
     this.bossRingGeo,
+    this.bloodPoolGeo,
   ]);
   private readonly sharedEngineMats = new Set<THREE.Material>([
     this.shellBrassMat,
@@ -992,19 +1013,19 @@ export class DeadZoneEngine {
     });
     this.adaptivePixelRatio = this.isSoftwareGl
       ? 1
-      : Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.0 : 1.25);
+      : Math.min(window.devicePixelRatio || 1, 1.0);
     this.renderer.setPixelRatio(this.adaptivePixelRatio);
     this.renderer.setSize(this.containerW, this.containerH);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.1;
+    this.renderer.toneMappingExposure = 0.94;
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    this.renderer.shadowMap.type = this.isMobile ? THREE.BasicShadowMap : THREE.PCFShadowMap;
+    this.renderer.shadowMap.type = THREE.BasicShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = true;
     container.appendChild(this.renderer.domElement);
 
-    // Pre-bake studio PBR environment reflections once for obsidian-metallic specters & tactical architecture
+    // Pre-bake subtle low-intensity reflections for weathered steel & wet plaster
     try {
       const pmrem = new THREE.PMREMGenerator(this.renderer);
       const roomEnv = new RoomEnvironment();
@@ -1025,47 +1046,51 @@ export class DeadZoneEngine {
     this.weaponHolder.position.set(0.24, -0.22, -0.42);
     this.camera.add(this.weaponHolder);
 
-    // Faceted Vector-Wireframe Muzzle Flash (chalk spike + crimson wireframe prism + bloom halo + dynamic light)
+    // Realistic warm gunpowder muzzle flash (zero sci-fi crimson wireframes or crystals)
     this.muzzleCoreMat = new THREE.MeshBasicMaterial({
-      color: 0xfdeaea,
+      color: 0xffebb8,
       transparent: true,
-      opacity: 0.95,
+      opacity: 0.92,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       toneMapped: false,
     });
     this.muzzleWireMat = new THREE.LineBasicMaterial({
-      color: 0xff2438,
+      color: 0xff9e3d,
       transparent: true,
-      opacity: 0.95,
+      opacity: 0.65,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       toneMapped: false,
     });
-    const flashConeGeo = new THREE.ConeGeometry(0.082, 0.3, 4);
+    const flashConeGeo = new THREE.ConeGeometry(0.068, 0.28, 7);
     const flashCone = new THREE.Mesh(flashConeGeo, this.muzzleCoreMat);
     flashCone.rotation.x = -Math.PI / 2;
-    flashCone.position.z = -0.12;
-    const flashWire = new THREE.LineSegments(new THREE.EdgesGeometry(flashConeGeo), this.muzzleWireMat);
-    flashWire.scale.setScalar(1.32);
-    flashCone.add(flashWire);
-    const flashCross = new THREE.Mesh(new THREE.OctahedronGeometry(0.095, 0), this.muzzleCoreMat);
-    flashCross.scale.set(1.4, 0.38, 0.38);
-    flashCross.position.z = -0.04;
-    const flashCrossV = new THREE.Mesh(new THREE.OctahedronGeometry(0.095, 0), this.muzzleCoreMat);
-    flashCrossV.scale.set(0.38, 1.4, 0.38);
-    flashCrossV.position.z = -0.04;
-    this.muzzleHaloSprite = createBloomHalo(BLOOM_TEXTURES.red, 0.56, 0.92);
-    this.muzzleFlashGroup.add(flashCone, flashCross, flashCrossV, this.muzzleHaloSprite, this.muzzleLight);
+    flashCone.position.z = -0.13;
+    const flashBurst = new THREE.Mesh(
+      new THREE.SphereGeometry(0.065, 7, 6),
+      new THREE.MeshBasicMaterial({
+        color: 0xffae47,
+        transparent: true,
+        opacity: 0.78,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      })
+    );
+    flashBurst.scale.set(1.25, 1.25, 1.8);
+    flashBurst.position.z = -0.05;
+    this.muzzleHaloSprite = createBloomHalo(BLOOM_TEXTURES.amber, 0.48, 0.82);
+    this.muzzleFlashGroup.add(flashCone, flashBurst, this.muzzleHaloSprite, this.muzzleLight);
     this.muzzleFlashGroup.visible = false;
     this.weaponHolder.add(this.muzzleFlashGroup);
 
-    // Tactical chalk-crimson directional flashlight positioned ahead of the weapon barrel so obsidian viewmodels & operators stay rich and high-contrast
-    this.flashlight = new THREE.SpotLight(0xffeef0, 46, 88, Math.PI / 4.4, 0.56, 1.15);
-    this.flashlight.position.set(0.14, -0.08, -0.82);
-    this.flashlightTarget.position.set(0, -0.04, -18);
-    this.flashlightFill = new THREE.PointLight(0xffdce0, 2.2, 14, 1.35);
-    this.flashlightFill.position.set(0, -0.05, -1.85);
+    // High-contrast survival-horror halogen flashlight carving a crisp warm beam out of thick dark fog
+    this.flashlight = new THREE.SpotLight(0xf6ecd0, this.flashlightBaseIntensity, 56, Math.PI / 5.8, 0.52, 1.42);
+    this.flashlight.position.set(0.14, -0.06, -0.78);
+    this.flashlightTarget.position.set(0, -1.05, -18);
+    this.flashlightFill = new THREE.PointLight(0xd9d1ba, this.flashlightFillBaseIntensity, 9.0, 1.65);
+    this.flashlightFill.position.set(0, -0.06, -1.65);
     this.camera.add(this.flashlight, this.flashlightTarget, this.flashlightFill);
     this.flashlight.target = this.flashlightTarget;
 
@@ -4528,12 +4553,12 @@ export class DeadZoneEngine {
         };
         this.zombies.push(z);
       } else {
-        // Trigger visible hit flash, flinch & blood spray whenever zombie loses HP (from self, host, teammates, or turrets)
+        // Trigger visible hit flash, flinch & crimson blood spray whenever zombie loses HP (from self, host, teammates, or turrets)
         if (zs.hp < z.hp) {
           if (z.hitFlash <= 0.03) {
             const zPos = z.rig.group.position;
             const s = ZOMBIE_TYPES[z.typeKey].scale;
-            this.spawnParticles(this.tmpV6.set(zPos.x, zPos.y + 1.2 * s, zPos.z), 0xdc2626, 4);
+            this.spawnBloodBurst(this.tmpV6.set(zPos.x, zPos.y + 1.2 * s, zPos.z), 6, false);
           }
           z.hitFlash = Math.max(z.hitFlash, 0.12);
           z.flinchTimer = Math.max(z.flinchTimer, 0.18);
@@ -6032,7 +6057,7 @@ export class DeadZoneEngine {
     if (!this.canUseDevTools()) return;
     if (this.isCoopClient()) {
       this.net.send({ type: 'admin:world_action', action: { kind: 'kill_all', clearWaveQueue } });
-      this.showToast(clearWaveQueue ? 'Sent Wave Clear to Host' : 'Sent Kill All Specters to Host');
+      this.showToast(clearWaveQueue ? 'Sent Wave Clear to Host' : 'Sent Kill All Undead to Host');
       return;
     }
     if (clearWaveQueue) {
@@ -6043,7 +6068,7 @@ export class DeadZoneEngine {
     }
     if (this.isCoopHost()) this.sendWorldSnapshot();
     this.sfx.playExplosion(1.4);
-    this.showToast(clearWaveQueue ? 'Wave Cleared!' : 'Eliminated All Active Specters!');
+    this.showToast(clearWaveQueue ? 'Wave Cleared!' : 'Eliminated All Active Undead!');
     this.emitHud();
   }
 
@@ -6119,7 +6144,7 @@ export class DeadZoneEngine {
           this.damageZombie(z, z.hp + 999999, false, true, z.rig.group.position.clone(), false);
         }
         this.sfx.playExplosion(1.4);
-        this.showToast(`Admin ${adminName} ${action.clearWaveQueue ? 'cleared the wave!' : 'eliminated all specters!'}`, 2.6);
+        this.showToast(`Admin ${adminName} ${action.clearWaveQueue ? 'cleared the wave!' : 'eliminated all undead!'}`, 2.6);
         break;
       }
       case 'spawn_zombie': {
@@ -6131,7 +6156,7 @@ export class DeadZoneEngine {
       }
       case 'freeze_zombies': {
         this.coopAdminFreeze = action.enabled;
-        this.showToast(`Admin ${adminName}: ${action.enabled ? 'Specters Frozen!' : 'Specters Unfrozen!'}`, 2.5);
+        this.showToast(`Admin ${adminName}: ${action.enabled ? 'Undead Frozen!' : 'Undead Unfrozen!'}`, 2.5);
         break;
       }
       case 'random_event': {
@@ -7178,9 +7203,9 @@ export class DeadZoneEngine {
         this.damageZombie(h.z, dmg, h.isHead, false, h.pt, true);
         this.applyElementalProc(h.z, dmg, h.pt);
       }
-      this.spawnParticles(h.pt, h.isHead ? 0xfbbf24 : 0xff2438, 5);
+      this.spawnBloodBurst(h.pt, h.isHead ? 10 : 6, h.isHead);
       if (h.isHead || broadcastFx) {
-        this.spawnImpactRing(h.pt, h.isHead ? 0xfbbf24 : tracerColor, h.isHead ? 0.55 : 0.32);
+        this.spawnImpactRing(h.pt, h.isHead ? 0xdc2626 : tracerColor, h.isHead ? 0.55 : 0.32);
       }
     }
 
@@ -7742,7 +7767,7 @@ export class DeadZoneEngine {
         for (let m = 0; m < z.rig.hitMaterials.length; m++) {
           z.rig.hitMaterials[m].emissive.setHex(0x991b1b);
         }
-        this.spawnParticles(hitPt, 0xff2438, 4);
+        this.spawnBloodBurst(hitPt, 6, false);
         this.net.send({
           type: 'combat:hit_zombie',
           zombieId: z.id,
@@ -7754,6 +7779,7 @@ export class DeadZoneEngine {
         });
       } else {
         z.knockVel.set((dx / dist) * 12, 0, (dz / dist) * 12);
+        this.spawnBloodBurst(hitPt, 6, false);
         this.damageZombie(z, dmg, false, false, hitPt, true);
       }
     }
@@ -8483,6 +8509,10 @@ export class DeadZoneEngine {
     if (this.mapStage === stage) return;
     this.mapStage = stage;
     this.world.activateMap(stage);
+    for (let i = 0; i < this.bloodPools.length; i++) {
+      const bp = this.bloodPools[i];
+      bp.mesh.visible = bp.mapStage === stage;
+    }
     this.world.resetDoors();
     this.world.resetWorldInteractables(false);
     this.activeZipLine = null;
@@ -8725,7 +8755,7 @@ export class DeadZoneEngine {
       this.bounty = {
         kind,
         wave: waveNum,
-        title: `Eliminate ${target} Specters`,
+        title: `Eliminate ${target} Undead`,
         progress: 0,
         target,
         reward: baseReward,
@@ -9106,22 +9136,24 @@ export class DeadZoneEngine {
     const knockZ = this.isCoopClient() ? 0 : z.knockVel.z * 0.35;
     this.dyingZombies.push({
       group: z.rig.group,
+      rig: z.rig,
       vel: new THREE.Vector3(
         (awayX / awayLen) * launchPower + knockX,
-        isExplosion ? 5.4 : isHeadshot ? 2.4 : 1.1,
+        isExplosion ? 5.2 : isHeadshot ? 2.1 : 0.9,
         (awayZ / awayLen) * launchPower + knockZ
       ),
       fallDirX: Math.random() < 0.5 ? 1 : -1,
-      fallDirZ: (Math.random() - 0.5) * 0.8,
-      spinY: (Math.random() - 0.5) * (isExplosion ? 9 : 4),
-      life: 0.78,
-      maxLife: 0.78,
+      fallDirZ: (Math.random() - 0.5) * 0.9,
+      spinY: (Math.random() - 0.5) * (isExplosion ? 8.5 : 3.4),
+      life: 0.96,
+      maxLife: 0.96,
     });
 
-    this.spawnParticles(this.tmpV6.set(px, py + 1.1, pz), cfg.skinColor, z.isBoss ? 24 : isExplosion ? 4 : 10);
+    this.spawnBloodBurst(this.tmpV6.set(px, py + 1.12 * cfg.scale, pz), z.isBoss ? 22 : isExplosion ? 6 : 12, isHeadshot);
     if (isHeadshot) {
-      this.spawnParticles(this.tmpV6.set(px, py + 1.75 * cfg.scale, pz), 0xfacc15, 8);
+      this.spawnBloodBurst(this.tmpV6.set(px, py + 1.74 * cfg.scale, pz), 10, true);
     }
+    this.spawnBloodPool(px, py, pz, (z.isBoss ? 2.3 : 1.25) * cfg.scale);
   }
 
   private eliminateZombie(
@@ -10359,11 +10391,11 @@ export class DeadZoneEngine {
         if (fl.isFire) {
           mult = 0.78 + Math.sin(tSec * 14 + fl.phase) * 0.15 + Math.sin(tSec * 27 + fl.phase * 2) * 0.12;
         } else if (fl.isFaulty) {
-          mult = Math.sin(tSec * 9 + fl.phase) > -0.55 ? 1.0 : 0.12;
+          mult = computeSconceFlicker(tSec, fl.phase, true);
         } else if (fl.isBeacon) {
           mult = Math.sin(tSec * 3.2) > 0.2 ? 1.35 : 0.08;
         } else {
-          mult = 0.92 + Math.sin(tSec * 2.4 + fl.phase) * 0.08;
+          mult = computeSconceFlicker(tSec, fl.phase, false);
         }
         if (fl.halo) fl.halo.material.opacity = Math.min(1, 0.55 * mult + 0.15);
         if (poolCap === 0) continue;
@@ -10463,12 +10495,12 @@ export class DeadZoneEngine {
           const avgFps = this.adaptiveFpsFrames / this.adaptiveFpsAccum;
           this.adaptiveFpsFrames = 0;
           this.adaptiveFpsAccum = 0;
-          const maxDpr = Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.0 : 1.25);
+          const maxDpr = Math.min(window.devicePixelRatio || 1, 1.0);
           let nextDpr = this.adaptivePixelRatio;
-          if (avgFps < 48 && nextDpr > 0.65) {
-            nextDpr = Math.max(0.65, Math.round((nextDpr - 0.1) * 100) / 100);
+          if (avgFps < 50 && nextDpr > 0.6) {
+            nextDpr = Math.max(0.6, Math.round((nextDpr - 0.1) * 100) / 100);
           } else if (avgFps >= 57 && nextDpr < maxDpr) {
-            nextDpr = Math.min(maxDpr, Math.round((nextDpr + 0.06) * 100) / 100);
+            nextDpr = Math.min(maxDpr, Math.round((nextDpr + 0.05) * 100) / 100);
           }
           if (Math.abs(nextDpr - this.adaptivePixelRatio) >= 0.04) {
             this.adaptivePixelRatio = nextDpr;
@@ -10477,6 +10509,9 @@ export class DeadZoneEngine {
         }
       }
     } else if (isCoopPaused) {
+      this.sfx.silenceHorrorAmbience();
+      this.nearestEnemyDist = Infinity;
+      this.horrorFlicker = computeSconceFlicker(tSec, 0.7, true);
       this.updateRemotePlayers(dt, tSec);
       this.pausedNetSyncAccum += dt;
       if (this.pausedNetSyncAccum >= 0.75) {
@@ -10486,10 +10521,14 @@ export class DeadZoneEngine {
           this.sendWorldSnapshot();
         }
       }
+    } else {
+      this.sfx.silenceHorrorAmbience();
+      this.nearestEnemyDist = Infinity;
+      this.horrorFlicker = computeSconceFlicker(tSec, 0.7, true);
     }
 
     if (this.renderer.shadowMap.enabled && simActive) {
-      this.shadowTick = (this.shadowTick + 1) % 10;
+      this.shadowTick = (this.shadowTick + 1) % 20;
       if (this.shadowTick === 0) this.renderer.shadowMap.needsUpdate = true;
     }
 
@@ -10500,7 +10539,7 @@ export class DeadZoneEngine {
 
     this.hudSyncAccum += dt;
     const hudInterval =
-      this.screen === 'playing' || this.screen === 'shop' || this.screen === 'npc' ? 0.09 : 0.45;
+      this.screen === 'playing' || this.screen === 'shop' || this.screen === 'npc' ? 0.11 : 0.45;
     const immediateHudChange =
       this.lastEmittedScreen !== this.screen || this.lastEmittedPointerLocked !== this.pointerLocked;
     if (immediateHudChange || (this.hudDirty && this.hudSyncAccum >= 0.045) || this.hudSyncAccum >= hudInterval) {
@@ -11034,21 +11073,27 @@ export class DeadZoneEngine {
       this.localSwatRig.bodyGroup.position.y = this.localDowned ? 0.22 : 0;
       this.localSwatRig.beacon.visible = this.localDowned;
       this.localSwatRig.vestMesh.visible = this.armorId !== 'tier0';
-      this.localSwatRig.upperBody.rotation.x = this.localDowned ? 0 : -this.pitch;
-      this.localSwatRig.weaponAnchor.rotation.x = this.isReloading ? 0.45 : 0;
       this.syncLocalSwatNameplate();
       this.localSwatRig.nameSprite.position.y = this.localDowned
         ? 1.48
         : 2.38;
       animateSwatNameplate(this.localSwatRig, elapsed, this.localDowned);
-      if (mLen > 0 && !this.localDowned) {
+      const isLocalMoving = mLen > 0 && !this.localDowned;
+      if (isLocalMoving) {
         this.localSwatWalkPhase += dt * (wantsSprint ? 13 : 9);
-        this.localSwatRig.leftLeg.rotation.x = Math.sin(this.localSwatWalkPhase) * 0.62;
-        this.localSwatRig.rightLeg.rotation.x = -Math.sin(this.localSwatWalkPhase) * 0.62;
-      } else {
-        this.localSwatRig.leftLeg.rotation.x = THREE.MathUtils.damp(this.localSwatRig.leftLeg.rotation.x, 0, 10, dt);
-        this.localSwatRig.rightLeg.rotation.x = THREE.MathUtils.damp(this.localSwatRig.rightLeg.rotation.x, 0, 10, dt);
       }
+      computeSurvivorRigPose({
+        walkPhase: this.localSwatWalkPhase,
+        isMoving: isLocalMoving,
+        isSprinting: wantsSprint,
+        isReloading: this.isReloading,
+        downed: this.localDowned,
+        aimPitch: this.pitch,
+        elapsed,
+        recoilImpulse: Math.min(1, this.localSwatFlashTimer * 12),
+        out: this.survivorPoseScratch,
+      });
+      this.applySurvivorRigPose(this.localSwatRig, this.survivorPoseScratch, dt);
     } else {
       this.camera.position.set(shakeX, 1.72 - this.landingDip + shakeY, 0);
       this.camera.rotation.set(this.pitch + shakeY * 0.35, 0, shakeRoll);
@@ -11392,9 +11437,23 @@ export class DeadZoneEngine {
       const dSq = dx * dx + dz * dz;
       if (dSq < closestSq) closestSq = dSq;
     }
+    const nearestDist = Number.isFinite(closestSq) ? Math.sqrt(closestSq) : Infinity;
+    this.nearestEnemyDist = nearestDist;
+    const hpRatio = this.maxHp > 0 ? this.hp / this.maxHp : 1;
+    this.horrorFlicker = computeFlashlightHorrorFlicker(elapsed, nearestDist, hpRatio);
+    if (this.flashlightOn) {
+      this.flashlight.intensity = this.flashlightBaseIntensity * this.horrorFlicker;
+      this.flashlightFill.intensity = this.flashlightFillBaseIntensity * (0.65 + 0.35 * this.horrorFlicker);
+    }
+    this.sfx.updateHorrorAmbience(dt, {
+      active: this.screen === 'playing' && !this.localDowned,
+      hpRatio,
+      nearestEnemyDist: nearestDist,
+    });
+
     const waveTension = Math.min(0.28, Math.max(0, (this.wave - 1) * 0.015));
     const bossTension = hasBoss ? (hasEnragedBoss ? 0.5 : 0.35) : 0;
-    const proxFactor = closestSq < 484 ? 1 - Math.sqrt(closestSq) / 22 : 0;
+    const proxFactor = closestSq < 484 ? 1 - nearestDist / 22 : 0;
     const crowdFactor = Math.min(1, this.zombies.length / 26);
     const hordeTension = proxFactor * 0.28 + crowdFactor * 0.14;
     const lowHpTension = this.hp < this.maxHp * 0.35 ? 0.16 : 0;
@@ -11490,17 +11549,17 @@ export class DeadZoneEngine {
     for (let i = 0; i < this.world.traps.length; i++) {
       const t = this.world.traps[i];
       if (t.mapStage !== this.mapStage) continue;
-      const fxColor = t.kind === 'tesla' ? 0x38bdf8 : t.kind === 'cryo' ? 0x67e8f9 : 0xf97316;
+      const fxColor = t.kind === 'tesla' ? 0x8fb4c2 : t.kind === 'cryo' ? 0x9bbec7 : 0xc95b2b;
       if (t.activeTimer > 0) {
         t.activeTimer = Math.max(0, t.activeTimer - dt);
         t.fxGroup.visible = true;
-        t.fxGroup.rotation.y += dt * (t.kind === 'tesla' ? 4.8 : t.kind === 'cryo' ? 2.4 : 3.6);
+        t.fxGroup.rotation.y += dt * (t.kind === 'tesla' ? 4.2 : t.kind === 'cryo' ? 2.1 : 3.2);
         const s = 0.94 + Math.sin(elapsed * 14 + i) * 0.08;
         t.ringMesh.scale.set(s, s, 1);
         t.statusLedMat.color.setHex(fxColor);
         t.hazardRingMat.color.setHex(fxColor);
-        t.hazardRingMat.opacity = 0.65 + Math.sin(elapsed * 14) * 0.2;
-        t.halo.scale.setScalar(3.4 + Math.sin(elapsed * 16 + i) * 0.65);
+        t.hazardRingMat.opacity = 0.42 + Math.sin(elapsed * 14) * 0.14;
+        t.halo.scale.setScalar(2.6 + Math.sin(elapsed * 16 + i) * 0.45);
 
         if (!timeFrozen) {
           t.tickAccum -= dt;
@@ -11578,24 +11637,24 @@ export class DeadZoneEngine {
         if (t.cooldownTimer > 0) {
           t.cooldownTimer = Math.max(0, t.cooldownTimer - dt);
           const readyRatio = 1 - t.cooldownTimer / this.trapCooldownSec;
-          t.statusLedMat.color.setHex(readyRatio < 0.65 ? 0xef4444 : 0xf59e0b);
-          t.hazardRingMat.color.setHex(0xf59e0b);
-          t.hazardRingMat.opacity = 0.08 + readyRatio * 0.2;
-          t.halo.scale.setScalar(1.25 + readyRatio * 0.65);
+          t.statusLedMat.color.setHex(readyRatio < 0.65 ? 0x9e2222 : 0xa87538);
+          t.hazardRingMat.color.setHex(0x8c6334);
+          t.hazardRingMat.opacity = 0.06 + readyRatio * 0.14;
+          t.halo.scale.setScalar(1.0 + readyRatio * 0.45);
           if (t.cooldownTimer <= 0) {
             this.showToast(`${t.name} READY!`);
             this.emitHud();
           }
         } else if (!zeroCd && this.globalTrapCooldown > 0) {
-          t.statusLedMat.color.setHex(0xf59e0b);
-          t.hazardRingMat.color.setHex(0xf59e0b);
-          t.hazardRingMat.opacity = 0.16;
-          t.halo.scale.setScalar(1.65);
+          t.statusLedMat.color.setHex(0xa87538);
+          t.hazardRingMat.color.setHex(0x8c6334);
+          t.hazardRingMat.opacity = 0.12;
+          t.halo.scale.setScalar(1.3);
         } else {
-          t.statusLedMat.color.setHex(0x22c55e);
+          t.statusLedMat.color.setHex(0x6ba87c);
           t.hazardRingMat.color.setHex(t.accentHex);
-          t.hazardRingMat.opacity = 0.32;
-          t.halo.scale.setScalar(2.0 + Math.sin(elapsed * 3.5 + i) * 0.3);
+          t.hazardRingMat.opacity = 0.22;
+          t.halo.scale.setScalar(1.65 + Math.sin(elapsed * 3.2 + i) * 0.2);
         }
       }
     }
@@ -11643,17 +11702,22 @@ export class DeadZoneEngine {
         dt
       );
       animateSwatNameplate(rp.rig, elapsed, downed);
-      rp.rig.upperBody.rotation.x = downed ? 0 : THREE.MathUtils.damp(rp.rig.upperBody.rotation.x, -rp.targetPitch * 0.72, 16, dt);
-      rp.rig.weaponAnchor.rotation.x = rp.state.reloading ? 0.45 : 0;
-
-      if (!downed && (rp.state.walking || moveD > 0.01)) {
+      const isRemoteMoving = !downed && (rp.state.walking || moveD > 0.01);
+      if (isRemoteMoving) {
         rp.walkPhase += dt * 11;
-        rp.rig.leftLeg.rotation.x = Math.sin(rp.walkPhase) * 0.62;
-        rp.rig.rightLeg.rotation.x = -Math.sin(rp.walkPhase) * 0.62;
-      } else {
-        rp.rig.leftLeg.rotation.x = THREE.MathUtils.damp(rp.rig.leftLeg.rotation.x, 0, 10, dt);
-        rp.rig.rightLeg.rotation.x = THREE.MathUtils.damp(rp.rig.rightLeg.rotation.x, 0, 10, dt);
       }
+      computeSurvivorRigPose({
+        walkPhase: rp.walkPhase,
+        isMoving: isRemoteMoving,
+        isSprinting: moveD > 0.14,
+        isReloading: Boolean(rp.state.reloading),
+        downed,
+        aimPitch: rp.targetPitch * 0.85,
+        elapsed,
+        recoilImpulse: rp.flashTimer > 0 ? Math.min(1, rp.flashTimer * 12) : 0,
+        out: this.survivorPoseScratch,
+      });
+      this.applySurvivorRigPose(rp.rig, this.survivorPoseScratch, dt);
 
       if (rp.flashTimer > 0) {
         rp.flashTimer -= dt;
@@ -11816,28 +11880,11 @@ export class DeadZoneEngine {
         continue;
       }
 
-      // Class-specific gait, attack swipe, and hit-flinch recoil animations (matching host)
+      // Articulated horror undead animations: torso hunch/twist, snapping jaw, claw curls, limp/sprint knees, head twitch
       const spd = z.slowTimer > 0 ? z.speed * 0.45 : z.speed;
-      z.walkPhase += dt * spd * (z.typeKey === 'sprinter' ? 2.6 : 2.1);
-      const stride = Math.sin(z.walkPhase);
-      const swipe = Math.sin(z.attackAnim * Math.PI);
-      const flinch = Math.sin((z.flinchTimer / 0.24) * Math.PI);
-
-      z.rig.leftLeg.rotation.x = stride * (z.typeKey === 'sprinter' ? 0.9 : 0.68);
-      z.rig.rightLeg.rotation.x = -stride * (z.typeKey === 'sprinter' ? 0.9 : 0.68);
-
-      const baseArmPitch = z.typeKey === 'sprinter' ? -1.45 : -1.2;
-      z.rig.leftArm.rotation.x = baseArmPitch + Math.sin(z.walkPhase * 0.85) * 0.28 - swipe * 0.95;
-      z.rig.rightArm.rotation.x = baseArmPitch - Math.sin(z.walkPhase * 0.85) * 0.28 - swipe * 1.15;
-
-      const forwardLean = z.typeKey === 'sprinter' ? 0.24 : z.typeKey === 'leaper' ? 0.18 : 0.06;
-      const tankRoll = z.typeKey === 'tank' || z.isBoss ? Math.sin(z.walkPhase) * 0.08 : Math.sin(z.walkPhase) * 0.035;
-      z.rig.group.rotation.x = forwardLean + swipe * 0.22 - flinch * 0.26;
-      z.rig.group.rotation.z = tankRoll;
-      const glitchPulse = Math.sin(z.walkPhase * 4.7 + z.id * 1.9);
-      const glitchSnap = glitchPulse > 0.92 ? (glitchPulse - 0.92) * 2.2 : 0;
-      z.rig.headMesh.rotation.x = -flinch * 0.45 + Math.sin(z.walkPhase * 0.5) * 0.08;
-      z.rig.headMesh.rotation.z = Math.sin(z.walkPhase * 0.65) * 0.12 + glitchSnap * (z.id % 2 === 0 ? 1 : -1);
+      z.walkPhase += dt * spd * (z.typeKey === 'sprinter' || z.typeKey === 'leaper' ? 2.65 : 2.15);
+      computeZombieHorrorPose(z.typeKey, z.walkPhase, z.attackAnim, z.flinchTimer, z.id, z.isBoss, this.zombiePoseScratch);
+      this.applyZombiePoseToRig(z.rig, this.zombiePoseScratch);
 
       if (z.rig.glowSacs.length > 0) {
         if (z.typeKey === 'healer') {
@@ -12377,27 +12424,10 @@ export class DeadZoneEngine {
       while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
       z.rig.group.rotation.y += yawDiff * Math.min(1, dt * 11);
 
-      // Rich class-specific gait, attack swipe, and hit-flinch animations
-      z.walkPhase += dt * spd * (z.typeKey === 'sprinter' ? 2.6 : 2.1);
-      const stride = Math.sin(z.walkPhase);
-      const swipe = Math.sin(z.attackAnim * Math.PI);
-      const flinch = Math.sin((z.flinchTimer / 0.24) * Math.PI);
-
-      z.rig.leftLeg.rotation.x = stride * (z.typeKey === 'sprinter' ? 0.9 : 0.68);
-      z.rig.rightLeg.rotation.x = -stride * (z.typeKey === 'sprinter' ? 0.9 : 0.68);
-
-      const baseArmPitch = z.typeKey === 'sprinter' ? -1.45 : -1.2;
-      z.rig.leftArm.rotation.x = baseArmPitch + Math.sin(z.walkPhase * 0.85) * 0.28 - swipe * 0.95;
-      z.rig.rightArm.rotation.x = baseArmPitch - Math.sin(z.walkPhase * 0.85) * 0.28 - swipe * 1.15;
-
-      const forwardLean = z.typeKey === 'sprinter' ? 0.24 : z.typeKey === 'leaper' ? 0.18 : 0.06;
-      const tankRoll = z.typeKey === 'tank' || z.isBoss ? Math.sin(z.walkPhase) * 0.08 : Math.sin(z.walkPhase) * 0.035;
-      z.rig.group.rotation.x = forwardLean + swipe * 0.22 - flinch * 0.26;
-      z.rig.group.rotation.z = tankRoll;
-      const glitchPulse = Math.sin(z.walkPhase * 4.7 + z.id * 1.9);
-      const glitchSnap = glitchPulse > 0.92 ? (glitchPulse - 0.92) * 2.2 : 0;
-      z.rig.headMesh.rotation.x = -flinch * 0.45 + Math.sin(z.walkPhase * 0.5) * 0.08;
-      z.rig.headMesh.rotation.z = Math.sin(z.walkPhase * 0.65) * 0.12 + glitchSnap * (z.id % 2 === 0 ? 1 : -1);
+      // Articulated horror undead animations: torso hunch/twist, snapping jaw, claw curls, limp/sprint knees, head twitch
+      z.walkPhase += dt * spd * (z.typeKey === 'sprinter' || z.typeKey === 'leaper' ? 2.65 : 2.15);
+      computeZombieHorrorPose(z.typeKey, z.walkPhase, z.attackAnim, z.flinchTimer, z.id, z.isBoss, this.zombiePoseScratch);
+      this.applyZombiePoseToRig(z.rig, this.zombiePoseScratch);
 
       if (z.rig.glowSacs.length > 0) {
         if (z.typeKey === 'healer') {
@@ -12537,27 +12567,54 @@ export class DeadZoneEngine {
   }
 
   private updateDyingZombies(dt: number): void {
-    // Update animated zombie ragdoll / death collapses (runs on both Host and Co-op Clients)
+    // Animate floor blood pool seep-out spread
+    for (let i = 0; i < this.bloodPools.length; i++) {
+      const bp = this.bloodPools[i];
+      if (!bp.mesh.visible) continue;
+      if (bp.age < 0.34) {
+        bp.age = Math.min(0.34, bp.age + dt);
+        const t = bp.age / 0.34;
+        const ease = 1 - (1 - t) * (1 - t);
+        bp.mesh.scale.setScalar(bp.targetScale * (0.35 + 0.65 * ease));
+      }
+    }
+
+    // Update grounded articulated zombie ragdoll / death collapses (runs on both Host and Co-op Clients)
     for (let i = this.dyingZombies.length - 1; i >= 0; i--) {
       const dz = this.dyingZombies[i];
       dz.life -= dt;
       const progress = 1 - Math.max(0, dz.life / dz.maxLife);
-      dz.vel.y -= (this.isLowGravityActive() ? 6.5 : 17) * dt;
+      dz.vel.y -= (this.isLowGravityActive() ? 6.5 : 18) * dt;
       dz.group.position.addScaledVector(dz.vel, dt);
-      if (dz.group.position.y < 0.08) {
-        dz.group.position.y = 0.08;
+      const groundY = this.world.getGroundHeight(this.mapStage, dz.group.position.x, dz.group.position.z, dz.group.position.y + 0.55, 0.95);
+      const floorClamp = groundY + 0.09;
+      if (dz.group.position.y < floorClamp) {
+        dz.group.position.y = floorClamp;
         dz.vel.y = 0;
-        dz.vel.x *= 0.82;
-        dz.vel.z *= 0.82;
+        dz.vel.x *= 0.8;
+        dz.vel.z *= 0.8;
       }
-      const targetFall = (Math.PI * 0.48) * Math.min(1, progress * 2.6);
-      dz.group.rotation.x = THREE.MathUtils.lerp(dz.group.rotation.x, -targetFall, Math.min(1, dt * 12));
-      dz.group.rotation.z = THREE.MathUtils.lerp(dz.group.rotation.z, dz.fallDirZ * targetFall * 0.45, Math.min(1, dt * 10));
+      const targetFall = Math.PI * 0.49 * Math.min(1, progress * 2.4);
+      dz.group.rotation.x = THREE.MathUtils.lerp(dz.group.rotation.x, -targetFall, Math.min(1, dt * 13));
+      dz.group.rotation.z = THREE.MathUtils.lerp(dz.group.rotation.z, dz.fallDirZ * targetFall * 0.5, Math.min(1, dt * 11));
       dz.group.rotation.y += dz.spinY * dt * (1 - progress);
 
-      if (progress > 0.65) {
-        const shrink = Math.max(0.01, 1 - (progress - 0.65) / 0.35);
-        dz.group.scale.multiplyScalar(Math.pow(shrink, dt * 8));
+      if (dz.rig) {
+        // Ragdoll limb sprawl & jaw slack on impact
+        if (dz.rig.jawMesh) dz.rig.jawMesh.rotation.x = THREE.MathUtils.lerp(dz.rig.jawMesh.rotation.x, 0.72, Math.min(1, dt * 10));
+        dz.rig.leftArm.rotation.x = THREE.MathUtils.lerp(dz.rig.leftArm.rotation.x, -0.35, Math.min(1, dt * 9));
+        dz.rig.rightArm.rotation.x = THREE.MathUtils.lerp(dz.rig.rightArm.rotation.x, -0.25, Math.min(1, dt * 9));
+        dz.rig.leftArm.rotation.z = THREE.MathUtils.lerp(dz.rig.leftArm.rotation.z, -0.58 * dz.fallDirX, Math.min(1, dt * 9));
+        dz.rig.rightArm.rotation.z = THREE.MathUtils.lerp(dz.rig.rightArm.rotation.z, 0.58 * dz.fallDirX, Math.min(1, dt * 9));
+        if (dz.rig.leftShin) dz.rig.leftShin.rotation.x = THREE.MathUtils.lerp(dz.rig.leftShin.rotation.x, 0.55, Math.min(1, dt * 9));
+        if (dz.rig.rightShin) dz.rig.rightShin.rotation.x = THREE.MathUtils.lerp(dz.rig.rightShin.rotation.x, 0.35, Math.min(1, dt * 9));
+      }
+
+      if (progress > 0.78) {
+        const sinkT = (progress - 0.78) / 0.22;
+        dz.group.position.y -= dt * 0.55 * sinkT;
+        const shrink = Math.max(0.05, 1 - sinkT);
+        dz.group.scale.multiplyScalar(Math.pow(shrink, dt * 7));
       }
 
       if (dz.life <= 0) {
@@ -12931,14 +12988,40 @@ export class DeadZoneEngine {
         const nGroundY = this.world.getGroundHeight(this.mapStage, nPos.x, nPos.z, nPos.y, 1.05);
         nPos.y = nGroundY >= nPos.y ? nGroundY : Math.max(nGroundY, nPos.y - 16 * dt);
         this.npc.walkPhase += dt * 10;
-        this.npcRig.leftLeg.rotation.x = Math.sin(this.npc.walkPhase) * 0.55;
-        this.npcRig.rightLeg.rotation.x = -Math.sin(this.npc.walkPhase) * 0.55;
+        this.npcRig.leftLeg.rotation.x = Math.sin(this.npc.walkPhase) * 0.56;
+        this.npcRig.rightLeg.rotation.x = -Math.sin(this.npc.walkPhase) * 0.56;
+        if (this.npcRig.leftKnee) {
+          this.npcRig.leftKnee.rotation.x = Math.max(0.06, -Math.cos(this.npc.walkPhase) * 0.72);
+        }
+        if (this.npcRig.rightKnee) {
+          this.npcRig.rightKnee.rotation.x = Math.max(0.06, Math.cos(this.npc.walkPhase) * 0.72);
+        }
+      } else {
+        this.npcRig.leftLeg.rotation.x = THREE.MathUtils.damp(this.npcRig.leftLeg.rotation.x, 0, 10, dt);
+        this.npcRig.rightLeg.rotation.x = THREE.MathUtils.damp(this.npcRig.rightLeg.rotation.x, 0, 10, dt);
+        if (this.npcRig.leftKnee) {
+          this.npcRig.leftKnee.rotation.x = THREE.MathUtils.damp(this.npcRig.leftKnee.rotation.x, 0.06, 10, dt);
+        }
+        if (this.npcRig.rightKnee) {
+          this.npcRig.rightKnee.rotation.x = THREE.MathUtils.damp(this.npcRig.rightKnee.rotation.x, 0.06, 10, dt);
+        }
+      }
+    } else {
+      this.npcRig.leftLeg.rotation.x = THREE.MathUtils.damp(this.npcRig.leftLeg.rotation.x, 0, 10, dt);
+      this.npcRig.rightLeg.rotation.x = THREE.MathUtils.damp(this.npcRig.rightLeg.rotation.x, 0, 10, dt);
+      if (this.npcRig.leftKnee) {
+        this.npcRig.leftKnee.rotation.x = THREE.MathUtils.damp(this.npcRig.leftKnee.rotation.x, 0.06, 10, dt);
+      }
+      if (this.npcRig.rightKnee) {
+        this.npcRig.rightKnee.rotation.x = THREE.MathUtils.damp(this.npcRig.rightKnee.rotation.x, 0.06, 10, dt);
       }
     }
 
     const st = this.getNpcWeaponStats(this.npc.equippedId);
     if (this.npc.isReloading) {
       this.npcRig.weaponAnchor.rotation.x = 0.55;
+      if (this.npcRig.leftElbow) this.npcRig.leftElbow.rotation.x = -0.68;
+      if (this.npcRig.rightElbow) this.npcRig.rightElbow.rotation.x = -0.45;
       this.npc.reloadTimer -= dt;
       if (this.npc.reloadTimer <= 0) {
         this.npc.isReloading = false;
@@ -12948,7 +13031,10 @@ export class DeadZoneEngine {
       }
       return;
     }
-    this.npcRig.weaponAnchor.rotation.x = 0;
+    const npcRecoil = this.npc.flashTimer > 0 ? Math.min(1, this.npc.flashTimer * 12) : 0;
+    this.npcRig.weaponAnchor.rotation.x = -npcRecoil * 0.2;
+    if (this.npcRig.leftElbow) this.npcRig.leftElbow.rotation.x = -0.22 - npcRecoil * 0.1;
+    if (this.npcRig.rightElbow) this.npcRig.rightElbow.rotation.x = -0.18 - npcRecoil * 0.14;
 
     // Auto-reload immediately if magazine is empty even between targets
     const currentMagCheck = this.npc.magAmmo[this.npc.equippedId] ?? st.magSize;
@@ -13545,6 +13631,100 @@ export class DeadZoneEngine {
     }
   }
 
+  private applyZombiePoseToRig(rig: ZombieRig, pose: ReturnType<typeof createEmptyZombiePose>): void {
+    rig.leftLeg.rotation.x = pose.leftLegPitch;
+    rig.rightLeg.rotation.x = pose.rightLegPitch;
+    if (rig.leftShin) rig.leftShin.rotation.x = pose.leftShinPitch;
+    if (rig.rightShin) rig.rightShin.rotation.x = pose.rightShinPitch;
+
+    rig.leftArm.rotation.x = pose.leftArmPitch;
+    rig.rightArm.rotation.x = pose.rightArmPitch;
+    rig.leftArm.rotation.z = pose.leftArmRoll;
+    rig.rightArm.rotation.z = pose.rightArmRoll;
+    if (rig.leftForearm) rig.leftForearm.rotation.x = pose.leftForearmPitch;
+    if (rig.rightForearm) rig.rightForearm.rotation.x = pose.rightForearmPitch;
+
+    if (rig.torsoGroup) {
+      rig.torsoGroup.rotation.x = pose.torsoPitch;
+      rig.torsoGroup.rotation.y = pose.torsoYaw;
+    }
+    rig.group.rotation.x = pose.rootPitch;
+    rig.group.rotation.z = pose.rootRoll;
+
+    rig.headMesh.rotation.x = pose.headPitch;
+    rig.headMesh.rotation.y = pose.headYaw;
+    rig.headMesh.rotation.z = pose.headRoll;
+    if (rig.jawMesh) rig.jawMesh.rotation.x = pose.jawAngle;
+  }
+
+  private applySurvivorRigPose(
+    rig: SwatPlayerRig,
+    pose: ReturnType<typeof createEmptySurvivorPose>,
+    dt: number
+  ): void {
+    rig.upperBody.rotation.x = THREE.MathUtils.damp(rig.upperBody.rotation.x, pose.upperPitch, 16, dt);
+    rig.upperBody.position.y = THREE.MathUtils.damp(rig.upperBody.position.y, pose.upperY, 14, dt);
+    rig.upperBody.rotation.z = THREE.MathUtils.damp(rig.upperBody.rotation.z, pose.upperRoll, 14, dt);
+
+    rig.leftLeg.rotation.x = THREE.MathUtils.damp(rig.leftLeg.rotation.x, pose.leftLegPitch, 14, dt);
+    rig.rightLeg.rotation.x = THREE.MathUtils.damp(rig.rightLeg.rotation.x, pose.rightLegPitch, 14, dt);
+    if (rig.leftKnee) rig.leftKnee.rotation.x = THREE.MathUtils.damp(rig.leftKnee.rotation.x, pose.leftKneePitch, 14, dt);
+    if (rig.rightKnee) rig.rightKnee.rotation.x = THREE.MathUtils.damp(rig.rightKnee.rotation.x, pose.rightKneePitch, 14, dt);
+
+    rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, pose.leftArmPitch, 16, dt);
+    rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, pose.rightArmPitch, 16, dt);
+    if (rig.leftElbow) rig.leftElbow.rotation.x = THREE.MathUtils.damp(rig.leftElbow.rotation.x, pose.leftElbowPitch, 16, dt);
+    if (rig.rightElbow) rig.rightElbow.rotation.x = THREE.MathUtils.damp(rig.rightElbow.rotation.x, pose.rightElbowPitch, 16, dt);
+    rig.weaponAnchor.rotation.x = THREE.MathUtils.damp(rig.weaponAnchor.rotation.x, pose.weaponPitch, 18, dt);
+  }
+
+  private spawnBloodPool(x: number, y: number, z: number, scale = 1.25): void {
+    if (!this.bloodPoolMat) {
+      this.bloodPoolMat = new THREE.MeshStandardMaterial({
+        map: getBloodPoolTexture(),
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.94,
+        roughness: 0.16,
+        metalness: 0.14,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      });
+      this.sharedEngineMats.add(this.bloodPoolMat);
+    }
+    const groundY = this.world.getGroundHeight(this.mapStage, x, z, y + 0.5, 0.95);
+    const targetScale = scale * (0.9 + Math.random() * 0.42);
+    let slot: { mesh: THREE.Mesh; mapStage: MapStage; targetScale: number; age: number };
+    if (this.bloodPools.length < DeadZoneEngine.MAX_BLOOD_POOLS) {
+      const mesh = new THREE.Mesh(this.bloodPoolGeo, this.bloodPoolMat);
+      mesh.rotation.x = -Math.PI / 2;
+      this.scene.add(mesh);
+      slot = { mesh, mapStage: this.mapStage, targetScale, age: 0 };
+      this.bloodPools.push(slot);
+    } else {
+      slot = this.bloodPools[this.bloodPoolCursor % this.bloodPools.length];
+      this.bloodPoolCursor = (this.bloodPoolCursor + 1) % this.bloodPools.length;
+    }
+    slot.mapStage = this.mapStage;
+    slot.targetScale = targetScale;
+    slot.age = 0;
+    slot.mesh.position.set(x, groundY + 0.024, z);
+    slot.mesh.rotation.z = Math.random() * Math.PI * 2;
+    slot.mesh.scale.setScalar(targetScale * 0.35);
+    slot.mesh.visible = true;
+  }
+
+  private spawnBloodBurst(pos: THREE.Vector3, count: number, isHeadshot = false): void {
+    const firstBatch = Math.max(1, Math.ceil(count * 0.6));
+    const secondBatch = count - firstBatch;
+    this.spawnParticles(pos, selectBloodParticleHex(isHeadshot ? 1 : 0, isHeadshot), firstBatch);
+    if (secondBatch > 0) {
+      this.spawnParticles(pos, selectBloodParticleHex(2, isHeadshot), secondBatch);
+    }
+  }
+
   private spawnParticles(pos: THREE.Vector3, colorHex: number, count: number): void {
     const cap = DeadZoneEngine.MAX_PARTICLES;
     let spawned = false;
@@ -13895,18 +14075,18 @@ export class DeadZoneEngine {
     ctx.closePath();
     ctx.clip();
 
-    // Deep crimson-obsidian tactical radar fill
+    // Cold dark charcoal-slate horror radar fill
     const dimKey = `${w}x${h}:${detailed ? 1 : 0}`;
     if (!this.radarBgGrad || !this.radarSweepGrad || this.radarDimKey !== dimKey) {
       this.radarDimKey = dimKey;
       const bgGrad = ctx.createRadialGradient(cx, cy, 8, cx, cy, Math.max(w, h) * 0.72);
-      bgGrad.addColorStop(0, 'rgba(28, 10, 11, 0.95)');
-      bgGrad.addColorStop(1, 'rgba(14, 5, 6, 0.98)');
+      bgGrad.addColorStop(0, 'rgba(14, 19, 22, 0.95)');
+      bgGrad.addColorStop(1, 'rgba(7, 9, 11, 0.98)');
       this.radarBgGrad = bgGrad;
 
       const sweepGrad = ctx.createLinearGradient(0, 0, Math.min(w, h) * 0.5, 0);
-      sweepGrad.addColorStop(0, 'rgba(230, 46, 46, 0.24)');
-      sweepGrad.addColorStop(1, 'rgba(230, 46, 46, 0.01)');
+      sweepGrad.addColorStop(0, 'rgba(223, 217, 195, 0.18)');
+      sweepGrad.addColorStop(1, 'rgba(223, 217, 195, 0.01)');
       this.radarSweepGrad = sweepGrad;
     }
     ctx.fillStyle = this.radarBgGrad;
@@ -14713,6 +14893,8 @@ export class DeadZoneEngine {
       banner: this.banner,
       damageFlash: this.damageFlash,
       lowHpIntensity: this.hp < this.maxHp * 0.35 ? 1 - this.hp / (this.maxHp * 0.35) : 0,
+      nearestEnemyDist: this.screen === 'playing' ? this.nearestEnemyDist : Infinity,
+      horrorFlicker: this.horrorFlicker,
       hitMarker: { active: this.hitMarkerTimer > 0, isHeadshot: this.hitMarkerHeadshot },
       comboPopup:
         this.comboKills > 0
@@ -14873,6 +15055,9 @@ export class DeadZoneEngine {
     if (this.particleMesh) {
       this.particleMesh.count = 0;
       this.particleMesh.visible = false;
+    }
+    for (let i = 0; i < this.bloodPools.length; i++) {
+      this.bloodPools[i].mesh.visible = false;
     }
     for (let i = 0; i < this.pickups.length; i++) {
       this.scene.remove(this.pickups[i].mesh);

@@ -60,9 +60,9 @@ test('player, admin, and squadmate operator specs have valid 12x12 tactical viso
     assert.equal(res.valid, true, `Operator mask failed for ${role}: ${res.errors.join(', ')}`);
     assert.ok(OPERATOR_VISUAL_SPECS[role].codename.length >= 4);
   }
-  // Admin retains distinctive Sovereign Gold secondary trim alongside crimson wireframe
+  // Admin retains distinctive Sovereign Gold secondary trim alongside dried-blood horror trim
   assert.equal(OPERATOR_VISUAL_SPECS.admin.secondaryWireHex, 0xfbbf24);
-  assert.equal(OPERATOR_VISUAL_SPECS.player.wireHex, 0xe62e2e);
+  assert.equal(OPERATOR_VISUAL_SPECS.player.wireHex, 0x9e2222);
 });
 
 test('all 15 weapons (including comedy & meme arsenal) have unique hotkeys and complete theme profiles', () => {
@@ -90,9 +90,9 @@ test('all 15 weapons (including comedy & meme arsenal) have unique hotkeys and c
   assert.equal(WEAPONS.jupiter2011.keyNum, '\\');
   assert.equal(POOP_GUN_VFX.swirlBaseHex, 0x6b3e1b);
   assert.equal(MEME_WEAPONS_VFX.jupiterRedSpotHex, 0xdc2626);
-  assert.equal(AMMO_MODS.none.hex, 0xff2438);
-  assert.equal(RAILGUN_SIM_VFX.beamPrimaryHex, 0xff2438);
-  assert.equal(PROJECTILE_SIM_VFX.rocketWarheadHex, 0xe62e2e);
+  assert.equal(AMMO_MODS.none.hex, 0xdfd9c3);
+  assert.equal(RAILGUN_SIM_VFX.beamPrimaryHex, 0xd99b43);
+  assert.equal(PROJECTILE_SIM_VFX.rocketWarheadHex, 0x9e2222);
   assert.doesNotMatch(WEAPONS.railgun.desc, /cyan|blue/i);
 });
 
@@ -283,15 +283,15 @@ test('every sector theme maintains distinct non-empty simulation identity', () =
   assert.equal(titles.size, 7, 'Each of the 7 sectors must have a unique simulation title');
 });
 
-test('MAP_NAMES, ZOMBIE_TYPES, and flight control copy reflect Simulation Sectors, Specters, and [T] descent', () => {
+test('MAP_NAMES, ZOMBIE_TYPES, and flight control copy reflect Realistic Horror Locations, Undead/Stalkers, and [T] descent', () => {
   const expectedMapNames = [
-    'Crimson Grid Command',
-    'Containment Ring Grid',
-    'Helix Telemetry Matrix',
-    'Obsidian Fault Matrix',
-    'Zero-Kelvin Vector',
-    'Astrolabe Crucible',
-    'Macro-Grid Horizon',
+    'Ward 04 — Abandoned Corridor',
+    'Blackout Containment Wing',
+    'St. Jude Quarantine Morgue',
+    'Ashfall Boiler Basement',
+    'Sub-Zero Cold Storage',
+    'Sunken Catacomb Vault',
+    'The Endless Dead Hall',
   ];
   assert.deepEqual(
     ALL_STAGES.map((s) => MAP_NAMES[s]),
@@ -300,7 +300,8 @@ test('MAP_NAMES, ZOMBIE_TYPES, and flight control copy reflect Simulation Sector
 
   for (const key of ALL_ARCHETYPES) {
     const displayName = ZOMBIE_TYPES[key].name;
-    assert.ok(!/zombie|shambler|necromancer|executioner|spitter/i.test(displayName), `Unexpected legacy enemy name: ${displayName}`);
+    assert.ok(displayName.length >= 6, `Expected horror display name for ${key}`);
+    assert.ok(!/glitch|vector|daemon|monolith|specter/i.test(displayName), `Unexpected legacy sim enemy name: ${displayName}`);
   }
 
   assert.match(ABILITIES.flight.desc, /\[T\] Down/);

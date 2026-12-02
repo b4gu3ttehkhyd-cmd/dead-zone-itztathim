@@ -18,9 +18,9 @@ import {
   BLOOM_TEXTURES,
   createBloomHalo,
   getCamoTextures,
+  getHorrorGarmentTexture,
   getOperatorPixelMaskTexture,
   getSpecterHullTexture,
-  getSpecterPixelMaskTexture,
   getTacticalWeaponHullTexture,
 } from './textures';
 import {
@@ -28,18 +28,24 @@ import {
   OPERATOR_VISUAL_SPECS,
   POOP_GUN_VFX,
   RAILGUN_SIM_VFX,
-  SECTOR_SIM_THEMES,
   SPECTER_VISUAL_SPECS,
   WEAPON_THEME_PROFILES,
 } from './tacticalTheme';
+import { isMemeWeaponId } from './horrorAtmosphere';
 
 export interface ZombieRig {
   group: THREE.Group;
+  torsoGroup?: THREE.Group;
   headMesh: THREE.Mesh;
+  jawMesh?: THREE.Object3D;
   leftArm: THREE.Object3D;
   rightArm: THREE.Object3D;
+  leftForearm?: THREE.Object3D;
+  rightForearm?: THREE.Object3D;
   leftLeg: THREE.Object3D;
   rightLeg: THREE.Object3D;
+  leftShin?: THREE.Object3D;
+  rightShin?: THREE.Object3D;
   hpBarBg: THREE.Mesh;
   hpBarFill: THREE.Mesh;
   hitMaterials: THREE.MeshStandardMaterial[];
@@ -88,8 +94,12 @@ export interface SquadMateRig {
   bodyGroup: THREE.Group;
   leftArm: THREE.Group;
   rightArm: THREE.Group;
+  leftElbow?: THREE.Group;
+  rightElbow?: THREE.Group;
   leftLeg: THREE.Group;
   rightLeg: THREE.Group;
+  leftKnee?: THREE.Group;
+  rightKnee?: THREE.Group;
   vestMesh: THREE.Group;
   weaponAnchor: THREE.Group;
   muzzleFlash: THREE.Mesh;
@@ -112,8 +122,12 @@ export interface SwatPlayerRig {
   headGroup: THREE.Group;
   leftArm: THREE.Group;
   rightArm: THREE.Group;
+  leftElbow?: THREE.Group;
+  rightElbow?: THREE.Group;
   leftLeg: THREE.Group;
   rightLeg: THREE.Group;
+  leftKnee?: THREE.Group;
+  rightKnee?: THREE.Group;
   vestMesh: THREE.Group;
   weaponAnchor: THREE.Group;
   muzzleFlash: THREE.Mesh;
@@ -134,72 +148,69 @@ export interface SwatPlayerRig {
   lastNameAnimTime: number;
 }
 
-// Tactical Crimson-Obsidian Simulation PBR gunsmith materials
+// Gritty Survival-Horror PBR gunsmith materials (scarred blued iron, rusted steel, worn walnut, taped grip)
 const gunMetalMat = new THREE.MeshStandardMaterial({
-  map: getTacticalWeaponHullTexture(0x160a0d, 0xe62e2e),
+  map: getTacticalWeaponHullTexture(0x1b2023, 0x454d52),
   color: 0xffffff,
-  roughness: 0.54,
-  metalness: 0.42,
-  envMapIntensity: 0.34,
+  roughness: 0.62,
+  metalness: 0.66,
+  envMapIntensity: 0.24,
 });
 const darkMetalMat = new THREE.MeshStandardMaterial({
-  color: 0x0d0507,
-  roughness: 0.62,
-  metalness: 0.38,
-  envMapIntensity: 0.28,
+  color: 0x111417,
+  roughness: 0.7,
+  metalness: 0.58,
+  envMapIntensity: 0.2,
 });
 const steelBarrelMat = new THREE.MeshStandardMaterial({
-  color: 0x261418,
-  roughness: 0.38,
-  metalness: 0.62,
-  envMapIntensity: 0.42,
+  color: 0x2b3135,
+  roughness: 0.48,
+  metalness: 0.76,
+  envMapIntensity: 0.34,
 });
 const silverSlideMat = new THREE.MeshStandardMaterial({
-  color: 0xc9b4b8,
-  roughness: 0.28,
-  metalness: 0.72,
-  envMapIntensity: 0.65,
+  color: 0x70777a,
+  roughness: 0.44,
+  metalness: 0.74,
+  envMapIntensity: 0.38,
 });
 const gripMat = new THREE.MeshStandardMaterial({
-  color: 0x090405,
-  roughness: 0.88,
-  metalness: 0.14,
-  envMapIntensity: 0.22,
+  color: 0x0e1113,
+  roughness: 0.94,
+  metalness: 0.06,
+  envMapIntensity: 0.12,
 });
 const oliveDrabMat = new THREE.MeshStandardMaterial({
-  map: getTacticalWeaponHullTexture(0x1e0b0f, 0xff2438),
+  map: getTacticalWeaponHullTexture(0x222922, 0x434d44),
   color: 0xffffff,
-  roughness: 0.58,
-  metalness: 0.32,
-  envMapIntensity: 0.3,
+  roughness: 0.78,
+  metalness: 0.24,
+  envMapIntensity: 0.18,
 });
 const tanPolymerMat = new THREE.MeshStandardMaterial({
-  color: 0x2e1216,
-  roughness: 0.66,
-  metalness: 0.24,
-  envMapIntensity: 0.28,
+  color: 0x3b342b,
+  roughness: 0.84,
+  metalness: 0.12,
+  envMapIntensity: 0.16,
 });
 const woodStockMat = new THREE.MeshStandardMaterial({
-  map: getTacticalWeaponHullTexture(0x18090c, 0xfdeaea),
-  color: 0xffffff,
-  roughness: 0.62,
-  metalness: 0.24,
-  envMapIntensity: 0.28,
+  color: 0x332015,
+  roughness: 0.88,
+  metalness: 0.06,
+  envMapIntensity: 0.14,
 });
 const shellRedMat = new THREE.MeshStandardMaterial({
-  color: 0xe62e2e,
-  emissive: 0x5c0a0a,
-  emissiveIntensity: 0.42,
-  roughness: 0.35,
-  metalness: 0.25,
+  color: 0x6b1d1d,
+  roughness: 0.58,
+  metalness: 0.14,
 });
-const brassMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.24, metalness: 0.92 });
-const cyanGlowMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, toneMapped: false });
-const tritiumGreenMat = new THREE.MeshBasicMaterial({ color: 0x4ade80, toneMapped: false });
-const laserRedMat = new THREE.MeshBasicMaterial({ color: 0xff2438, toneMapped: false });
-const crimsonGlowMat = new THREE.MeshBasicMaterial({ color: 0xff2438, toneMapped: false });
-const chalkGlowMat = new THREE.MeshBasicMaterial({ color: 0xfdeaea, toneMapped: false });
-const goldGlowMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, toneMapped: false });
+const brassMat = new THREE.MeshStandardMaterial({ color: 0x91743c, roughness: 0.44, metalness: 0.8 });
+const cyanGlowMat = new THREE.MeshBasicMaterial({ color: 0x5c8994, toneMapped: false });
+const tritiumGreenMat = new THREE.MeshBasicMaterial({ color: 0x588a67, toneMapped: false });
+const laserRedMat = new THREE.MeshBasicMaterial({ color: 0x9e2222, toneMapped: false });
+const crimsonGlowMat = new THREE.MeshBasicMaterial({ color: 0x9e2222, toneMapped: false });
+const chalkGlowMat = new THREE.MeshBasicMaterial({ color: 0xcfc8b2, toneMapped: false });
+const goldGlowMat = new THREE.MeshBasicMaterial({ color: 0xb89042, toneMapped: false });
 
 const SHARED_STATIC_MATS = new Set<THREE.Material>([
   gunMetalMat,
@@ -411,32 +422,30 @@ function buildEotechHoloSight(y = 0.11, z = -0.04, style: HoloStyle = 'standard'
 
   const hoodMat = getSharedMat('sight:hood', () =>
     new THREE.MeshStandardMaterial({
-      color: 0x130709,
-      metalness: 0.82,
-      roughness: 0.28,
+      color: 0x181c20,
+      metalness: 0.72,
+      roughness: 0.48,
     })
   );
-  const retColor = style === 'rail' ? 0xff2438 : style === 'wide' ? 0xff4d2e : 0xff2438;
-  const dotColor = style === 'rail' ? 0xfef08a : 0xfdeaea;
+  const retColor = style === 'rail' ? 0xd9a85b : style === 'wide' ? 0xb53434 : 0xb53434;
+  const dotColor = style === 'rail' ? 0xfff3d1 : 0xdfd9c3;
   const glassMat = getSharedMat(`sight:glass:${style}`, () =>
     new THREE.MeshBasicMaterial({
-      color: retColor,
+      color: 0x8ea0a4,
       transparent: true,
-      opacity: 0.06,
+      opacity: 0.055,
       side: THREE.DoubleSide,
       depthWrite: false,
     })
   );
 
-  // Base clamp seated on Picatinny rail + crisp crimson wireframe trim
+  // Base clamp seated on Picatinny rail (realistic matte forged steel)
   g.add(box(0.052, 0.014, 0.068, darkMetalMat, 0, -0.031, 0));
-  g.add(wireBox(0.054, 0.016, 0.07, retColor, 0, -0.031, 0, 0.72));
   // Thin open viewing hood (wide clear window so sight picture is unobstructed)
   g.add(box(0.0045, 0.054, 0.036, hoodMat, -0.042, -0.001, 0));
   g.add(box(0.0045, 0.054, 0.036, hoodMat, 0.042, -0.001, 0));
   g.add(box(0.089, 0.0045, 0.036, hoodMat, 0, 0.026, 0));
-  g.add(wireBox(0.091, 0.006, 0.038, retColor, 0, 0.026, 0, 0.85));
-  // Subtle crimson anti-reflective glass lens
+  // Subtle anti-reflective smoked glass lens
   const glass = new THREE.Mesh(geoPlane(0.078, 0.048), glassMat);
   glass.position.set(0, 0, 0.002);
   g.add(glass);
@@ -490,17 +499,17 @@ function buildPrecisionScope(y = 0.098, z = -0.06): THREE.Group {
 
   const scopeTubeMat = getSharedMat('scope:tube', () =>
     new THREE.MeshStandardMaterial({
-      color: 0x130709,
-      metalness: 0.84,
-      roughness: 0.28,
+      color: 0x1a1e22,
+      metalness: 0.74,
+      roughness: 0.44,
       side: THREE.DoubleSide,
     })
   );
   const scopeRingMat = getSharedMat('scope:ring', () =>
     new THREE.MeshStandardMaterial({
-      color: 0x2b1216,
-      metalness: 0.88,
-      roughness: 0.24,
+      color: 0x2b3136,
+      metalness: 0.78,
+      roughness: 0.38,
       side: THREE.DoubleSide,
     })
   );
@@ -513,25 +522,25 @@ function buildPrecisionScope(y = 0.098, z = -0.06): THREE.Group {
   mainTube.rotation.x = Math.PI / 2;
   g.add(mainTube);
 
-  // Hollow flared front objective bell + glowing crimson accent ring
+  // Hollow flared front objective bell
   const objBell = new THREE.Mesh(
     cacheGeo('scope:bell', () => new THREE.CylinderGeometry(0.044, 0.036, 0.08, 24, 1, true)),
     scopeRingMat
   );
   objBell.rotation.x = Math.PI / 2;
   objBell.position.z = -0.16;
-  const bellTrim = new THREE.Mesh(geoTorus(0.0445, 0.0018, 6, 16), crimsonGlowMat);
+  const bellTrim = new THREE.Mesh(geoTorus(0.0445, 0.0018, 6, 16), steelBarrelMat);
   bellTrim.position.z = -0.198;
   g.add(objBell, bellTrim);
 
-  // Hollow rear eyepiece collar + crimson ring
+  // Hollow rear eyepiece collar
   const eyeRing = new THREE.Mesh(
     cacheGeo('scope:eye', () => new THREE.CylinderGeometry(0.04, 0.036, 0.045, 24, 1, true)),
     scopeTubeMat
   );
   eyeRing.rotation.x = Math.PI / 2;
   eyeRing.position.z = 0.14;
-  const eyeTrim = new THREE.Mesh(geoTorus(0.0405, 0.0016, 6, 16), crimsonGlowMat);
+  const eyeTrim = new THREE.Mesh(geoTorus(0.0405, 0.0016, 6, 16), steelBarrelMat);
   eyeTrim.position.z = 0.16;
   g.add(eyeRing, eyeTrim);
 
@@ -543,25 +552,25 @@ function buildPrecisionScope(y = 0.098, z = -0.06): THREE.Group {
   windTurret.rotation.z = Math.PI / 2;
   g.add(windTurret);
 
-  // Subtle crimson-tinted optical glass lens inside tube
+  // Subtle smoked optical glass lens inside tube
   const lens = new THREE.Mesh(
     cacheGeo('scope:lens', () => new THREE.CircleGeometry(0.0355, 24)),
     getSharedMat('scope:lensMat', () =>
-      new THREE.MeshBasicMaterial({ color: 0xe62e2e, transparent: true, opacity: 0.055, side: THREE.DoubleSide, depthWrite: false })
+      new THREE.MeshBasicMaterial({ color: 0x8ea0a4, transparent: true, opacity: 0.05, side: THREE.DoubleSide, depthWrite: false })
     )
   );
   lens.position.z = -0.045;
   g.add(lens);
 
-  // Illuminated 3D Crimson-Chalk Mil-Dot Crosshair Reticle inside the hollow scope at local (0, 0)
+  // Illuminated muted crimson & bone-ivory Mil-Dot Crosshair Reticle inside the hollow scope
   const wireMat = getSharedMat('scope:wire', () =>
-    new THREE.MeshBasicMaterial({ color: 0x0b0304, side: THREE.DoubleSide, depthWrite: false })
+    new THREE.MeshBasicMaterial({ color: 0x07090b, side: THREE.DoubleSide, depthWrite: false })
   );
   const glowMat = getSharedMat('scope:glow', () =>
-    new THREE.MeshBasicMaterial({ color: 0xff2438, side: THREE.DoubleSide, depthWrite: false, toneMapped: false })
+    new THREE.MeshBasicMaterial({ color: 0xb53434, side: THREE.DoubleSide, depthWrite: false, toneMapped: false })
   );
   const pipMat = getSharedMat('scope:pip', () =>
-    new THREE.MeshBasicMaterial({ color: 0xfdeaea, side: THREE.DoubleSide, depthWrite: false, toneMapped: false })
+    new THREE.MeshBasicMaterial({ color: 0xdfd9c3, side: THREE.DoubleSide, depthWrite: false, toneMapped: false })
   );
   const retZ = -0.04;
 
@@ -599,13 +608,13 @@ function buildRpgLadderSight(y = 0.108): THREE.Group {
   const g = new THREE.Group();
   const frameMat = darkMetalMat;
   const crimsonRetMat = getSharedMat('rpg:ret', () =>
-    new THREE.MeshBasicMaterial({ color: 0xff2438, side: THREE.DoubleSide, depthWrite: false, toneMapped: false })
+    new THREE.MeshBasicMaterial({ color: 0xb53434, side: THREE.DoubleSide, depthWrite: false, toneMapped: false })
   );
   const chalkPipMat = getSharedMat('rpg:pip', () =>
-    new THREE.MeshBasicMaterial({ color: 0xfdeaea, side: THREE.DoubleSide, depthWrite: false, toneMapped: false })
+    new THREE.MeshBasicMaterial({ color: 0xdfd9c3, side: THREE.DoubleSide, depthWrite: false, toneMapped: false })
   );
 
-  // Rear hexagonal aperture sight mounted on stanchion above launch tube
+  // Rear iron aperture sight mounted on stanchion above launch tube
   g.add(box(0.006, 0.044, 0.014, frameMat, -0.014, y - 0.032, -0.06));
   g.add(box(0.006, 0.044, 0.014, frameMat, 0.014, y - 0.032, -0.06));
   const rearRing = new THREE.Mesh(geoTorus(0.015, 0.0022, 6, 6), frameMat);
@@ -616,7 +625,6 @@ function buildRpgLadderSight(y = 0.108): THREE.Group {
   g.add(box(0.005, 0.072, 0.01, frameMat, -0.022, y - 0.024, -0.34));
   g.add(box(0.005, 0.072, 0.01, frameMat, 0.022, y - 0.024, -0.34));
   g.add(box(0.049, 0.004, 0.01, frameMat, 0, y + 0.012, -0.34));
-  g.add(wireBox(0.052, 0.074, 0.012, 0xff2438, 0, y - 0.023, -0.34, 0.72));
   // Range drop stadia bars + blazing chalk aimpoint at exact (0, y, -0.34)
   g.add(box(0.038, 0.0018, 0.004, crimsonRetMat, 0, y, -0.34));
   g.add(box(0.026, 0.0015, 0.004, crimsonRetMat, 0, y - 0.012, -0.34));
@@ -826,12 +834,15 @@ function createWeaponCamoPalette(camoId: CamoId): WeaponCamoPalette {
 export function buildWeaponViewmodel(weaponId: WeaponId, includeSight = true, camoId: CamoId = 'default'): WeaponViewRig {
   const g = new THREE.Group();
   const camo = createWeaponCamoPalette(camoId);
+  const isMeme = isMemeWeaponId(weaponId);
   const themeProfile = WEAPON_THEME_PROFILES[weaponId];
   const wireHex =
     camoId === 'default'
       ? themeProfile.wireHex
       : new THREE.Color(CAMOS[camoId].accentHex).getHex();
-  const accentGlowMat = camoId === 'default' ? crimsonGlowMat : camo.glowStrip;
+  // Realistic survival-horror firearms use weathered steel accents (no glowing neon strips); meme weapons stay vibrant!
+  const accentGlowMat =
+    camoId === 'default' ? (isMeme ? crimsonGlowMat : steelBarrelMat) : camo.glowStrip;
   let muzzleZ = -0.7;
   let adsOffset = new THREE.Vector3(0, -0.09, -0.25);
   let warheadMesh: THREE.Group | undefined;
@@ -853,17 +864,13 @@ export function buildWeaponViewmodel(weaponId: WeaponId, includeSight = true, ca
       g.add(cyl(0.01, 0.01, 0.055, 8, camo.accent, 0, 0.008, -0.185));
       g.add(wireCyl(0.012, 0.012, 0.056, 6, wireHex, 0, 0.008, -0.185, Math.PI / 2, 0.65));
       g.add(cyl(0.007, 0.007, 0.01, 8, gripMat, 0, 0.008, -0.211));
-      // Tactical Crimson Sim-Ops Module + Chalk Laser Dot
-      g.add(cyl(0.016, 0.016, 0.085, 8, camo.secondary, 0, -0.048, -0.125));
-      g.add(cyl(0.013, 0.013, 0.006, 8, accentGlowMat, 0, -0.048, -0.168));
-      const laserDot = new THREE.Mesh(geoOcta(0.0045, 0), chalkGlowMat);
-      laserDot.position.set(0, -0.062, -0.165);
-      g.add(laserDot);
-      // Precision Crimson-Chalk 3-Dot Vector Sights (aligned at y = 0.046)
+      // Under-barrel scuffed tactical weapon lamp & muted tritium iron sights (no floating crystal)
+      g.add(cyl(0.015, 0.015, 0.085, 8, camo.secondary, 0, -0.048, -0.125));
+      g.add(cyl(0.012, 0.012, 0.008, 8, chalkGlowMat, 0, -0.048, -0.168));
       g.add(box(0.0045, 0.013, 0.011, darkMetalMat, 0, 0.044, -0.16));
       g.add(box(0.009, 0.013, 0.013, darkMetalMat, -0.0115, 0.044, 0.062));
       g.add(box(0.009, 0.013, 0.013, darkMetalMat, 0.0115, 0.044, 0.062));
-      const dotF = new THREE.Mesh(cacheGeo('circ:0.0024:8', () => new THREE.CircleGeometry(0.0024, 8)), crimsonGlowMat);
+      const dotF = new THREE.Mesh(cacheGeo('circ:0.0024:8', () => new THREE.CircleGeometry(0.0024, 8)), tritiumGreenMat);
       dotF.position.set(0, 0.046, -0.154);
       const dotRL = new THREE.Mesh(cacheGeo('circ:0.0020:8', () => new THREE.CircleGeometry(0.002, 8)), chalkGlowMat);
       dotRL.position.set(-0.0115, 0.046, 0.069);
@@ -1058,10 +1065,10 @@ export function buildWeaponViewmodel(weaponId: WeaponId, includeSight = true, ca
       g.add(wireBox(0.021, 0.037, 0.723, wireHex, -0.028, 0.008, -0.6, 0.8));
       g.add(box(0.018, 0.034, 0.72, camo.secondary, 0.028, 0.008, -0.6));
       g.add(wireBox(0.021, 0.037, 0.723, wireHex, 0.028, 0.008, -0.6, 0.8));
-      g.add(box(0.022, 0.02, 0.68, camo.glowStrip, 0, 0.008, -0.58));
+      g.add(box(0.022, 0.02, 0.68, camoId === 'default' ? steelBarrelMat : camo.glowStrip, 0, 0.008, -0.58));
       for (let c = 0; c < 6; c++) {
         g.add(box(0.082, 0.048, 0.022, camo.accent, 0, 0.008, -0.32 - c * 0.105));
-        g.add(box(0.085, 0.016, 0.01, c % 2 === 0 ? accentGlowMat : chalkGlowMat, 0, 0.008, -0.32 - c * 0.105));
+        g.add(box(0.085, 0.016, 0.01, camoId === 'default' ? darkMetalMat : c % 2 === 0 ? accentGlowMat : chalkGlowMat, 0, 0.008, -0.32 - c * 0.105));
       }
       g.add(box(0.088, 0.044, 0.075, camo.secondary, 0, 0.008, -0.96));
       g.add(wireBox(0.092, 0.048, 0.078, wireHex, 0, 0.008, -0.96, 0.88));
@@ -1116,15 +1123,13 @@ export function buildWeaponViewmodel(weaponId: WeaponId, includeSight = true, ca
         g.add(cyl(0.056, 0.056, 0.045, 8, camo.accent, 0, 0, cz));
         g.add(wireCyl(0.059, 0.059, 0.047, 6, wireHex, 0, 0, cz, Math.PI / 2, 0.85));
       });
-      // Faceted Crimson-Obsidian Vector Warhead
+      // Weathered Surplus Military Rocket Warhead
       warheadMesh = new THREE.Group();
       const warheadMat = getSharedMat('rpg:warhead:hull', () =>
         new THREE.MeshStandardMaterial({
-          color: 0x2a090e,
-          emissive: 0x7f1d1d,
-          emissiveIntensity: 0.45,
-          roughness: 0.3,
-          metalness: 0.72,
+          color: 0x2f382e,
+          roughness: 0.64,
+          metalness: 0.45,
         })
       );
       const cone = new THREE.Mesh(
@@ -1135,9 +1140,9 @@ export function buildWeaponViewmodel(weaponId: WeaponId, includeSight = true, ca
       cone.position.set(0, 0, -0.78);
       const coneWire = wireCyl(0.002, 0.077, 0.254, 6, wireHex, 0, 0, -0.78, -Math.PI / 2, 0.92);
       const back = cyl(0.074, 0.032, 0.14, 6, darkMetalMat, 0, 0, -0.6);
-      const warheadRing = new THREE.Mesh(geoTorus(0.075, 0.007, 6, 6), accentGlowMat);
+      const warheadRing = new THREE.Mesh(geoTorus(0.075, 0.007, 6, 6), brassMat);
       warheadRing.position.set(0, 0, -0.66);
-      const fuse = cyl(0.009, 0.022, 0.095, 6, chalkGlowMat, 0, 0, -0.92);
+      const fuse = cyl(0.009, 0.022, 0.095, 6, steelBarrelMat, 0, 0, -0.92);
       for (let f = 0; f < 4; f++) {
         const fin = box(0.145, 0.007, 0.064, darkMetalMat, 0, 0, -0.64);
         fin.rotation.z = (f / 4) * Math.PI;
@@ -1155,15 +1160,15 @@ export function buildWeaponViewmodel(weaponId: WeaponId, includeSight = true, ca
       break;
     }
     case 'railgun': {
-      // ARC-9 Vector Railgun (Tactical Crimson-Obsidian Singularity Ray Gun)
+      // M-90 Arc Welder Cannon (Gritty Salvaged Industrial Coilgun)
       g.add(box(0.092, 0.112, 0.36, camo.secondary, 0, -0.015, -0.18));
       g.add(wireBox(0.096, 0.116, 0.364, wireHex, 0, -0.015, -0.18, 0.86));
       g.add(box(0.076, 0.1, 0.22, camo.primary, 0, -0.025, 0.08));
       g.add(wireBox(0.08, 0.104, 0.224, wireHex, 0, -0.025, 0.08, 0.74));
-      g.add(box(0.096, 0.012, 0.24, accentGlowMat, 0, 0.028, -0.18));
+      g.add(box(0.096, 0.012, 0.24, brassMat, 0, 0.028, -0.18));
       g.add(buildTriggerAndGrip(-0.11, -0.06));
 
-      // Blazing Crimson-Chalk Singularity Energy Core Beam (mutated dynamically on charge)
+      // Warm Industrial Tungsten-Amber Arc Core (mutated dynamically on charge)
       const coreBeam = box(
         0.028,
         0.028,
@@ -1175,21 +1180,21 @@ export function buildWeaponViewmodel(weaponId: WeaponId, includeSight = true, ca
       );
       const topRail = box(0.066, 0.022, 0.68, camo.silver, 0, 0.042, -0.45);
       topRail.add(wireBox(0.07, 0.025, 0.684, wireHex, 0, 0, 0, 0.92));
-      topRail.add(box(0.018, 0.005, 0.64, chalkGlowMat, 0, -0.012, 0));
+      topRail.add(box(0.018, 0.005, 0.64, brassMat, 0, -0.012, 0));
 
       const bottomRail = box(0.066, 0.022, 0.68, camo.silver, 0, -0.032, -0.45);
       bottomRail.add(wireBox(0.07, 0.025, 0.684, wireHex, 0, 0, 0, 0.92));
-      bottomRail.add(box(0.018, 0.005, 0.64, chalkGlowMat, 0, 0.012, 0));
+      bottomRail.add(box(0.018, 0.005, 0.64, brassMat, 0, 0.012, 0));
 
-      // 4 Faceted Crimson Vector Accelerator Coils with Wireframe Cages
+      // 4 Rusted Industrial Accelerator Coils
       const coils: THREE.Mesh[] = [];
       for (let i = 0; i < 4; i++) {
         const cm = new THREE.MeshStandardMaterial({
-          color: 0x3b0b12,
+          color: 0x262b2f,
           emissive: RAILGUN_SIM_VFX.chargeBaseHex,
-          emissiveIntensity: 0.55,
-          metalness: 0.74,
-          roughness: 0.26,
+          emissiveIntensity: 0.35,
+          metalness: 0.78,
+          roughness: 0.44,
         });
         const coil = box(0.106, 0.096, 0.036, cm, 0, 0.005, -0.26 - i * 0.14);
         coil.add(wireBox(0.112, 0.102, 0.04, wireHex, 0, 0, 0, 0.92));
@@ -1680,6 +1685,32 @@ export function buildWeaponViewmodel(weaponId: WeaponId, includeSight = true, ca
       muzzleZ = -0.82;
       break;
     }
+  }
+
+  // Strip wireframe cages & add weathered survival-horror bandage/tape & soot details on realistic firearms (meme weapons stay silly!)
+  if (!isMeme && camoId === 'default') {
+    const toRemove: THREE.Object3D[] = [];
+    g.traverse((obj) => {
+      if ((obj as THREE.LineSegments).isLineSegments) {
+        toRemove.push(obj);
+      }
+    });
+    for (const lineObj of toRemove) {
+      lineObj.parent?.remove(lineObj);
+    }
+    // Weathered cloth wrap & stained grip tape across receiver/foregrip for scavenged survival-horror look
+    const clothWrapMat = getSharedMat('mat:horror_cloth_wrap', () =>
+      new THREE.MeshStandardMaterial({ color: 0x6b6456, roughness: 0.96, metalness: 0.02 })
+    );
+    const driedBloodMat = getSharedMat('mat:horror_weapon_blood', () =>
+      new THREE.MeshStandardMaterial({ color: 0x4f1212, roughness: 0.58, metalness: 0.08 })
+    );
+    const isHandgun = weaponId === 'p17' || weaponId === 'deagle';
+    const wrapBand1 = box(isHandgun ? 0.046 : 0.072, isHandgun ? 0.014 : 0.018, 0.026, clothWrapMat, 0, isHandgun ? -0.095 : -0.005, isHandgun ? 0.048 : -0.22);
+    wrapBand1.rotation.x = isHandgun ? -0.22 : 0.14;
+    const wrapBand2 = box(isHandgun ? 0.047 : 0.074, isHandgun ? 0.012 : 0.016, 0.018, driedBloodMat, 0.001, isHandgun ? -0.112 : -0.008, isHandgun ? 0.052 : -0.195);
+    wrapBand2.rotation.x = isHandgun ? -0.22 : -0.12;
+    g.add(wrapBand1, wrapBand2);
   }
 
   const skinKit = attachWeaponSkinKit(g, weaponId, camoId, camo);
@@ -2446,480 +2477,644 @@ function getWireLineMat(hex: number, opacity = 0.92): THREE.LineBasicMaterial {
 export function buildZombieMesh(typeKey: ZombieTypeKey, mapStage: MapStage = 1): ZombieRig {
   const cfg = ZOMBIE_TYPES[typeKey];
   const spec = SPECTER_VISUAL_SPECS[typeKey];
-  const sector = SECTOR_SIM_THEMES[mapStage] ?? SECTOR_SIM_THEMES[1];
   const group = new THREE.Group();
   const glowSacs: THREE.Object3D[] = [];
+  const isShadowStalker = typeKey === 'leaper';
 
-  // Per-specter materials (isolated so hit flashes never tint neighboring specters)
+  // Per-entity decaying cadaverous skin & blood-soaked tattered clothing materials (isolated for hit flashes)
   const hullMat = new THREE.MeshStandardMaterial({
     map: getSpecterHullTexture(spec.hullHex, spec.wireHex),
-    color: 0xffffff,
-    roughness: 0.74,
-    metalness: 0.28,
+    color: isShadowStalker ? 0x161b1f : 0xf4efe8,
+    roughness: isShadowStalker ? 0.96 : 0.84,
+    metalness: 0.05,
   });
+  const garmentBlood = typeKey === 'tank' || cfg.isBoss ? 0.85 : typeKey === 'healer' ? 0.65 : 0.62;
   const armorMat = new THREE.MeshStandardMaterial({
-    color: spec.armorHex,
-    roughness: 0.34,
-    metalness: 0.78,
+    map: getHorrorGarmentTexture(spec.armorHex, garmentBlood),
+    color: 0xffffff,
+    roughness: 0.88,
+    metalness: cfg.isBoss || typeKey === 'tank' ? 0.34 : 0.08,
   });
   const hitMaterials: THREE.MeshStandardMaterial[] = [hullMat, armorMat];
 
-  // Shared wireframe, emissive core, and pixel-mask materials
-  const wireMat = getWireLineMat(spec.wireHex, 0.95);
-  const wireGhostMat = getWireLineMat(spec.wireHex, 0.55);
-  const sectorWireMat = getWireLineMat(sector.accentHex, 0.85);
-  const chalkWireMat = getWireLineMat(0xfdeaea, 0.78);
-  const darkChromeMat = getSharedMat('sp:chrome', () =>
-    new THREE.MeshStandardMaterial({ color: 0x1a1012, roughness: 0.22, metalness: 0.9 })
+  // Shared organic horror materials (sunken black sockets, coagulated blood, stained teeth, rusted iron, soaked gauze)
+  const socketMat = getSharedMat('hor:socket', () =>
+    new THREE.MeshBasicMaterial({ color: 0x040506 })
   );
-  const coreShaderMat = getZombieEyeShaderMaterial(mapStage, spec.coreHex, !!cfg.isBoss);
-  const coreBasicMat = getSharedMat(`sp:core:${spec.coreHex}`, () =>
+  const darkHairMat = getSharedMat('hor:hair', () =>
+    new THREE.MeshStandardMaterial({ color: 0x111210, roughness: 0.96, metalness: 0.02 })
+  );
+  const rustedIronMat = getSharedMat('hor:rustIron', () =>
+    new THREE.MeshStandardMaterial({ color: 0x2a221d, roughness: 0.72, metalness: 0.72 })
+  );
+  const ironEdgeMat = getSharedMat('hor:ironEdge', () =>
+    new THREE.MeshStandardMaterial({ color: 0x5c5752, roughness: 0.42, metalness: 0.82 })
+  );
+  const darkRagMat = getSharedMat('hor:darkRag', () =>
+    new THREE.MeshStandardMaterial({
+      map: getHorrorGarmentTexture(0x181c1e, 0.45),
+      color: 0xffffff,
+      roughness: 0.94,
+      metalness: 0.04,
+    })
+  );
+  const paleClothMat = getSharedMat('hor:paleCloth', () =>
+    new THREE.MeshStandardMaterial({
+      map: getHorrorGarmentTexture(0x9a9c90, 0.52),
+      color: 0xffffff,
+      roughness: 0.92,
+      metalness: 0.02,
+    })
+  );
+  const freshBloodMat = getSharedMat('hor:freshBlood', () =>
+    new THREE.MeshStandardMaterial({
+      color: 0x7c0a0e,
+      emissive: 0x220203,
+      roughness: 0.16,
+      metalness: 0.18,
+    })
+  );
+  const coagulatedMat = getSharedMat('hor:coagBlood', () =>
+    new THREE.MeshStandardMaterial({
+      color: 0x3b0608,
+      roughness: 0.28,
+      metalness: 0.14,
+    })
+  );
+  const stainedBoneMat = getSharedMat('hor:stainedBone', () =>
+    new THREE.MeshStandardMaterial({ color: 0xc9beaa, roughness: 0.52, metalness: 0.06 })
+  );
+  const eyeGlintMat = getSharedMat(`hor:eye:${spec.coreHex}`, () =>
     new THREE.MeshBasicMaterial({ color: spec.coreHex, toneMapped: false })
   );
-  const sectorGlowMat = getSharedMat(`sp:secGlow:${sector.accentHex}`, () =>
-    new THREE.MeshBasicMaterial({ color: sector.accentHex, toneMapped: false })
+  const bileMat = getSharedMat('hor:bile', () =>
+    new THREE.MeshStandardMaterial({
+      color: 0x7b933e,
+      emissive: 0x364912,
+      emissiveIntensity: 0.55,
+      roughness: 0.22,
+      metalness: 0.06,
+    })
   );
-  const maskTex = getSpecterPixelMaskTexture(typeKey, mapStage);
-  const pixelMaskMat = getSharedMat(`sp:mask:${typeKey}:${mapStage}`, () =>
-    new THREE.MeshBasicMaterial({ map: maskTex, toneMapped: false })
+  const spectralSageMat = getSharedMat('hor:sageWisp', () =>
+    new THREE.MeshBasicMaterial({ color: 0x6ea88c, transparent: true, opacity: 0.72, toneMapped: false })
   );
 
-  // Archetype proportions (distinct silhouettes across all 9 classes)
-  let torsoW = 0.54, torsoH = 0.74, torsoD = 0.34, torsoTilt = 0.08;
-  let headScale = 1.04, armLen = 0.7, armThick = 0.105, armX = 0.42;
-  let legLen = 0.76, legThick = 0.12, legX = 0.17;
+  // Archetype proportions (unsettling, immediately distinct horror silhouettes)
+  let torsoW = 0.48, torsoH = 0.76, torsoD = 0.29, torsoTilt = 0.16;
+  let headScale = 1.0, armLen = 0.78, armThick = 0.082, armX = 0.36;
+  let legLen = 0.8, legThick = 0.098, legX = 0.155;
 
   if (typeKey === 'sprinter') {
-    torsoW = 0.44; torsoH = 0.72; torsoD = 0.28; torsoTilt = 0.34;
-    headScale = 0.96; armLen = 0.84; armThick = 0.088; armX = 0.34; legLen = 0.82; legThick = 0.105; legX = 0.15;
+    // Hollow Runner: hyper-gaunt starved predator hunched steeply forward
+    torsoW = 0.37; torsoH = 0.74; torsoD = 0.23; torsoTilt = 0.42;
+    headScale = 0.94; armLen = 0.94; armThick = 0.066; armX = 0.29; legLen = 0.86; legThick = 0.084; legX = 0.14;
   } else if (typeKey === 'spitter') {
-    torsoW = 0.76; torsoH = 0.76; torsoD = 0.52; torsoTilt = -0.05;
-    headScale = 1.08; armLen = 0.66; armThick = 0.1; armX = 0.5; legLen = 0.7; legThick = 0.135; legX = 0.21;
+    // Bile Wretch: swollen asymmetrical diseased torso
+    torsoW = 0.74; torsoH = 0.76; torsoD = 0.52; torsoTilt = 0.08;
+    headScale = 1.04; armLen = 0.7; armThick = 0.088; armX = 0.48; legLen = 0.74; legThick = 0.122; legX = 0.2;
   } else if (typeKey === 'healer') {
-    torsoW = 0.56; torsoH = 0.78; torsoD = 0.36; torsoTilt = 0.03;
-    headScale = 1.1; armThick = 0.11; armX = 0.44;
+    // Ward Nurse: eerie stiff-backed asylum silhouette
+    torsoW = 0.44; torsoH = 0.78; torsoD = 0.27; torsoTilt = 0.04;
+    headScale = 0.98; armLen = 0.76; armThick = 0.074; armX = 0.34;
   } else if (typeKey === 'leaper') {
-    torsoW = 0.48; torsoH = 0.66; torsoD = 0.36; torsoTilt = 0.44;
-    headScale = 0.98; armLen = 0.9; armThick = 0.092; armX = 0.38; legLen = 0.78; legThick = 0.115; legX = 0.18;
+    // Shadow Stalker: desiccated spider-limbed nightmare crouched low
+    torsoW = 0.4; torsoH = 0.68; torsoD = 0.26; torsoTilt = 0.48;
+    headScale = 0.96; armLen = 1.02; armThick = 0.068; armX = 0.33; legLen = 0.84; legThick = 0.09; legX = 0.165;
   } else if (typeKey === 'tank') {
-    torsoW = 0.96; torsoH = 0.9; torsoD = 0.62; torsoTilt = 0.12;
-    headScale = 1.02; armLen = 0.88; armThick = 0.19; armX = 0.68; legThick = 0.185; legX = 0.26;
+    // Butcher Husk: towering wide-shouldered abattoir corpse
+    torsoW = 0.88; torsoH = 0.94; torsoD = 0.56; torsoTilt = 0.15;
+    headScale = 1.04; armLen = 0.92; armThick = 0.155; armX = 0.62; legThick = 0.16; legX = 0.24;
   } else if (cfg.isBoss) {
-    torsoW = 0.92; torsoH = 0.96; torsoD = 0.58; torsoTilt = 0.1;
-    headScale = 1.18; armLen = 0.92; armThick = 0.175; armX = 0.66; legLen = 0.8; legThick = 0.175; legX = 0.25;
+    torsoW = 0.88; torsoH = 1.0; torsoD = 0.54; torsoTilt = 0.12;
+    headScale = 1.18; armLen = 0.98; armThick = 0.15; armX = 0.63; legLen = 0.86; legThick = 0.158; legX = 0.24;
   }
 
-  // 1. Faceted Obsidian Core Torso + Outer Wireframe Glitch Shell + Glowing Data Core
+  // 1. Articulated Torso Group (allows hunched breathing, shoulder twist, staggering, and lunge pitch!)
   const torso = new THREE.Group();
-  torso.position.set(0, 1.22, 0);
+  torso.position.set(0, 1.06, 0);
   torso.rotation.x = torsoTilt;
   group.add(torso);
 
-  const upperCore = new THREE.Mesh(geoCyl(torsoW * 0.62, torsoW * 0.42, torsoH * 0.68, 6), hullMat);
-  upperCore.scale.set(1, 1, torsoD / (torsoW * 0.95));
-  upperCore.position.y = torsoH * 0.08;
-  upperCore.castShadow = true;
-  torso.add(upperCore);
-
-  // Outer hovering wireframe torso cage (slightly larger & subtly skewed for glitch-specter aesthetic)
-  const torsoWire = new THREE.LineSegments(
-    geoEdgesBox(torsoW * 1.12, torsoH * 0.78, torsoD * 1.18),
-    wireMat
-  );
-  torsoWire.position.set(0, torsoH * 0.06, 0);
-  torsoWire.rotation.z = typeKey === 'shambler' ? 0.06 : 0;
-  torso.add(torsoWire);
-
-  // Secondary offset glitch echo wireframe frame
-  const torsoEchoWire = new THREE.LineSegments(
-    geoEdgesBox(torsoW * 1.24, torsoH * 0.62, torsoD * 1.26),
-    wireGhostMat
-  );
-  torsoEchoWire.position.set(0.03, torsoH * 0.1, -0.02);
-  torso.add(torsoEchoWire);
-
-  // Angular armored chest plates + dark chrome spine column
-  const chestPlate = box(torsoW * 0.86, torsoH * 0.38, torsoD * 0.96, armorMat, 0, torsoH * 0.14, 0.02);
-  torso.add(chestPlate);
-  const spineCore = new THREE.Mesh(geoCyl(0.08, 0.065, torsoH * 0.72, 6), darkChromeMat);
-  spineCore.position.set(0, -torsoH * 0.18, -0.02);
-  torso.add(spineCore);
-
-  // Pelvis vector anchor block
-  const pelvis = box(torsoW * 0.68, 0.18, torsoD * 0.78, armorMat, 0, -torsoH * 0.48, 0);
-  const pelvisWire = new THREE.LineSegments(geoEdgesBox(torsoW * 0.74, 0.21, torsoD * 0.84), wireMat);
-  pelvis.add(pelvisWire);
+  // Pelvis & ragged torn garment strips
+  const pelvis = new THREE.Mesh(geoCyl(torsoW * 0.44, torsoW * 0.46, 0.22, 8), darkRagMat);
+  pelvis.scale.set(1, 1, (torsoD * 0.85) / (torsoW * 0.82));
+  pelvis.position.y = -0.14;
   torso.add(pelvis);
 
-  // Exposed pulsing octahedron chest core
-  const chestCoreHolder = new THREE.Group();
-  chestCoreHolder.position.set(0, torsoH * 0.12, torsoD * 0.56);
-  const chestCore = new THREE.Mesh(geoOcta(cfg.isBoss ? 0.19 : 0.11, 0), coreShaderMat);
-  chestCore.add(new THREE.LineSegments(geoEdgesOcta(cfg.isBoss ? 0.24 : 0.145, 0), chalkWireMat));
-  chestCoreHolder.add(chestCore);
-  if (cfg.isBoss || typeKey === 'tank') {
-    chestCoreHolder.add(createBloomHalo(BLOOM_TEXTURES[spec.haloKey], cfg.isBoss ? 1.55 : 0.85, 0.65));
-  }
-  torso.add(chestCoreHolder);
-  if (typeKey !== 'boss_necromancer' && typeKey !== 'healer') {
-    glowSacs.push(chestCoreHolder);
+  // Upper ribcage / hunched chest + swollen belly or gaunt sunken waist
+  const upperBodyMesh = new THREE.Mesh(geoCyl(torsoW * 0.58, torsoW * 0.37, torsoH * 0.72, 9), armorMat);
+  upperBodyMesh.scale.set(1, 1, torsoD / (torsoW * 0.82));
+  upperBodyMesh.position.y = torsoH * 0.28;
+  upperBodyMesh.castShadow = true;
+  torso.add(upperBodyMesh);
+
+  // Tattered hanging blood-soaked cloth strips around hips
+  for (let t = 0; t < 5; t++) {
+    const a = (t / 5) * Math.PI * 2 + 0.3;
+    const strip = box(0.11, 0.28 + (t % 2) * 0.08, 0.025, t % 2 === 0 ? armorMat : darkRagMat);
+    strip.position.set(Math.sin(a) * torsoW * 0.44, -0.22, Math.cos(a) * torsoD * 0.44);
+    strip.rotation.y = a;
+    strip.rotation.x = 0.14;
+    torso.add(strip);
   }
 
-  // Hovering angular shoulder pylons with wireframe rims
-  [-1, 1].forEach((side) => {
-    const sh = box(torsoW * 0.28, 0.16, torsoD * 0.86, armorMat, side * (torsoW * 0.56), torsoH * 0.32, 0);
-    sh.rotation.z = -side * 0.26;
-    sh.add(new THREE.LineSegments(geoEdgesBox(torsoW * 0.31, 0.19, torsoD * 0.92), wireMat));
-    torso.add(sh);
+  // Hunched upper back / twisted trapezius hump & exposed sinewy neck
+  const hunch = new THREE.Mesh(geoSphere(torsoW * 0.36, 8, 6), armorMat);
+  hunch.scale.set(1.1, 0.72, 0.85);
+  hunch.position.set(0, torsoH * 0.56, -torsoD * 0.22);
+  torso.add(hunch);
+
+  const neck = new THREE.Mesh(geoCyl(0.082, 0.125, 0.2, 7), hullMat);
+  neck.position.set(0, torsoH * 0.68, 0.04);
+  neck.rotation.x = 0.18;
+  torso.add(neck);
+  // Exposed dark neck tendons & jugular wound
+  [-0.042, 0.042].forEach((nx) => {
+    const tendon = new THREE.Mesh(geoCyl(0.014, 0.018, 0.18, 5), coagulatedMat);
+    tendon.position.set(nx, torsoH * 0.66, 0.085);
+    torso.add(tendon);
   });
 
-  // 2. Tactical Glitch Head Assembly with Crisp Pixel-Art Visor Mask (headMesh.userData.isHead = true)
-  const headW = 0.37 * headScale;
-  const headH = 0.37 * headScale;
-  const headD = 0.35 * headScale;
-  const head = new THREE.Mesh(geoBox(headW, headH, headD), hullMat);
+  // Open Torn Chest Cavity with Glossy Dark Viscera & Curved Individual Ribs
+  if (!isShadowStalker) {
+    const cavity = new THREE.Mesh(geoSphere(torsoW * 0.32, 8, 6), coagulatedMat);
+    cavity.scale.set(1.0, 1.12, 0.36);
+    cavity.position.set(0, torsoH * 0.28, torsoD * 0.39);
+    torso.add(cavity);
+
+    // Glistening exposed organs / heart mass inside chest wound
+    const organL = new THREE.Mesh(geoSphere(torsoW * 0.15, 7, 5), freshBloodMat);
+    organL.position.set(-torsoW * 0.08, torsoH * 0.29, torsoD * 0.44);
+    const organR = new THREE.Mesh(geoSphere(torsoW * 0.12, 6, 5), wetGoreMat);
+    organR.position.set(torsoW * 0.1, torsoH * 0.22, torsoD * 0.44);
+    torso.add(organL, organR);
+
+    // 4 curved individual stained ribs framing the chest gash
+    for (let r = 0; r < 4; r++) {
+      const ry = torsoH * 0.42 - r * 0.072;
+      [-1, 1].forEach((side) => {
+        const rib = new THREE.Mesh(geoCyl(0.014, 0.011, torsoW * 0.26, 5), stainedBoneMat);
+        rib.rotation.z = Math.PI / 2 - side * 0.24;
+        rib.rotation.y = side * 0.32;
+        rib.position.set(side * torsoW * 0.15, ry, torsoD * 0.46);
+        torso.add(rib);
+      });
+    }
+
+    // Wet blood smear running down abdomen from chest wound
+    const bellyBlood = box(torsoW * 0.36, torsoH * 0.28, 0.025, freshBloodMat, 0, torsoH * 0.02, torsoD * 0.42);
+    torso.add(bellyBlood);
+  }
+
+  // Bony shoulders / protruding clavicles
+  [-1, 1].forEach((side) => {
+    const sh = new THREE.Mesh(geoSphere(torsoW * 0.24, 7, 6), armorMat);
+    sh.scale.set(1.15, 0.78, 0.92);
+    sh.position.set(side * (torsoW * 0.54), torsoH * 0.52, 0.02);
+    torso.add(sh);
+    if (!isShadowStalker) {
+      const collarBone = new THREE.Mesh(geoCyl(0.015, 0.012, torsoW * 0.34, 5), stainedBoneMat);
+      collarBone.rotation.z = Math.PI / 2 - side * 0.18;
+      collarBone.position.set(side * torsoW * 0.26, torsoH * 0.56, torsoD * 0.36);
+      torso.add(collarBone);
+    }
+  });
+
+  // 2. Terrifying Sculpted Horror Skull/Head + Hinged Articulated Jaw + Jagged Teeth (attached to torso!)
+  const headR = 0.19 * headScale;
+  const head = new THREE.Mesh(geoSphere(headR, 12, 10), hullMat);
+  head.scale.set(0.86, 1.14, 0.96);
   head.position.set(
     0,
-    typeKey === 'leaper' ? 1.72 : typeKey === 'tank' ? 1.82 : 1.86,
-    typeKey === 'leaper' ? 0.22 : typeKey === 'sprinter' ? 0.14 : 0.04
+    torsoH * 0.86 + (typeKey === 'leaper' ? -0.05 : 0.02),
+    typeKey === 'leaper' ? 0.16 : typeKey === 'sprinter' ? 0.12 : 0.06
   );
   head.castShadow = true;
   head.userData.isHead = true;
-  group.add(head);
+  torso.add(head);
 
-  // Floating neck data conduit connecting torso to head
-  const neckPrism = new THREE.Mesh(geoOcta(0.075 * headScale, 0), coreBasicMat);
-  neckPrism.position.set(0, -headH * 0.62, 0);
-  head.add(neckPrism);
+  // Heavy furrowed brow ridge, sunken cheekbones & crooked gaunt nose
+  const browRidge = box(headR * 1.48, headR * 0.24, headR * 0.42, hullMat, 0, headR * 0.28, headR * 0.72);
+  browRidge.userData.isHead = true;
+  const noseBridge = new THREE.Mesh(geoCone(headR * 0.14, headR * 0.38, 4), hullMat);
+  noseBridge.position.set(0, -headR * 0.06, headR * 0.92);
+  noseBridge.rotation.x = Math.PI * 0.42;
+  noseBridge.userData.isHead = true;
+  const noseCavity = box(headR * 0.18, headR * 0.16, headR * 0.1, socketMat, 0, -headR * 0.18, headR * 0.9);
+  noseCavity.userData.isHead = true;
+  head.add(browRidge, noseBridge, noseCavity);
 
-  // Outer wireframe head shell (slightly expanded for holographic containment look)
-  const headCage = new THREE.LineSegments(
-    geoEdgesBox(headW * 1.18, headH * 1.18, headD * 1.18),
-    wireMat
-  );
-  head.add(headCage);
-
-  // Second glitch-shifted thin wireframe box around head
-  const headGlitchFrame = new THREE.LineSegments(
-    geoEdgesBox(headW * 1.28, headH * 0.72, headD * 1.24),
-    wireGhostMat
-  );
-  headGlitchFrame.position.set(0.02 * headScale, 0.03 * headScale, 0);
-  head.add(headGlitchFrame);
-
-  // Angular armored brow & side ear-fins
-  const headCrest = box(headW * 0.92, 0.065 * headScale, headD * 1.06, armorMat, 0, headH * 0.52, 0.01);
-  head.add(headCrest);
   [-1, 1].forEach((side) => {
-    const ear = box(0.04 * headScale, 0.18 * headScale, 0.16 * headScale, armorMat, side * (headW * 0.54), 0.02 * headScale, -0.02);
-    ear.add(new THREE.LineSegments(geoEdgesBox(0.048 * headScale, 0.2 * headScale, 0.18 * headScale), wireMat));
-    head.add(ear);
+    // Sunken zygomatic cheekbone & hollow temple
+    const cheek = new THREE.Mesh(geoSphere(headR * 0.28, 7, 6), hullMat);
+    cheek.scale.set(0.8, 0.65, 0.75);
+    cheek.position.set(side * headR * 0.56, -headR * 0.16, headR * 0.52);
+    cheek.userData.isHead = true;
+    head.add(cheek);
+
+    // Deep recessed hollow black eye socket with bruised blood-stained rim & pinpoint eerie eye glint
+    const bruisedRim = new THREE.Mesh(geoSphere(headR * 0.29, 7, 6), coagulatedMat);
+    bruisedRim.scale.set(1.08, 0.85, 0.32);
+    bruisedRim.position.set(side * headR * 0.36, headR * 0.08, headR * 0.77);
+    bruisedRim.userData.isHead = true;
+
+    const socket = new THREE.Mesh(geoSphere(headR * 0.23, 7, 6), socketMat);
+    socket.scale.set(1.02, 0.78, 0.52);
+    socket.position.set(side * headR * 0.36, headR * 0.08, headR * 0.83);
+    socket.userData.isHead = true;
+
+    const pupil = new THREE.Mesh(geoSphere(headR * (cfg.isBoss ? 0.092 : 0.064), 6, 5), eyeGlintMat);
+    pupil.position.set(side * headR * 0.36, headR * 0.08, headR * 0.92);
+    pupil.userData.isHead = true;
+    head.add(bruisedRim, socket, pupil);
+
+    // Dark blood tears streaking down from sockets
+    if (!isShadowStalker) {
+      const tear = box(headR * 0.07, headR * 0.42, headR * 0.05, freshBloodMat, side * headR * 0.36, -headR * 0.16, headR * 0.82);
+      tear.userData.isHead = true;
+      head.add(tear);
+    }
   });
 
-  // Luminous Pixel-Art Visor Mask Plate mounted cleanly on the front face
-  const maskPlane = new THREE.Mesh(geoPlane(headW * 0.88, headH * 0.88), pixelMaskMat);
-  maskPlane.position.set(0, 0, headD * 0.5 + 0.008);
-  maskPlane.userData.isHead = true;
-  head.add(maskPlane);
+  // Upper gaping mouth cavity + 4 jagged upper fangs
+  const upperMouth = box(headR * 0.86, headR * 0.42, headR * 0.44, socketMat, 0, -headR * 0.46, headR * 0.58);
+  upperMouth.userData.isHead = true;
+  head.add(upperMouth);
+  for (let f = 0; f < 4; f++) {
+    const fx = (-0.32 + f * 0.215) * headR;
+    const fang = new THREE.Mesh(geoCone(headR * 0.065, headR * 0.22, 4), isShadowStalker ? socketMat : stainedBoneMat);
+    fang.rotation.x = Math.PI;
+    fang.position.set(fx, -headR * 0.44, headR * 0.82);
+    fang.userData.isHead = true;
+    head.add(fang);
+  }
 
-  // Subtle visor bloom aura
-  const visorHalo = createBloomHalo(BLOOM_TEXTURES[spec.haloKey], cfg.isBoss ? 0.74 : 0.36, cfg.isBoss ? 0.62 : 0.45);
-  visorHalo.position.set(0, 0.01 * headScale, headD * 0.5 + 0.06);
-  head.add(visorHalo);
+  // Hinged Articulated Lower Jaw (`jawMesh` snaps open/trembles in animation loop!)
+  const jawMesh = new THREE.Group();
+  jawMesh.position.set(0, -headR * 0.52, headR * 0.18);
+  jawMesh.userData.isHead = true;
+  const jawBone = box(headR * 0.94, headR * 0.34, headR * 0.84, hullMat, 0, -headR * 0.18, headR * 0.32);
+  jawBone.userData.isHead = true;
+  jawMesh.add(jawBone);
+  if (!isShadowStalker) {
+    // 4 lower jagged teeth + blood-drenched chin & dripping gore strings
+    for (let f = 0; f < 4; f++) {
+      const fx = (-0.28 + f * 0.19) * headR;
+      const tooth = new THREE.Mesh(geoCone(headR * 0.055, headR * 0.18, 4), stainedBoneMat);
+      tooth.position.set(fx, 0.01, headR * 0.64);
+      tooth.userData.isHead = true;
+      jawMesh.add(tooth);
+    }
+    const bloodChin = box(headR * 0.72, headR * 0.26, headR * 0.24, freshBloodMat, 0, -headR * 0.28, headR * 0.64);
+    bloodChin.userData.isHead = true;
+    const goreDripL = new THREE.Mesh(geoCyl(0.01, 0.005, headR * 0.42, 4), freshBloodMat);
+    goreDripL.position.set(-headR * 0.18, -headR * 0.46, headR * 0.68);
+    const goreDripR = new THREE.Mesh(geoCyl(0.009, 0.004, headR * 0.34, 4), freshBloodMat);
+    goreDripR.position.set(headR * 0.22, -headR * 0.42, headR * 0.66);
+    jawMesh.add(bloodChin, goreDripL, goreDripR);
+  }
+  head.add(jawMesh);
 
-  // 3. Floating Segmented Glitch Arms with Glowing Energy Joints & Wireframe Sleeves
-  const buildGlitchArm = (isLeft: boolean) => {
+  // Sparse matted hair / scalp scar ridges (non-boss humanoid zombies)
+  if (!cfg.isBoss && typeKey !== 'healer' && !isShadowStalker) {
+    for (let h = 0; h < 4; h++) {
+      const tuft = box(headR * 0.36, headR * 0.16, headR * 0.56, darkHairMat);
+      tuft.position.set(((h % 2) * 2 - 1) * headR * 0.36, headR * 0.86 - (h > 1 ? headR * 0.22 : 0), -headR * 0.26);
+      tuft.rotation.set(-0.22, 0, ((h % 2) * 2 - 1) * 0.32);
+      tuft.userData.isHead = true;
+      head.add(tuft);
+    }
+  }
+
+  // 3. Articulated Multi-Jointed Undead Arms (`arm` -> `forearm`) with Blood-Drenched Claws!
+  const buildUndeadArm = (isLeft: boolean) => {
     const side = isLeft ? -1 : 1;
     const arm = new THREE.Group();
-    arm.position.set(side * armX, 1.28, 0.2);
-    arm.rotation.x = -Math.PI / 2.25;
+    arm.position.set(side * armX, torsoH * 0.46, 0.06);
 
-    const jointTop = new THREE.Mesh(geoOcta(armThick * 0.75, 0), coreBasicMat);
-    jointTop.position.y = armLen * 0.24;
+    const upper = new THREE.Mesh(geoCyl(armThick * 0.94, armThick * 0.72, armLen * 0.46, 7), armorMat);
+    upper.position.y = -armLen * 0.22;
+    const tornCuff = new THREE.Mesh(geoCyl(armThick * 0.86, armThick * 0.96, 0.08, 6), darkRagMat);
+    tornCuff.position.y = -armLen * 0.42;
 
-    const upper = box(armThick * 1.5, armLen * 0.44, armThick * 1.5, hullMat, 0, 0.02, 0);
-    upper.add(new THREE.LineSegments(geoEdgesBox(armThick * 1.72, armLen * 0.48, armThick * 1.72), wireMat));
+    const forearm = new THREE.Group();
+    forearm.position.set(0, -armLen * 0.45, 0);
 
-    const elbowNode = new THREE.Mesh(geoOcta(armThick * 0.62, 0), coreBasicMat);
-    elbowNode.position.set(0, -armLen * 0.24, 0.02);
+    const elbow = new THREE.Mesh(geoSphere(armThick * 0.72, 6, 5), hullMat);
+    const lowerArm = new THREE.Mesh(geoCyl(armThick * 0.68, armThick * 0.48, armLen * 0.46, 7), hullMat);
+    lowerArm.position.y = -armLen * 0.23;
+    // Dried blood stain soaking forearms & wrists
+    const bloodSleeve = new THREE.Mesh(
+      geoCyl(armThick * 0.58, armThick * 0.52, armLen * 0.22, 6),
+      isShadowStalker ? socketMat : freshBloodMat
+    );
+    bloodSleeve.position.y = -armLen * 0.36;
 
-    const forearm = box(armThick * 1.25, armLen * 0.46, armThick * 1.25, armorMat, 0, -armLen * 0.48, 0.04);
-    forearm.rotation.x = 0.16;
-    forearm.add(new THREE.LineSegments(geoEdgesBox(armThick * 1.48, armLen * 0.5, armThick * 1.48), wireMat));
-
-    // Twin jagged wireframe claw prongs
-    [-0.036, 0.036].forEach((cx) => {
-      const prong = new THREE.Mesh(geoCone(0.018, 0.13, 4), coreBasicMat);
-      prong.position.set(cx, -armLen * 0.28, 0.03);
-      prong.rotation.x = Math.PI + 0.32;
-      forearm.add(prong);
+    const hand = box(armThick * 1.15, armThick * 1.18, armThick * 0.52, isShadowStalker ? socketMat : freshBloodMat, 0, -armLen * 0.49, 0.02);
+    // 4 splayed curved bony claws coated in blood
+    [-0.036, -0.012, 0.012, 0.036].forEach((fx, idx) => {
+      const claw = new THREE.Mesh(
+        geoCone(0.011, idx === 1 || idx === 2 ? 0.14 : 0.115, 4),
+        isShadowStalker ? socketMat : freshBloodMat
+      );
+      claw.position.set(fx, -armThick * 1.05, 0.018);
+      claw.rotation.x = Math.PI + 0.34;
+      claw.rotation.z = fx * 2.2;
+      hand.add(claw);
     });
 
-    arm.add(jointTop, upper, elbowNode, forearm);
-    return arm;
+    forearm.add(elbow, lowerArm, bloodSleeve, hand);
+    arm.add(upper, tornCuff, forearm);
+    return { arm, forearm };
   };
-  const leftArm = buildGlitchArm(true);
-  const rightArm = buildGlitchArm(false);
-  group.add(leftArm, rightArm);
+  const leftArmRig = buildUndeadArm(true);
+  const rightArmRig = buildUndeadArm(false);
+  const leftArm = leftArmRig.arm;
+  const rightArm = rightArmRig.arm;
+  const leftForearm = leftArmRig.forearm;
+  const rightForearm = rightArmRig.forearm;
+  torso.add(leftArm, rightArm);
 
-  // 4. Floating Segmented Glitch Legs & Grounded Angular Boots
-  const buildGlitchLeg = (isLeft: boolean) => {
+  // 4. Articulated Multi-Jointed Shambling Legs (`leg` -> `shin`)
+  const buildUndeadLeg = (isLeft: boolean) => {
     const side = isLeft ? -1 : 1;
     const leg = new THREE.Group();
-    leg.position.set(side * legX, 0.42, 0);
+    leg.position.set(side * legX, 0.88, 0);
 
-    const thigh = box(legThick * 1.45, legLen * 0.44, legThick * 1.45, hullMat, 0, legLen * 0.12, 0);
-    thigh.add(new THREE.LineSegments(geoEdgesBox(legThick * 1.65, legLen * 0.48, legThick * 1.65), wireMat));
+    const hip = new THREE.Mesh(geoSphere(legThick * 0.92, 6, 5), darkRagMat);
+    const thigh = new THREE.Mesh(geoCyl(legThick * 0.98, legThick * 0.78, legLen * 0.48, 7), darkRagMat);
+    thigh.position.y = -legLen * 0.24;
 
-    const kneeNode = new THREE.Mesh(geoOcta(legThick * 0.55, 0), coreBasicMat);
-    kneeNode.position.set(0, -legLen * 0.14, 0.02);
+    const shin = new THREE.Group();
+    shin.position.set(0, -legLen * 0.48, 0);
 
-    const shin = box(legThick * 1.2, legLen * 0.44, legThick * 1.25, armorMat, 0, -legLen * 0.33, -0.01);
-    shin.add(new THREE.LineSegments(geoEdgesBox(legThick * 1.4, legLen * 0.46, legThick * 1.45), wireGhostMat));
+    const knee = new THREE.Mesh(geoSphere(legThick * 0.76, 6, 5), isShadowStalker ? socketMat : hullMat);
+    const calf = new THREE.Mesh(geoCyl(legThick * 0.74, legThick * 0.56, legLen * 0.46, 7), hullMat);
+    calf.position.y = -legLen * 0.23;
+    const shinWound = box(legThick * 0.55, legLen * 0.2, legThick * 0.42, freshBloodMat, 0, -legLen * 0.16, legThick * 0.45);
+    const boot = box(legThick * 1.38, 0.11, legThick * 2.15, darkLeatherMat, 0, -legLen * 0.46, 0.048);
 
-    const boot = box(legThick * 1.5, 0.13, legThick * 2.1, darkChromeMat, 0, -0.355, 0.05);
-    boot.add(new THREE.LineSegments(geoEdgesBox(legThick * 1.56, 0.14, legThick * 2.16), wireMat));
-
-    leg.add(thigh, kneeNode, shin, boot);
-    return leg;
+    shin.add(knee, calf, shinWound, boot);
+    leg.add(hip, thigh, shin);
+    return { leg, shin };
   };
-  const leftLeg = buildGlitchLeg(true);
-  const rightLeg = buildGlitchLeg(false);
+  const leftLegRig = buildUndeadLeg(true);
+  const rightLegRig = buildUndeadLeg(false);
+  const leftLeg = leftLegRig.leg;
+  const rightLeg = rightLegRig.leg;
+  const leftShin = leftLegRig.shin;
+  const rightShin = rightLegRig.shin;
   group.add(leftLeg, rightLeg);
 
-  // 5. Archetype-Specific Wireframe & Glitch Silhouette Geometry (All 9 Classes)
+  // 5. Archetype-Specific Terrifying Horror Silhouette Details (All 9 Classes)
   if (typeKey === 'shambler') {
-    // Glitch Stalker: tilted floating wireframe rib-ring & asymmetric data-spike
-    const glitchRing = new THREE.LineSegments(geoEdgesCyl(torsoW * 0.72, torsoW * 0.72, 0.12, 6), wireMat);
-    glitchRing.position.set(0, torsoH * 0.1, 0);
-    glitchRing.rotation.z = 0.22;
-    torso.add(glitchRing);
-    const backShard = new THREE.Mesh(geoCone(0.05, 0.44, 4), armorMat);
-    backShard.position.set(-0.12, torsoH * 0.34, -torsoD * 0.55);
-    backShard.rotation.set(-0.6, 0, 0.35);
-    torso.add(backShard);
+    // Corridor Shambler: ripped blood-soaked hospital sling bandage & rusted restraint manacle on wrist
+    const bandage = box(torsoW * 1.02, 0.11, torsoD * 0.98, paleClothMat, 0, torsoH * 0.36, 0);
+    bandage.rotation.z = 0.28;
+    torso.add(bandage);
+    const cuff = new THREE.Mesh(geoTorus(armThick * 0.78, 0.018, 5, 8), rustedIronMat);
+    cuff.rotation.x = Math.PI / 2;
+    cuff.position.y = -armLen * 0.4;
+    const chainLink = box(0.024, 0.16, 0.024, rustedIronMat, 0, -armLen * 0.48, -0.05);
+    rightForearm.add(cuff, chainLink);
   } else if (typeKey === 'sprinter') {
-    // Vector Dasher: swept aerodynamic dorsal fins & twin vector arm blades
-    for (let c = 0; c < 4; c++) {
-      const fin = new THREE.Mesh(geoCone(0.042, 0.28 - c * 0.03, 4), coreBasicMat);
-      fin.position.set(0, torsoH * 0.34 - c * 0.14, -torsoD * 0.56 - c * 0.02);
-      fin.rotation.x = -0.82;
-      torso.add(fin);
+    // Hollow Runner: razor-sharp exposed vertebrae spine erupting out of hunched back
+    for (let v = 0; v < 5; v++) {
+      const vertebra = new THREE.Mesh(geoCone(0.032, 0.22 - v * 0.02, 5), stainedBoneMat);
+      vertebra.position.set(0, torsoH * 0.52 - v * 0.13, -torsoD * 0.48);
+      vertebra.rotation.x = -0.95;
+      torso.add(vertebra);
     }
-    [leftArm, rightArm].forEach((arm) => {
-      const blade = box(0.03, 0.54, 0.11, coreBasicMat, 0, -armLen * 0.58, 0.12);
-      blade.rotation.x = 0.48;
-      blade.add(new THREE.LineSegments(geoEdgesBox(0.045, 0.58, 0.14), chalkWireMat));
-      arm.add(blade);
+    // Elongated bloody claws
+    [leftForearm, rightForearm].forEach((fa) => {
+      const bloodTalon = new THREE.Mesh(geoCone(0.022, 0.28, 4), freshBloodMat);
+      bloodTalon.position.set(0, -armLen * 0.56, 0.04);
+      bloodTalon.rotation.x = Math.PI + 0.3;
+      fa.add(bloodTalon);
     });
   } else if (typeKey === 'spitter') {
-    // Corrosive Node: 4 pulsing caustic-lime wireframe containment pods
+    // Bile Wretch: pulsing ruptured acid-bile pustules & dripping throat sac
     [
-      [-0.36, 0.18, 0.14, 0.17],
-      [0.36, 0.18, 0.14, 0.17],
-      [-0.24, 0.06, -0.34, 0.2],
-      [0.24, 0.06, -0.34, 0.2],
-    ].forEach(([sx, sy, sz, sr], idx) => {
-      const podHolder = new THREE.Group();
-      podHolder.position.set(sx, sy, sz);
-      const pod = new THREE.Mesh(geoOcta(sr, 0), coreBasicMat);
-      pod.add(new THREE.LineSegments(geoEdgesOcta(sr * 1.24, 0), chalkWireMat));
-      if (idx < 2) podHolder.add(createBloomHalo(BLOOM_TEXTURES.green, sr * 2.6, 0.55));
-      podHolder.add(pod);
-      torso.add(podHolder);
-      glowSacs.push(podHolder);
+      [-0.34, torsoH * 0.34, 0.18, 0.16],
+      [0.34, torsoH * 0.28, 0.16, 0.15],
+      [-0.22, torsoH * 0.2, -0.32, 0.18],
+      [0.24, torsoH * 0.16, -0.28, 0.17],
+      [0, torsoH * 0.58, 0.24, 0.13],
+    ].forEach(([sx, sy, sz, sr]) => {
+      const sacHolder = new THREE.Group();
+      sacHolder.position.set(sx, sy, sz);
+      const sac = new THREE.Mesh(geoSphere(sr, 8, 6), bileMat);
+      sac.scale.set(1.12, 0.88, 0.96);
+      sacHolder.add(sac);
+      torso.add(sacHolder);
+      glowSacs.push(sacHolder);
     });
   } else if (typeKey === 'healer') {
-    // Triage Daemon: rotating overhead wireframe med-cross (glowSacs[0] rotates!) + floor triage rings
+    // Ward Nurse: Silent-Hill-inspired blood-seeping gauze face wrap, soiled nurse cap & rusted surgical bonesaw!
+    const gauzeWrap = new THREE.Mesh(geoSphere(headR * 1.03, 10, 8), paleClothMat);
+    gauzeWrap.scale.set(0.89, 1.15, 0.99);
+    gauzeWrap.userData.isHead = true;
+    const eyeBleed = box(headR * 1.15, headR * 0.22, headR * 0.24, freshBloodMat, 0, headR * 0.08, headR * 0.88);
+    eyeBleed.userData.isHead = true;
+    const mouthBleed = box(headR * 0.62, headR * 0.28, headR * 0.22, coagulatedMat, 0, -headR * 0.44, headR * 0.86);
+    mouthBleed.userData.isHead = true;
+    const capBase = box(headR * 1.5, headR * 0.42, headR * 0.36, paleClothMat, 0, headR * 1.2, -headR * 0.16);
+    capBase.add(
+      box(headR * 0.16, headR * 0.28, headR * 0.06, freshBloodMat, 0, 0, headR * 0.19),
+      box(headR * 0.34, headR * 0.12, headR * 0.06, freshBloodMat, 0, 0, headR * 0.19)
+    );
+    capBase.userData.isHead = true;
+    head.add(gauzeWrap, eyeBleed, mouthBleed, capBase);
+
+    // Rusted surgical bonesaw clutched in right hand
+    const sawHandle = new THREE.Mesh(geoCyl(0.022, 0.022, 0.16, 6), darkLeatherMat);
+    sawHandle.position.set(0, -armLen * 0.52, 0.06);
+    sawHandle.rotation.x = Math.PI / 2;
+    const sawBlade = box(0.018, 0.065, 0.44, ironEdgeMat, 0, -armLen * 0.52, 0.3);
+    const sawBlood = box(0.022, 0.032, 0.28, freshBloodMat, 0, -armLen * 0.54, 0.36);
+    rightForearm.add(sawHandle, sawBlade, sawBlood);
+
+    // Subtle ghostly ward-cross rotating overhead
     const overCross = new THREE.Group();
     overCross.add(
-      box(0.085, 0.3, 0.085, coreBasicMat),
-      box(0.3, 0.085, 0.085, coreBasicMat),
-      new THREE.LineSegments(geoEdgesBox(0.36, 0.36, 0.14), chalkWireMat)
+      box(0.055, 0.22, 0.045, spectralSageMat),
+      box(0.22, 0.055, 0.045, spectralSageMat)
     );
-    overCross.position.set(0, 2.52, 0);
+    overCross.position.set(0, 2.48, 0);
     group.add(overCross);
-    glowSacs.push(overCross); // glowSacs[0] rotated by engine.ts!
+    glowSacs.push(overCross);
 
-    // Twin emerald wireframe battery cylinders on back
-    [-0.17, 0.17].forEach((tx) => {
-      const pack = new THREE.Mesh(geoCyl(0.09, 0.09, 0.48, 6), coreBasicMat);
-      pack.position.set(tx, 0.06, -torsoD * 0.68);
-      pack.add(new THREE.LineSegments(geoEdgesCyl(0.11, 0.11, 0.52, 6), chalkWireMat));
-      torso.add(pack);
-    });
-    const auraMat = getSharedMat('sp:healerAura', () =>
-      new THREE.MeshBasicMaterial({ color: 0x10b981, side: THREE.DoubleSide, transparent: true, opacity: 0.55 })
+    const auraMat = getSharedMat('hor:nurseAura', () =>
+      new THREE.MeshBasicMaterial({ color: 0x4c7c66, side: THREE.DoubleSide, transparent: true, opacity: 0.28, depthWrite: false })
     );
-    const aura = new THREE.Mesh(geoRing(1.18, 1.34, 6), auraMat);
+    const aura = new THREE.Mesh(geoRing(1.08, 1.22, 16), auraMat);
     aura.rotation.x = -Math.PI / 2;
-    aura.position.y = 0.05;
+    aura.position.y = 0.035;
     group.add(aura);
   } else if (typeKey === 'leaper') {
-    // Phase Hunter: serrated cyan dorsal wireframe fins + twin phase-scythes
-    for (let f = 0; f < 4; f++) {
-      const fin = new THREE.Mesh(geoCone(0.055, 0.36 - f * 0.04, 4), coreBasicMat);
-      fin.position.set(0, torsoH * 0.3 - f * 0.14, -torsoD * 0.62);
-      fin.rotation.x = -0.9;
-      torso.add(fin);
+    // Shadow Stalker: jagged dark obsidian bone spines & long blood-tipped scythe claws
+    for (let f = 0; f < 5; f++) {
+      const spine = new THREE.Mesh(geoCone(0.036, 0.36 - f * 0.03, 4), socketMat);
+      spine.position.set(0, torsoH * 0.52 - f * 0.13, -torsoD * 0.52);
+      spine.rotation.x = -1.0;
+      torso.add(spine);
     }
-    [leftArm, rightArm].forEach((arm) => {
-      const scythe = box(0.032, 0.62, 0.14, coreBasicMat, 0, -armLen * 0.56, 0.14);
-      scythe.rotation.x = 0.52;
-      scythe.add(new THREE.LineSegments(geoEdgesBox(0.048, 0.66, 0.17), wireMat));
-      arm.add(scythe);
+    [leftForearm, rightForearm].forEach((fa) => {
+      const scythe = new THREE.Mesh(geoCone(0.028, 0.48, 4), socketMat);
+      scythe.position.set(0, -armLen * 0.62, 0.08);
+      scythe.rotation.x = Math.PI + 0.42;
+      const tipBlood = new THREE.Mesh(geoCone(0.016, 0.16, 4), freshBloodMat);
+      tipBlood.position.set(0, -armLen * 0.78, 0.14);
+      tipBlood.rotation.x = Math.PI + 0.42;
+      fa.add(scythe, tipBlood);
     });
   } else if (typeKey === 'tank') {
-    // Siege Monolith: massive double wireframe bastion cage + armored gauntlet shields
-    const bastionCage = new THREE.LineSegments(
-      geoEdgesBox(torsoW * 1.32, torsoH * 1.05, torsoD * 1.32),
-      wireMat
-    );
-    bastionCage.position.y = torsoH * 0.08;
-    torso.add(bastionCage);
-
+    // Butcher Husk: heavy blood-soaked leather butcher apron, iron meat hooks, draped chain & forearm cleavers!
+    const apron = box(torsoW * 0.94, torsoH * 1.12, 0.06, coagulatedMat, 0, torsoH * 0.1, torsoD * 0.5);
+    const apronGore = box(torsoW * 0.72, torsoH * 0.72, 0.07, freshBloodMat, 0.04, torsoH * 0.04, torsoD * 0.505);
+    torso.add(apron, apronGore);
+    // Diagonal rusted chain across torso
+    for (let c = 0; c < 6; c++) {
+      const t = c / 5;
+      const link = new THREE.Mesh(geoTorus(0.052, 0.015, 5, 6), rustedIronMat);
+      link.position.set((-0.42 + t * 0.84) * torsoW, (0.52 - t * 0.56) * torsoH, torsoD * 0.54);
+      link.rotation.y = (c % 2) * (Math.PI / 2);
+      torso.add(link);
+    }
     [-1, 1].forEach((side) => {
-      const pauldron = box(0.36, 0.32, 0.44, armorMat, side * (torsoW * 0.64), torsoH * 0.34, 0);
-      pauldron.rotation.z = -side * 0.25;
-      pauldron.add(new THREE.LineSegments(geoEdgesBox(0.4, 0.36, 0.48), wireMat));
-      torso.add(pauldron);
+      const ironPad = box(0.34, 0.24, 0.4, rustedIronMat, side * (torsoW * 0.58), torsoH * 0.52, 0);
+      ironPad.rotation.z = -side * 0.28;
+      // Embedded iron meat hook protruding from shoulder
+      const hook = new THREE.Mesh(geoTorus(0.085, 0.02, 5, 8, Math.PI * 1.35), ironEdgeMat);
+      hook.position.set(side * (torsoW * 0.62), torsoH * 0.68, 0.04);
+      hook.rotation.z = side * 0.6;
+      torso.add(ironPad, hook);
     });
-    [leftArm, rightArm].forEach((arm) => {
-      const shield = box(0.36, 0.42, 0.36, armorMat, 0, -armLen * 0.52, 0.04);
-      shield.add(
-        new THREE.LineSegments(geoEdgesBox(0.4, 0.46, 0.4), wireMat),
-        box(0.38, 0.08, 0.08, coreBasicMat, 0, -0.14, 0.17)
-      );
-      arm.add(shield);
+    [leftForearm, rightForearm].forEach((fa) => {
+      const blade = box(0.055, 0.58, 0.2, rustedIronMat, 0, -armLen * 0.48, 0.14);
+      const sharpBlood = box(0.062, 0.48, 0.045, freshBloodMat, 0, -armLen * 0.5, 0.235);
+      fa.add(blade, sharpBlood);
     });
   } else if (cfg.isBoss) {
-    // Towering Boss Simulation Anomaly: dual wireframe chassis + point light aura
-    const bossCage = new THREE.LineSegments(
-      geoEdgesBox(torsoW * 1.36, torsoH * 1.12, torsoD * 1.36),
-      wireMat
-    );
-    bossCage.position.y = torsoH * 0.08;
-    torso.add(bossCage);
-
-    // Dynamic boss aura illumination is routed through engine.ts's zero-recompile pooledLights pool
-
     if (cfg.bossStyle === 'overlord') {
-      // OVERLORD-01: twin angular wireframe horns + dual hovering crimson shoulder rings
+      // THE HALLWAY WARDEN: bolted iron torture head-cage, impaled rebar shoulder spikes & smoldering iron braziers
+      const cageTop = new THREE.Mesh(geoTorus(headR * 1.32, 0.026, 6, 10), rustedIronMat);
+      cageTop.rotation.x = Math.PI / 2;
+      cageTop.position.set(0, headR * 0.78, 0);
+      const cageBot = new THREE.Mesh(geoTorus(headR * 1.24, 0.024, 6, 10), rustedIronMat);
+      cageBot.rotation.x = Math.PI / 2;
+      cageBot.position.set(0, -headR * 0.76, 0);
+      head.add(cageTop, cageBot);
+      for (let b = 0; b < 7; b++) {
+        const a = (b / 7) * Math.PI * 2;
+        const bar = new THREE.Mesh(geoCyl(0.015, 0.015, headR * 2.15, 5), rustedIronMat);
+        bar.position.set(Math.cos(a) * headR * 1.26, 0, Math.sin(a) * headR * 1.26);
+        head.add(bar);
+      }
       [-1, 1].forEach((side) => {
-        const horn = new THREE.Mesh(geoCone(0.075, 0.56, 4), armorMat);
-        horn.position.set(side * 0.24 * headScale, headH * 0.65, 0.02);
-        horn.rotation.set(0.24, 0, -side * 0.48);
-        horn.add(new THREE.LineSegments(geoEdgesCyl(0.01, 0.09, 0.6, 4), wireMat));
-        head.add(horn);
-
-        const sRing = new THREE.Mesh(geoTorus(0.32, 0.025, 6, 8), coreBasicMat);
-        sRing.position.set(side * 0.68, torsoH * 0.36, 0);
-        sRing.rotation.y = side * 0.4;
-        torso.add(sRing);
+        const spike = new THREE.Mesh(geoCone(0.058, 0.56, 5), rustedIronMat);
+        spike.position.set(side * 0.26 * headScale, headR * 1.28, 0.02);
+        spike.rotation.set(0.18, 0, -side * 0.44);
+        head.add(spike);
+        const brazier = new THREE.Mesh(geoCyl(0.19, 0.12, 0.24, 7), rustedIronMat);
+        brazier.position.set(side * 0.64, torsoH * 0.62, 0);
+        const ember = new THREE.Mesh(geoSphere(0.11, 6, 5), eyeGlintMat);
+        ember.position.y = 0.13;
+        brazier.add(ember);
+        torso.add(brazier);
+        glowSacs.push(brazier);
       });
     } else if (cfg.bossStyle === 'necromancer') {
-      // DAEMON ARCHITECT: 6-spire wireframe crown + 3 orbiting data-prism orbs in glowSacs
-      const crown = new THREE.Group();
-      crown.position.set(0, headH * 0.62, 0);
-      crown.add(new THREE.LineSegments(geoEdgesCyl(0.26, 0.22, 0.16, 6), wireMat));
-      for (let k = 0; k < 6; k++) {
-        const a = (k / 6) * Math.PI * 2;
-        const spire = new THREE.Mesh(geoCone(0.032, 0.28, 4), coreBasicMat);
-        spire.position.set(Math.cos(a) * 0.24, 0.18, Math.sin(a) * 0.24);
-        crown.add(spire);
+      // THE PLAGUE SURGEON: stitched leather plague beak mask, tarnished brass lenses, surgical cloak & 3 spectral wisps
+      const beak = new THREE.Mesh(geoCone(headR * 0.38, headR * 1.55, 7), paleClothMat);
+      beak.rotation.x = Math.PI / 2 + 0.22;
+      beak.position.set(0, -headR * 0.14, headR * 1.32);
+      beak.userData.isHead = true;
+      const beakBlood = new THREE.Mesh(geoCone(headR * 0.2, headR * 0.52, 6), freshBloodMat);
+      beakBlood.rotation.x = Math.PI / 2 + 0.22;
+      beakBlood.position.set(0, -headR * 0.25, headR * 1.82);
+      beakBlood.userData.isHead = true;
+      const hood = new THREE.Mesh(geoCone(headR * 1.62, headR * 2.05, 8), darkRagMat);
+      hood.position.set(0, headR * 0.56, -headR * 0.18);
+      head.add(beak, beakBlood, hood);
+      // Rib-bone collar mantle
+      for (let r = -2; r <= 2; r++) {
+        const bone = new THREE.Mesh(geoCone(0.025, 0.22, 5), stainedBoneMat);
+        bone.position.set(r * 0.14, torsoH * 0.58, torsoD * 0.42);
+        bone.rotation.x = 0.45;
+        torso.add(bone);
       }
-      head.add(crown);
-
       for (let o = 0; o < 3; o++) {
-        const orb = new THREE.Group();
-        const prism = new THREE.Mesh(geoOcta(0.16, 0), coreBasicMat);
-        prism.add(new THREE.LineSegments(geoEdgesOcta(0.22, 0), chalkWireMat));
-        orb.add(prism, createBloomHalo(BLOOM_TEXTURES.green, 0.85, 0.65));
+        const wisp = new THREE.Group();
+        const orbMesh = new THREE.Mesh(geoSphere(0.11, 7, 6), spectralSageMat);
+        wisp.add(orbMesh, createBloomHalo(BLOOM_TEXTURES.green, 0.58, 0.38));
         const a = (o / 3) * Math.PI * 2;
-        orb.position.set(Math.cos(a) * 0.92, 1.88, Math.sin(a) * 0.92);
-        group.add(orb);
-        glowSacs.push(orb);
+        wisp.position.set(Math.cos(a) * 0.9, 1.88, Math.sin(a) * 0.9);
+        group.add(wisp);
+        glowSacs.push(wisp);
       }
     } else {
-      // TITAN SENTINEL: twin shoulder rail-pylons + holographic forearm cleavers
+      // THE IRON EXECUTIONER: iconic towering riveted rusted iron pyramid shroud helm + twin bloodied great-cleavers
+      const pyramidHelm = new THREE.Mesh(geoCone(headR * 2.15, headR * 3.1, 4), rustedIronMat);
+      pyramidHelm.rotation.y = Math.PI / 4;
+      pyramidHelm.position.set(0, headR * 0.46, headR * 0.14);
+      pyramidHelm.userData.isHead = true;
+      const helmBlood = box(headR * 0.42, headR * 1.45, headR * 0.08, freshBloodMat, 0, headR * 0.22, headR * 1.12);
+      helmBlood.rotation.x = -0.34;
+      helmBlood.userData.isHead = true;
+      head.add(pyramidHelm, helmBlood);
       [-1, 1].forEach((side) => {
-        const rail = box(0.2, 0.2, 0.72, armorMat, side * 0.62, torsoH * 0.42, 0.14);
-        rail.add(
-          new THREE.LineSegments(geoEdgesBox(0.24, 0.24, 0.76), wireMat),
-          box(0.07, 0.07, 0.74, coreBasicMat)
-        );
-        torso.add(rail);
+        const shackle = box(0.26, 0.24, 0.46, rustedIronMat, side * 0.62, torsoH * 0.6, 0.04);
+        torso.add(shackle);
       });
-      [leftArm, rightArm].forEach((arm) => {
-        const cleaver = box(0.06, 0.78, 0.2, coreBasicMat, 0, -armLen * 0.62, 0.14);
-        cleaver.add(new THREE.LineSegments(geoEdgesBox(0.08, 0.82, 0.24), chalkWireMat));
-        arm.add(cleaver);
+      [leftForearm, rightForearm].forEach((fa) => {
+        const cleaver = box(0.06, 0.94, 0.24, rustedIronMat, 0, -armLen * 0.52, 0.16);
+        const bloodEdge = box(0.066, 0.78, 0.05, freshBloodMat, 0, -armLen * 0.56, 0.27);
+        fa.add(cleaver, bloodEdge);
       });
     }
   }
 
-  // 6. Subtle Sector-Specific Wireframe Geometry Accents (Maps 1–7)
-  if (mapStage === 1) {
-    // Sector 1: Tactical telemetry antenna + corner reticle bracket
-    const ant = new THREE.Mesh(geoCyl(0.012, 0.018, 0.56, 4), darkChromeMat);
-    ant.position.set(-torsoW * 0.42, torsoH * 0.56, -torsoD * 0.42);
-    const tip = new THREE.Mesh(geoOcta(0.04, 0), sectorGlowMat);
-    tip.position.y = 0.3;
-    ant.add(tip);
-    torso.add(ant);
-  } else if (mapStage === 2) {
-    // Sector 2: Containment collar ring (acid-amber wireframe)
-    const ring = new THREE.LineSegments(geoEdgesCyl(torsoW * 0.44, torsoW * 0.44, 0.08, 8), sectorWireMat);
-    ring.position.set(0, torsoH * 0.38, 0);
-    torso.add(ring);
-  } else if (mapStage === 3) {
-    // Sector 3: Dual optic telemetry headband + back vial node
-    const band = new THREE.LineSegments(geoEdgesBox(headW * 1.24, 0.08 * headScale, headD * 1.24), sectorWireMat);
-    band.position.y = headH * 0.28;
-    head.add(band);
-  } else if (mapStage === 4) {
-    // Sector 4: Jagged obsidian-ember shoulder wireframe shards
-    [-1, 1].forEach((side) => {
-      const shard = new THREE.Mesh(geoCone(0.07, 0.38, 4), sectorGlowMat);
-      shard.position.set(side * torsoW * 0.58, torsoH * 0.42, -0.06);
-      shard.rotation.z = -side * 0.55;
-      torso.add(shard);
-    });
-  } else if (mapStage === 5) {
-    // Sector 5: Faceted cryo-vector dorsal prism
-    const prism = new THREE.Mesh(geoOcta(0.14, 0), sectorGlowMat);
-    prism.scale.set(0.7, 1.8, 0.7);
-    prism.position.set(0, torsoH * 0.38, -torsoD * 0.62);
-    prism.add(new THREE.LineSegments(geoEdgesOcta(0.18, 0), chalkWireMat));
-    torso.add(prism);
-  } else if (mapStage === 6) {
-    // Sector 6: Floating gilded-violet wireframe astrolabe halo behind head
-    const halo = new THREE.Mesh(geoTorus(0.34 * headScale, 0.016 * headScale, 4, 8), sectorGlowMat);
-    halo.position.set(0, 0.06 * headScale, -0.24 * headScale);
-    head.add(halo);
-  } else if (mapStage === 7) {
-    // Sector 7: Angular horizon visor brim wireframe
-    const brim = new THREE.LineSegments(geoEdgesCyl(0.36 * headScale, 0.38 * headScale, 0.04 * headScale, 6), sectorWireMat);
-    brim.position.set(0, headH * 0.54, 0);
-    head.add(brim);
+  // Subtle stage-specific weathered decay detail (Cold Storage frost rime)
+  if (mapStage === 5 && !isShadowStalker) {
+    const frost = box(torsoW * 0.82, 0.06, torsoD * 0.82, stainedBoneMat, 0, torsoH * 0.6, 0);
+    torso.add(frost);
   }
 
-  // World-space Crimson-Obsidian HP Bar
-  const barW = cfg.isBoss ? 1.36 : 0.9;
-  const hpBgMat = getSharedMat('sp:hpBg', () => new THREE.MeshBasicMaterial({ color: 0x140808, side: THREE.DoubleSide }));
+  // World-space Dark Slate & Dried Crimson HP Bar
+  const barW = cfg.isBoss ? 1.38 : 0.9;
+  const hpBgMat = getSharedMat('hor:hpBg', () => new THREE.MeshBasicMaterial({ color: 0x0a0e10, side: THREE.DoubleSide }));
   const hpFillMat = getSharedMat(
-    cfg.isBoss ? 'sp:hpFillBoss' : 'sp:hpFillNorm',
-    () => new THREE.MeshBasicMaterial({ color: cfg.isBoss ? 0xff2438 : 0xe62e2e, side: THREE.DoubleSide })
+    cfg.isBoss ? 'hor:hpFillBoss' : 'hor:hpFillNorm',
+    () => new THREE.MeshBasicMaterial({ color: cfg.isBoss ? 0xb83030 : 0x9e2222, side: THREE.DoubleSide })
   );
   const hpBarBg = new THREE.Mesh(geoPlane(barW, 0.11), hpBgMat);
-  hpBarBg.position.set(0, 2.42, 0);
+  hpBarBg.position.set(0, 2.48, 0);
   const hpBarFill = new THREE.Mesh(geoPlane(barW - 0.04, 0.065), hpFillMat);
   hpBarFill.position.set(0, 0, 0.01);
   hpBarBg.add(hpBarFill);
   group.add(hpBarBg);
 
   group.scale.setScalar(cfg.scale);
-  return { group, headMesh: head, leftArm, rightArm, leftLeg, rightLeg, hpBarBg, hpBarFill, hitMaterials, glowSacs };
+  return {
+    group,
+    torsoGroup: torso,
+    headMesh: head,
+    jawMesh,
+    leftArm,
+    rightArm,
+    leftForearm,
+    rightForearm,
+    leftLeg,
+    rightLeg,
+    leftShin,
+    rightShin,
+    hpBarBg,
+    hpBarFill,
+    hitMaterials,
+    glowSacs,
+  };
 }
 
 export function createPickupModel(type: 'medkit' | 'rapid' | 'instakill' | 'double' | 'nuke' | 'ammo'): THREE.Group {
@@ -2978,140 +3173,101 @@ export function createPickupModel(type: 'medkit' | 'rapid' | 'instakill' | 'doub
 export function createMineMesh(isGhost = false): THREE.Group {
   const g = new THREE.Group();
   const baseMat = isGhost
-    ? new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.5 })
-    : getSharedMat('mat:mine_obsidian', () => new THREE.MeshStandardMaterial({ color: 0x16090b, roughness: 0.34, metalness: 0.72 }));
+    ? new THREE.MeshBasicMaterial({ color: 0x4c7c66, transparent: true, opacity: 0.5 })
+    : getSharedMat('mat:mine_iron', () => new THREE.MeshStandardMaterial({ color: 0x222629, roughness: 0.68, metalness: 0.68 }));
   const armorMat = isGhost
     ? baseMat
-    : getSharedMat('mat:mine_armor', () => new THREE.MeshStandardMaterial({ color: 0x261013, roughness: 0.32, metalness: 0.76 }));
+    : getSharedMat('mat:mine_rust', () => new THREE.MeshStandardMaterial({ color: 0x35312c, roughness: 0.76, metalness: 0.55 }));
   const coreMat = isGhost
     ? baseMat
-    : getSharedMat('mat:mine_core', () => new THREE.MeshBasicMaterial({ color: 0xff2438 }));
-  const chalkMat = isGhost
-    ? baseMat
-    : getSharedMat('mat:mine_chalk', () => new THREE.MeshBasicMaterial({ color: 0xfdeaea }));
+    : getSharedMat('mat:mine_core', () => new THREE.MeshBasicMaterial({ color: 0xb53434 }));
 
-  // Hexagonal obsidian tactical casing + crimson vector wireframe
-  const baseCyl = new THREE.Mesh(geoCyl(0.32, 0.37, 0.13, 6), baseMat);
+  const baseCyl = new THREE.Mesh(geoCyl(0.32, 0.37, 0.13, 10), baseMat);
   baseCyl.position.y = 0.065;
   g.add(baseCyl);
-  if (!isGhost) {
-    g.add(wireCyl(0.33, 0.38, 0.136, 6, 0xe62e2e, 0, 0.065, 0, 0, 0.92));
-  }
-  const coreHousing = new THREE.Mesh(geoCyl(0.19, 0.22, 0.16, 6), armorMat);
+  const coreHousing = new THREE.Mesh(geoCyl(0.19, 0.22, 0.16, 10), armorMat);
   coreHousing.position.y = 0.1;
   g.add(coreHousing);
-  if (!isGhost) {
-    g.add(wireCyl(0.2, 0.23, 0.166, 6, 0xff2438, 0, 0.1, 0, 0, 0.85));
-  }
 
-  // 3 Laser trip lugs + glowing crimson-chalk proximity prism
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2;
     const lug = box(0.08, 0.06, 0.12, armorMat, Math.sin(a) * 0.27, 0.13, Math.cos(a) * 0.27);
     lug.rotation.y = a;
     g.add(lug);
   }
-  const ring = new THREE.Mesh(geoTorus(0.24, 0.016, 6, 6), coreMat);
-  ring.rotation.x = Math.PI / 2;
-  ring.position.y = 0.14;
-  const led = new THREE.Mesh(cacheGeo('mine:octa', () => new THREE.OctahedronGeometry(0.075, 0)), chalkMat);
-  led.position.y = 0.21;
-  g.add(ring, led);
+  const led = new THREE.Mesh(cacheGeo('mine:cap', () => new THREE.CylinderGeometry(0.045, 0.055, 0.03, 10)), coreMat);
+  led.position.y = 0.165;
+  g.add(led);
   return g;
 }
 
 export function createTurretMesh(isGhost = false): TurretRig {
   const group = new THREE.Group();
-  const ghostMat = isGhost ? new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.5 }) : null;
+  const ghostMat = isGhost ? new THREE.MeshBasicMaterial({ color: 0x4c7c66, transparent: true, opacity: 0.5 }) : null;
   const hullMat = isGhost
     ? ghostMat!
-    : getSharedMat('mat:turret_hull', () => new THREE.MeshStandardMaterial({ color: 0x16090b, roughness: 0.34, metalness: 0.72 }));
+    : getSharedMat('mat:turret_hull', () => new THREE.MeshStandardMaterial({ color: 0x23282c, roughness: 0.62, metalness: 0.72 }));
   const armorMat = isGhost
     ? ghostMat!
-    : getSharedMat('mat:turret_armor', () => new THREE.MeshStandardMaterial({ color: 0x261013, roughness: 0.32, metalness: 0.76 }));
+    : getSharedMat('mat:turret_armor', () => new THREE.MeshStandardMaterial({ color: 0x32383c, roughness: 0.58, metalness: 0.68 }));
   const barrelMat = isGhost
     ? ghostMat!
-    : getSharedMat('mat:turret_barrel', () => new THREE.MeshStandardMaterial({ color: 0x110709, roughness: 0.28, metalness: 0.82 }));
+    : getSharedMat('mat:turret_barrel', () => new THREE.MeshStandardMaterial({ color: 0x181c1f, roughness: 0.48, metalness: 0.82 }));
+  const amberGlow = isGhost
+    ? ghostMat!
+    : getSharedMat('mat:turret_amber', () => new THREE.MeshBasicMaterial({ color: 0xd9a85b }));
   const crimsonGlow = isGhost
     ? ghostMat!
-    : getSharedMat('mat:turret_crimson', () => new THREE.MeshBasicMaterial({ color: 0xff2438 }));
+    : getSharedMat('mat:turret_crimson', () => new THREE.MeshBasicMaterial({ color: 0xb53434 }));
   const chalkGlow = isGhost
     ? ghostMat!
-    : getSharedMat('mat:turret_chalk', () => new THREE.MeshBasicMaterial({ color: 0xfdeaea }));
+    : getSharedMat('mat:turret_chalk', () => new THREE.MeshBasicMaterial({ color: 0xfff3d1 }));
 
-  // Angular Obsidian 3-Leg Tactical Tripod + Crimson Foot Clamps
+  // Weathered Industrial 3-Leg Tripod
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2;
-    const leg = new THREE.Mesh(geoCyl(0.045, 0.06, 0.94, 6), hullMat);
+    const leg = new THREE.Mesh(geoCyl(0.045, 0.06, 0.94, 8), hullMat);
     leg.position.set(Math.sin(a) * 0.28, 0.38, Math.cos(a) * 0.28);
     leg.rotation.set(Math.cos(a) * 0.55, 0, -Math.sin(a) * 0.55);
     group.add(leg);
     const foot = box(0.16, 0.06, 0.16, armorMat, Math.sin(a) * 0.49, 0.03, Math.cos(a) * 0.49);
     foot.rotation.y = a;
-    if (!isGhost) foot.add(wireBox(0.17, 0.066, 0.17, 0xe62e2e, 0, 0, 0, 0.85));
     group.add(foot);
   }
-  const hub = new THREE.Mesh(geoCyl(0.18, 0.23, 0.26, 6), armorMat);
+  const hub = new THREE.Mesh(geoCyl(0.18, 0.23, 0.26, 8), armorMat);
   hub.position.y = 0.72;
   group.add(hub);
-  if (!isGhost) {
-    group.add(wireCyl(0.19, 0.24, 0.27, 6, 0xe62e2e, 0, 0.72, 0, 0, 0.88));
-    const hubRing = new THREE.Mesh(geoTorus(0.24, 0.018, 6, 6), crimsonGlow);
-    hubRing.rotation.x = Math.PI / 2;
-    hubRing.position.y = 0.76;
-    group.add(hubRing);
-  }
 
-  // Armored Stealth Rotating Turret Head + Crimson Vector Wireframe + Twin Energy Rail Barrels
   const head = new THREE.Group();
   head.position.set(0, 0.96, 0);
   head.add(box(0.48, 0.32, 0.58, hullMat));
-  if (!isGhost) {
-    head.add(wireBox(0.495, 0.335, 0.595, 0xe62e2e, 0, 0, 0, 0.9));
-    // Side crimson power conduit rails
-    head.add(box(0.51, 0.03, 0.48, crimsonGlow, 0, 0.04, 0.02));
-  }
-  // Angular side ammo capacitor pod
   const ammoPod = box(0.22, 0.26, 0.3, armorMat, -0.34, -0.02, 0.02);
-  if (!isGhost) {
-    ammoPod.add(wireBox(0.23, 0.27, 0.31, 0xff2438, 0, 0, 0, 0.82));
-    ammoPod.add(box(0.02, 0.14, 0.2, crimsonGlow, -0.115, 0, 0));
-  }
   head.add(ammoPod);
 
-  // Twin obsidian-vector rail barrels + glowing crimson inner conduits
-  head.add(cyl(0.046, 0.046, 0.78, 6, barrelMat, -0.095, 0.03, 0.54));
-  head.add(cyl(0.046, 0.046, 0.78, 6, barrelMat, 0.095, 0.03, 0.54));
-  if (!isGhost) {
-    head.add(wireCyl(0.052, 0.052, 0.79, 6, 0xe62e2e, -0.095, 0.03, 0.54, Math.PI / 2, 0.85));
-    head.add(wireCyl(0.052, 0.052, 0.79, 6, 0xe62e2e, 0.095, 0.03, 0.54, Math.PI / 2, 0.85));
-    head.add(box(0.022, 0.022, 0.66, crimsonGlow, 0, 0.03, 0.52));
-  }
+  head.add(cyl(0.046, 0.046, 0.78, 8, barrelMat, -0.095, 0.03, 0.54));
+  head.add(cyl(0.046, 0.046, 0.78, 8, barrelMat, 0.095, 0.03, 0.54));
   const shroud = box(0.3, 0.18, 0.16, armorMat, 0, 0.03, 0.76);
-  if (!isGhost) shroud.add(wireBox(0.31, 0.19, 0.17, 0xff2438, 0, 0, 0, 0.92));
   head.add(shroud);
 
-  // Top Tactical Target-Lock Optic Visor (`statusLed`)
   const opticHousing = box(0.22, 0.11, 0.18, armorMat, 0, 0.21, 0.06);
-  if (!isGhost) opticHousing.add(wireBox(0.23, 0.12, 0.19, 0xe62e2e, 0, 0, 0, 0.88));
   head.add(opticHousing);
-  const statusLed = box(0.16, 0.065, 0.04, isGhost ? ghostMat! : crimsonGlow, 0, 0.21, 0.155);
+  const statusLed = box(0.14, 0.055, 0.04, isGhost ? ghostMat! : crimsonGlow, 0, 0.21, 0.155);
   head.add(statusLed);
 
-  // Crimson-chalk faceted vector muzzle flash
   const muzzleFlash = new THREE.Mesh(
-    cacheGeo('turret:flash', () => new THREE.OctahedronGeometry(0.2, 0)),
+    cacheGeo('turret:flash_cone', () => new THREE.ConeGeometry(0.14, 0.34, 8)),
     isGhost ? ghostMat! : chalkGlow
   );
+  muzzleFlash.rotation.x = Math.PI / 2;
   if (!isGhost) {
     const outerFlash = new THREE.Mesh(
-      cacheGeo('turret:flash_outer', () => new THREE.OctahedronGeometry(0.3, 0)),
-      crimsonGlow
+      cacheGeo('turret:flash_glow', () => new THREE.SphereGeometry(0.16, 8, 6)),
+      amberGlow
     );
-    outerFlash.scale.set(0.9, 0.9, 1.5);
+    outerFlash.scale.set(1.0, 1.0, 1.45);
     muzzleFlash.add(outerFlash);
   }
-  muzzleFlash.position.set(0, 0.03, 0.98);
+  muzzleFlash.position.set(0, 0.03, 1.02);
   muzzleFlash.visible = false;
   head.add(muzzleFlash);
   group.add(head);
@@ -3121,135 +3277,116 @@ export function createTurretMesh(isGhost = false): TurretRig {
 
 export function createHealingTurretMesh(isGhost = false): HealingTurretRig {
   const group = new THREE.Group();
-  const ghostMat = isGhost ? new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.55 }) : null;
+  const ghostMat = isGhost ? new THREE.MeshBasicMaterial({ color: 0x4c7c66, transparent: true, opacity: 0.5 }) : null;
   const hullMat = isGhost
     ? ghostMat!
-    : getSharedMat('mat:heal_obsidian', () => new THREE.MeshStandardMaterial({ color: 0x130b0d, roughness: 0.34, metalness: 0.72 }));
+    : getSharedMat('mat:heal_iron', () => new THREE.MeshStandardMaterial({ color: 0x262d2a, roughness: 0.72, metalness: 0.56 }));
   const armorMat = isGhost
     ? ghostMat!
-    : getSharedMat('mat:heal_armor', () => new THREE.MeshStandardMaterial({ color: 0x1f1417, roughness: 0.36, metalness: 0.7 }));
-  const emeraldMat = isGhost
-    ? ghostMat!
-    : getSharedMat('mat:heal_emerald', () => new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x047857, emissiveIntensity: 0.4, roughness: 0.3, metalness: 0.52 }));
+    : getSharedMat('mat:heal_tank', () => new THREE.MeshStandardMaterial({ color: 0x3b443e, roughness: 0.68, metalness: 0.48 }));
   const greenGlowMat = isGhost
     ? ghostMat!
-    : getSharedMat('mat:heal_glow', () => new THREE.MeshBasicMaterial({ color: 0x34d399 }));
+    : getSharedMat('mat:heal_lamp', () => new THREE.MeshBasicMaterial({ color: 0x7cb59a }));
   const crimsonTrimMat = isGhost
     ? ghostMat!
-    : getSharedMat('mat:heal_crimson', () => new THREE.MeshBasicMaterial({ color: 0xe62e2e }));
-  const bubbleMat = getSharedMat('mat:heal_bubble', () => new THREE.MeshStandardMaterial({
-    color: 0x10b981,
-    emissive: 0x059669,
-    emissiveIntensity: 0.28,
+    : getSharedMat('mat:heal_cross', () => new THREE.MeshStandardMaterial({ color: 0x7d2323, roughness: 0.68, metalness: 0.15 }));
+  const bubbleMat = getSharedMat('mat:heal_mist', () => new THREE.MeshStandardMaterial({
+    color: 0x4c7c66,
+    emissive: 0x1e382c,
+    emissiveIntensity: 0.18,
     transparent: true,
-    opacity: 0.14,
-    roughness: 0.1,
-    metalness: 0.05,
+    opacity: 0.08,
+    roughness: 0.85,
+    metalness: 0.0,
     side: THREE.DoubleSide,
     depthWrite: false,
   }));
-  const ringMat = getSharedMat('mat:heal_ring', () => new THREE.MeshBasicMaterial({
-    color: 0x34d399,
+  const ringMat = getSharedMat('mat:heal_ring_horror', () => new THREE.MeshBasicMaterial({
+    color: 0x628f79,
     transparent: true,
-    opacity: 0.42,
+    opacity: 0.26,
     side: THREE.DoubleSide,
     depthWrite: false,
   }));
 
-  // Obsidian 3-Leg Tactical Tripod Base with Emerald & Crimson Vector Accents
+  // Weathered Military Field Triage Tripod Base (zero neon wireframes)
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2;
-    const leg = new THREE.Mesh(geoCyl(0.045, 0.06, 0.94, 6), hullMat);
+    const leg = new THREE.Mesh(geoCyl(0.042, 0.055, 0.92, 8), hullMat);
     leg.position.set(Math.sin(a) * 0.28, 0.38, Math.cos(a) * 0.28);
-    leg.rotation.set(Math.cos(a) * 0.55, 0, -Math.sin(a) * 0.55);
+    leg.rotation.set(Math.cos(a) * 0.54, 0, -Math.sin(a) * 0.54);
     group.add(leg);
 
     const foot = box(0.16, 0.06, 0.16, armorMat, Math.sin(a) * 0.49, 0.03, Math.cos(a) * 0.49);
     foot.rotation.y = a;
-    if (!isGhost) foot.add(wireBox(0.17, 0.066, 0.17, 0x34d399, 0, 0, 0, 0.85));
     group.add(foot);
   }
-  const hub = new THREE.Mesh(geoCyl(0.19, 0.23, 0.26, 6), armorMat);
+  const hub = new THREE.Mesh(geoCyl(0.18, 0.22, 0.26, 10), armorMat);
   hub.position.y = 0.72;
   group.add(hub);
-  if (!isGhost) {
-    group.add(wireCyl(0.2, 0.24, 0.27, 6, 0xe62e2e, 0, 0.72, 0, 0, 0.78));
-  }
 
-  // Faceted Obsidian-Triage Swivel Head + Emerald/Crimson Wireframe Cage
+  // Pressurized Steel Antiseptic Mist Canister + Rotating Diffuser Nozzle Head
   const head = new THREE.Group();
   head.position.set(0, 0.98, 0);
 
-  const pod = new THREE.Mesh(geoCyl(0.26, 0.3, 0.4, 6), hullMat);
+  const pod = new THREE.Mesh(geoCyl(0.25, 0.27, 0.44, 12), armorMat);
   head.add(pod);
-  if (!isGhost) {
-    head.add(wireCyl(0.27, 0.31, 0.41, 6, 0x34d399, 0, 0, 0, 0, 0.9));
-  }
-  const band = new THREE.Mesh(geoCyl(0.305, 0.305, 0.07, 6), crimsonTrimMat);
+  const band = new THREE.Mesh(geoCyl(0.276, 0.276, 0.06, 12), hullMat);
   band.position.y = -0.1;
   head.add(band);
 
-  // Faceted Nanite Emitter Crystal Dome + Wireframe Lattice
-  const dome = new THREE.Mesh(geoCyl(0.14, 0.24, 0.22, 6), armorMat);
-  dome.position.y = 0.3;
+  // Iron Valve Cap & Exhaust Diffuser Rim
+  const dome = new THREE.Mesh(geoCyl(0.16, 0.23, 0.16, 12), hullMat);
+  dome.position.y = 0.28;
   head.add(dome);
-  if (!isGhost) {
-    head.add(wireCyl(0.15, 0.25, 0.23, 6, 0x34d399, 0, 0.3, 0, 0, 0.92));
-  }
-
-  // Orbiting Hexagonal Holographic Triage Halo Rings
-  const tor = new THREE.Mesh(geoTorus(0.4, 0.022, 6, 6), greenGlowMat);
+  const tor = new THREE.Mesh(geoTorus(0.32, 0.022, 6, 16), hullMat);
   tor.rotation.x = Math.PI / 2;
+  tor.position.y = 0.22;
   head.add(tor);
-  if (!isGhost) {
-    const tor2 = new THREE.Mesh(geoTorus(0.46, 0.014, 6, 6), crimsonTrimMat);
-    tor2.rotation.set(Math.PI / 2 + 0.35, 0, 0.25);
-    head.add(tor2);
-  }
 
-  // Glowing Tactical Triage Cross Insignia (front, left, right, back)
+  // Weathered Field Medic Cross Plates
   const crossMeshes: THREE.Mesh[] = [];
   const addCross = (rx: number, ry: number, rz: number, px: number, py: number, pz: number) => {
     const cg = new THREE.Group();
     cg.position.set(px, py, pz);
     cg.rotation.set(rx, ry, rz);
-    const v = box(0.05, 0.16, 0.02, greenGlowMat);
-    const h = box(0.16, 0.05, 0.02, greenGlowMat);
+    const v = box(0.05, 0.16, 0.02, crimsonTrimMat);
+    const h = box(0.16, 0.05, 0.02, crimsonTrimMat);
     cg.add(v, h);
     crossMeshes.push(v, h);
     head.add(cg);
   };
-  addCross(0, 0, 0, 0, 0.03, 0.28);
-  addCross(0, Math.PI / 2, 0, 0.28, 0.03, 0);
-  addCross(0, -Math.PI / 2, 0, -0.28, 0.03, 0);
+  addCross(0, 0, 0, 0, 0.04, 0.265);
+  addCross(0, Math.PI / 2, 0, 0.265, 0.04, 0);
+  addCross(0, -Math.PI / 2, 0, -0.265, 0.04, 0);
 
-  // Floating Octahedral Triage Beacon Crystal
-  const statusLed = new THREE.Mesh(cacheGeo('heal:crystal', () => new THREE.OctahedronGeometry(0.095, 0)), greenGlowMat);
-  statusLed.position.set(0, 0.54, 0);
-  head.add(statusLed);
+  // Recessed Cylindrical Bulkhead Indicator Bulb (no floating crystal!)
+  const lampGuard = new THREE.Mesh(geoCyl(0.065, 0.075, 0.08, 10), hullMat);
+  lampGuard.position.set(0, 0.39, 0);
+  const statusLed = new THREE.Mesh(cacheGeo('heal:bulb', () => new THREE.CylinderGeometry(0.045, 0.045, 0.09, 10)), greenGlowMat);
+  statusLed.position.set(0, 0.45, 0);
+  head.add(lampGuard, statusLed);
   group.add(head);
 
-  // 3D Billboard HP Bar (Obsidian-Crimson Tactical Frame)
+  // 3D Billboard HP Bar (Weathered Iron Frame)
   const hpBarGroup = new THREE.Group();
   hpBarGroup.position.set(0, 1.72, 0);
   const hpBg = box(0.74, 0.09, 0.02, hullMat);
-  if (!isGhost) hpBg.add(wireBox(0.76, 0.1, 0.026, 0xe62e2e, 0, 0, 0, 0.85));
-  const hpFill = new THREE.Mesh(geoBox(0.68, 0.06, 0.025), new THREE.MeshBasicMaterial({ color: 0x34d399 }));
+  const hpFill = new THREE.Mesh(geoBox(0.68, 0.06, 0.025), new THREE.MeshBasicMaterial({ color: 0x5d8f76 }));
   hpFill.position.set(0, 0, 0.005);
   hpBarGroup.add(hpBg, hpFill);
   group.add(hpBarGroup);
 
-  // 3D Green Healing Bubble (5.5m radius) & Ground Boundary Ring
-  const healingBubble = new THREE.Mesh(geoSphere(5.5, 24, 18), isGhost ? ghostMat! : bubbleMat);
+  // Soft Antiseptic Mist Perimeter & Ground Boundary Ring
+  const healingBubble = new THREE.Mesh(geoSphere(5.5, 18, 14), isGhost ? ghostMat! : bubbleMat);
   healingBubble.position.set(0, 1.0, 0);
   group.add(healingBubble);
 
-  const bubbleRing = new THREE.Mesh(geoRing(5.35, 5.5, 48), isGhost ? ghostMat! : ringMat);
+  const bubbleRing = new THREE.Mesh(geoRing(5.38, 5.5, 36), isGhost ? ghostMat! : ringMat);
   bubbleRing.rotation.x = -Math.PI / 2;
   bubbleRing.position.set(0, 0.03, 0);
   group.add(bubbleRing);
 
-  // Emerald dynamic illumination is routed through engine.ts's zero-recompile pooledLights pool
   const light: THREE.PointLight | undefined = undefined;
 
   return {
@@ -3270,47 +3407,50 @@ export function createSquadMateMesh(): SquadMateRig {
   const bodyGroup = new THREE.Group();
   group.add(bodyGroup);
   const spec = OPERATOR_VISUAL_SPECS.squadmate;
-  const hullTex = getSpecterHullTexture(spec.hullHex, spec.wireHex);
   const matSuit = new THREE.MeshStandardMaterial({
+    map: getHorrorGarmentTexture(0x232a27, 0.32),
     color: 0xffffff,
-    map: hullTex,
-    roughness: 0.72,
-    metalness: 0.28,
-    envMapIntensity: 0.28,
+    roughness: 0.86,
+    metalness: 0.12,
   });
   const matCloth = new THREE.MeshStandardMaterial({
-    color: spec.hullHex,
-    roughness: 0.8,
-    metalness: 0.2,
-    envMapIntensity: 0.24,
+    map: getHorrorGarmentTexture(0x181c1d, 0.25),
+    color: 0xffffff,
+    roughness: 0.92,
+    metalness: 0.06,
   });
   const matArmorPlate = new THREE.MeshStandardMaterial({
-    color: spec.armorHex,
-    roughness: 0.52,
-    metalness: 0.46,
-    envMapIntensity: 0.34,
-    emissive: spec.wireHex,
-    emissiveIntensity: 0.16,
+    map: getTacticalWeaponHullTexture(0x2b3230, 0x454e4b),
+    color: 0xffffff,
+    roughness: 0.64,
+    metalness: 0.42,
   });
   const matPlateDark = new THREE.MeshStandardMaterial({
-    color: spec.plateHex,
-    roughness: 0.62,
-    metalness: 0.36,
-    envMapIntensity: 0.28,
+    color: 0x131618,
+    roughness: 0.72,
+    metalness: 0.34,
   });
   const matDark = new THREE.MeshStandardMaterial({
-    color: 0x090506,
-    roughness: 0.72,
-    metalness: 0.28,
-    envMapIntensity: 0.24,
+    color: 0x0c0f10,
+    roughness: 0.82,
+    metalness: 0.22,
+  });
+  const matBandage = new THREE.MeshStandardMaterial({
+    map: getHorrorGarmentTexture(0x9b998e, 0.58),
+    color: 0xffffff,
+    roughness: 0.92,
+    metalness: 0.02,
+  });
+  const matGoggleLens = new THREE.MeshStandardMaterial({
+    color: 0x192824,
+    emissive: 0x264437,
+    emissiveIntensity: 0.3,
+    roughness: 0.16,
+    metalness: 0.76,
   });
   const matVanguardGlow = new THREE.MeshBasicMaterial({ color: spec.coreHex, toneMapped: false });
-  const visorMaskMat = new THREE.MeshBasicMaterial({
-    map: getOperatorPixelMaskTexture('squadmate'),
-    toneMapped: false,
-  });
 
-  // Articulated cyber-tactical legs with wireframe greaves & boots
+  // Articulated survivor combat legs with knee joints & muddy combat boots
   const buildLeg = (isRight: boolean) => {
     const leg = new THREE.Group();
     const s = isRight ? 1 : -1;
@@ -3318,24 +3458,26 @@ export function createSquadMateMesh(): SquadMateRig {
     leg.add(new THREE.Mesh(geoSphere(0.1, 8, 6), matCloth));
     const thigh = new THREE.Mesh(geoCyl(0.104, 0.084, 0.38, 8), matCloth);
     thigh.position.y = -0.2;
-    const thighWire = wireBox(0.15, 0.28, 0.15, spec.wireHex, 0, -0.2, 0, 0.6);
+    const kneeJoint = new THREE.Group();
+    kneeJoint.position.set(0, -0.41, 0);
     const knee = new THREE.Mesh(geoSphere(0.086, 8, 6), matSuit);
-    knee.position.set(0, -0.41, 0.005);
-    const kneePad = box(0.11, 0.12, 0.05, matPlateDark, 0, -0.41, 0.075);
-    kneePad.add(wireBox(0.114, 0.124, 0.054, spec.secondaryWireHex, 0, 0, 0, 0.75));
+    const kneePad = box(0.115, 0.125, 0.055, matPlateDark, 0, 0, 0.075);
     const shin = new THREE.Mesh(geoCyl(0.082, 0.064, 0.34, 8), matSuit);
-    shin.position.set(0, -0.6, -0.008);
-    const boot = box(0.148, 0.098, 0.255, matDark, 0, -0.835, 0.045);
-    boot.add(wireBox(0.152, 0.102, 0.258, spec.wireHex, 0, 0, 0, 0.65));
-    leg.add(thigh, thighWire, knee, kneePad, shin, boot);
+    shin.position.set(0, -0.19, -0.008);
+    const boot = box(0.15, 0.102, 0.26, matDark, 0, -0.425, 0.045);
+    kneeJoint.add(knee, kneePad, shin, boot);
+    leg.add(thigh, kneeJoint);
     if (isRight) leg.add(box(0.055, 0.16, 0.11, matDark, 0.098, -0.19, 0.01));
-    return leg;
+    else leg.add(new THREE.Mesh(geoCyl(0.102, 0.096, 0.1, 8), matBandage).translateY(-0.22));
+    return { leg, kneeJoint };
   };
-  const leftLeg = buildLeg(false);
-  const rightLeg = buildLeg(true);
+  const leftLegRig = buildLeg(false);
+  const rightLegRig = buildLeg(true);
+  const leftLeg = leftLegRig.leg;
+  const rightLeg = rightLegRig.leg;
   bodyGroup.add(leftLeg, rightLeg);
 
-  // Pelvis, belt, pouches, faceted V-tapered torso & comms backpack
+  // Pelvis, leather belt, weathered survival coat & field backpack with bedroll
   const pelvis = new THREE.Mesh(geoCyl(0.2, 0.175, 0.2, 8), matSuit);
   pelvis.scale.set(1.15, 1, 0.8);
   pelvis.position.y = 0.9;
@@ -3345,57 +3487,70 @@ export function createSquadMateMesh(): SquadMateRig {
   const torso = new THREE.Mesh(geoCyl(0.265, 0.2, 0.52, 8), matSuit);
   torso.scale.set(1.14, 1, 0.78);
   torso.position.y = 1.26;
+  const scarf = new THREE.Mesh(geoTorus(0.16, 0.048, 6, 10), matCloth);
+  scarf.rotation.x = Math.PI / 2;
+  scarf.position.y = 1.54;
   bodyGroup.add(
     pelvis,
     belt,
     torso,
-    wireBox(0.49, 0.44, 0.34, spec.wireHex, 0, 1.28, 0, 0.55),
+    scarf,
     box(0.07, 0.11, 0.11, matPlateDark, -0.23, 0.96, 0.03),
     box(0.07, 0.11, 0.11, matPlateDark, 0.23, 0.96, 0.03)
   );
 
-  // Comms Backpack + Vector Antenna
-  const pack = box(0.28, 0.38, 0.16, matPlateDark, 0, 1.31, -0.235);
-  pack.add(wireBox(0.286, 0.386, 0.166, spec.wireHex, 0, 0, 0, 0.75));
-  const antenna = new THREE.Mesh(geoCyl(0.007, 0.011, 0.44, 6), matDark);
+  // Survival Pack, Rolled Blanket & Short Radio Whip
+  const pack = box(0.28, 0.36, 0.16, matCloth, 0, 1.3, -0.235);
+  const roll = new THREE.Mesh(geoCyl(0.055, 0.055, 0.3, 8), matBandage);
+  roll.rotation.z = Math.PI / 2;
+  roll.position.set(0, 1.51, -0.23);
+  const antenna = new THREE.Mesh(geoCyl(0.006, 0.009, 0.42, 6), matDark);
   antenna.position.set(-0.14, 1.66, -0.23);
-  const antennaTip = new THREE.Mesh(geoOcta(0.028, 0), matVanguardGlow);
-  antennaTip.position.set(-0.14, 1.88, -0.23);
-  bodyGroup.add(pack, box(0.045, 0.18, 0.03, matVanguardGlow, 0, 1.31, -0.325), antenna, antennaTip);
+  const antennaTip = new THREE.Mesh(geoSphere(0.015, 6, 5), matVanguardGlow);
+  antennaTip.position.set(-0.14, 1.87, -0.23);
+  bodyGroup.add(pack, roll, antenna, antennaTip);
 
-  // Dynamic Heavy Armor Vest + Wireframe Pauldrons
+  // Dynamic Heavy Kevlar Armor Vest
   const vestMesh = new THREE.Group();
   const chestRig = new THREE.Mesh(geoCyl(0.285, 0.235, 0.36, 8), matPlateDark);
   chestRig.scale.set(1.16, 1, 0.84);
   chestRig.position.set(0, 1.33, 0.01);
   const frontPlate = box(0.3, 0.27, 0.06, matArmorPlate, 0, 1.34, 0.2);
-  frontPlate.add(wireBox(0.306, 0.276, 0.064, spec.wireHex, 0, 0, 0, 0.88));
-  vestMesh.add(chestRig, frontPlate, box(0.14, 0.036, 0.03, matVanguardGlow, 0, 1.4, 0.24));
+  vestMesh.add(chestRig, frontPlate);
   [-1, 1].forEach((side) => {
     const p = box(0.18, 0.16, 0.2, matArmorPlate, side * 0.345, 1.455, 0.01);
     p.rotation.z = -side * 0.34;
-    p.add(wireBox(0.186, 0.166, 0.206, spec.secondaryWireHex, 0, 0, 0, 0.8));
     vestMesh.add(p);
   });
   vestMesh.visible = false;
   bodyGroup.add(vestMesh);
 
-  // Angular Cyber-Helmet + 12x12 Pixel-Art Vanguard Visor Faceplate
-  const head = box(0.26, 0.27, 0.26, matPlateDark, 0, 1.71, 0.01);
-  head.add(wireBox(0.274, 0.284, 0.274, spec.wireHex, 0, 0, 0, 0.88));
-  const facePlate = new THREE.Mesh(geoPlane(0.22, 0.22), visorMaskMat);
-  facePlate.position.set(0, 1.71, 0.144);
-  const browBar = box(0.28, 0.036, 0.06, matDark, 0, 1.835, 0.125);
-  browBar.add(wireBox(0.284, 0.04, 0.064, spec.secondaryWireHex, 0, 0, 0, 0.82));
-  bodyGroup.add(head, facePlate, browBar);
-  [-1, 1].forEach((s) => {
-    const cup = new THREE.Mesh(geoCyl(0.052, 0.052, 0.038, 6), matDark);
-    cup.rotation.z = Math.PI / 2;
-    cup.position.set(s * 0.152, 1.7, -0.01);
-    bodyGroup.add(cup);
+  // Weathered Steel Helmet + Dual-Canister Gas Mask & Smoked Circular Lenses
+  const head = new THREE.Mesh(geoSphere(0.155, 10, 8), matPlateDark);
+  head.position.set(0, 1.71, 0.01);
+  const helmetDome = new THREE.Mesh(geoSphere(0.172, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.58), matArmorPlate);
+  helmetDome.position.set(0, 1.73, 0.005);
+  [-0.056, 0.056].forEach((gx) => {
+    const lensRim = new THREE.Mesh(geoCyl(0.044, 0.044, 0.036, 8), matDark);
+    lensRim.rotation.x = Math.PI / 2;
+    lensRim.position.set(gx, 1.72, 0.142);
+    const lens = new THREE.Mesh(geoCyl(0.034, 0.034, 0.04, 8), matGoggleLens);
+    lens.rotation.x = Math.PI / 2;
+    lens.position.set(gx, 1.72, 0.145);
+    bodyGroup.add(lensRim, lens);
   });
+  const maskSnout = new THREE.Mesh(geoCyl(0.046, 0.038, 0.085, 8), matDark);
+  maskSnout.rotation.x = Math.PI / 2;
+  maskSnout.position.set(0, 1.635, 0.148);
+  [-1, 1].forEach((side) => {
+    const filter = new THREE.Mesh(geoCyl(0.036, 0.038, 0.068, 8), matPlateDark);
+    filter.rotation.set(Math.PI / 2, 0, side * 0.55);
+    filter.position.set(side * 0.088, 1.63, 0.125);
+    bodyGroup.add(filter);
+  });
+  bodyGroup.add(head, helmetDome, maskSnout);
 
-  // Two-handed tactical arms + emerald holo wrist screen
+  // Two-handed survivor arms with articulated elbows
   const buildArm = (isRight: boolean) => {
     const arm = new THREE.Group();
     arm.rotation.order = 'YXZ';
@@ -3403,17 +3558,28 @@ export function createSquadMateMesh(): SquadMateRig {
     arm.add(new THREE.Mesh(geoSphere(0.09, 8, 6), matSuit));
     const upper = new THREE.Mesh(geoCyl(0.076, 0.064, 0.25, 8), matCloth);
     upper.position.y = -0.13;
+
+    const elbowJoint = new THREE.Group();
+    elbowJoint.position.set(0, -0.26, 0);
+    const elbowPad = new THREE.Mesh(geoSphere(0.064, 6, 5), matPlateDark);
     const fore = new THREE.Mesh(geoCyl(0.062, 0.052, 0.24, 8), matSuit);
-    fore.position.set(0, -0.38, 0.015);
+    fore.position.set(0, -0.12, 0.015);
     const hand = new THREE.Mesh(geoSphere(0.054, 6, 6), matDark);
-    hand.position.set(0, -0.51, 0.03);
-    arm.add(upper, fore, hand);
-    if (!isRight) arm.add(box(0.045, 0.065, 0.018, matVanguardGlow, 0.045, -0.43, 0.035));
-    return arm;
+    hand.position.set(0, -0.25, 0.03);
+    elbowJoint.add(elbowPad, fore, hand);
+    if (!isRight) {
+      const wrap = new THREE.Mesh(geoCyl(0.066, 0.062, 0.11, 8), matBandage);
+      wrap.position.set(0, -0.1, 0.015);
+      elbowJoint.add(wrap);
+    }
+    arm.add(upper, elbowJoint);
+    return { arm, elbowJoint };
   };
-  const leftArm = buildArm(false);
+  const leftArmRig = buildArm(false);
+  const rightArmRig = buildArm(true);
+  const leftArm = leftArmRig.arm;
+  const rightArm = rightArmRig.arm;
   leftArm.rotation.set(-1.26, 0.78, -0.08);
-  const rightArm = buildArm(true);
   rightArm.rotation.set(-1.25, -0.16, 0);
   bodyGroup.add(leftArm, rightArm);
 
@@ -3423,27 +3589,45 @@ export function createSquadMateMesh(): SquadMateRig {
   weaponAnchor.scale.setScalar(1.18);
   bodyGroup.add(weaponAnchor);
 
-  const muzzleFlash = new THREE.Mesh(geoOcta(0.18, 0), new THREE.MeshBasicMaterial({ color: 0xd1fae5, toneMapped: false }));
-  muzzleFlash.add(wireOcta(0.24, spec.wireHex, 0, 0, 0, 0.92));
+  const muzzleFlash = new THREE.Mesh(
+    geoCone(0.11, 0.32, 6),
+    new THREE.MeshBasicMaterial({ color: 0xffe4ad, transparent: true, opacity: 0.9, toneMapped: false })
+  );
+  muzzleFlash.rotation.x = Math.PI / 2;
   muzzleFlash.position.set(0.24, 1.26, 1.05);
   muzzleFlash.visible = false;
   bodyGroup.add(muzzleFlash);
 
   const beacon = new THREE.Mesh(
-    geoCyl(0.1, 0.32, 7.5, 6),
-    new THREE.MeshBasicMaterial({ color: 0xff2438, transparent: true, opacity: 0.58 })
+    geoCyl(0.08, 0.28, 7.5, 6),
+    new THREE.MeshBasicMaterial({ color: 0x9e2222, transparent: true, opacity: 0.48 })
   );
   beacon.position.y = 3.75;
   beacon.visible = false;
   group.add(beacon);
 
-  return { group, bodyGroup, leftArm, rightArm, leftLeg, rightLeg, vestMesh, weaponAnchor, muzzleFlash, beacon };
+  return {
+    group,
+    bodyGroup,
+    leftArm,
+    rightArm,
+    leftElbow: leftArmRig.elbowJoint,
+    rightElbow: rightArmRig.elbowJoint,
+    leftLeg,
+    rightLeg,
+    leftKnee: leftLegRig.kneeJoint,
+    rightKnee: rightLegRig.kneeJoint,
+    vestMesh,
+    weaponAnchor,
+    muzzleFlash,
+    beacon,
+  };
 }
 
 const swatPatchCache = new Map<string, THREE.CanvasTexture>();
 
 function getSwatPatchTexture(primary: string, secondary: string, isAdmin = false): THREE.CanvasTexture {
-  const key = `${primary}|${secondary}|${isAdmin ? 1 : 0}`;
+  const key = `horror_v2:${primary}|${secondary}|${isAdmin ? 1 : 0}`;
   const cached = swatPatchCache.get(key);
   if (cached) return cached;
 
@@ -3454,54 +3638,60 @@ function getSwatPatchTexture(primary: string, secondary: string, isAdmin = false
   if (ctx) {
     if (isAdmin) {
       const bg = ctx.createLinearGradient(0, 0, 256, 128);
-      bg.addColorStop(0, '#140608');
-      bg.addColorStop(0.5, '#260c11');
-      bg.addColorStop(1, '#120508');
+      bg.addColorStop(0, '#0f0708');
+      bg.addColorStop(0.5, '#1d0b0d');
+      bg.addColorStop(1, '#0b0506');
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, 256, 128);
-      ctx.strokeStyle = '#fbbf24';
+      ctx.strokeStyle = '#7c1a1d';
       ctx.lineWidth = 5;
       ctx.strokeRect(7, 7, 242, 114);
-      ctx.strokeStyle = '#ff2438';
-      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = '#6f5c43';
+      ctx.lineWidth = 2;
       ctx.strokeRect(14, 14, 228, 100);
 
-      ctx.fillStyle = '#fde047';
-      ctx.font = '900 44px monospace';
+      ctx.fillStyle = '#c8beaa';
+      ctx.font = '900 40px Georgia, serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(primary, 128, secondary ? 46 : 66);
 
       if (secondary) {
-        ctx.fillStyle = '#fdeaea';
-        ctx.font = '900 22px monospace';
+        ctx.fillStyle = '#a83232';
+        ctx.font = '800 21px monospace';
         ctx.fillText(secondary, 128, 92);
       }
     } else {
       const bg = ctx.createLinearGradient(0, 0, 256, 128);
-      bg.addColorStop(0, '#140808');
-      bg.addColorStop(1, '#240c10');
+      bg.addColorStop(0, '#0c1011');
+      bg.addColorStop(1, '#161b1c');
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, 256, 128);
-      ctx.strokeStyle = '#e62e2e';
+      ctx.strokeStyle = '#5e6560';
       ctx.lineWidth = 4;
       ctx.strokeRect(8, 8, 240, 112);
-      ctx.strokeStyle = 'rgba(253, 234, 234, 0.35)';
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = 'rgba(130, 22, 24, 0.55)';
+      ctx.lineWidth = 2;
       ctx.strokeRect(14, 14, 228, 100);
 
-      ctx.fillStyle = '#fdeaea';
-      ctx.font = '900 44px monospace';
+      ctx.fillStyle = '#d6d0be';
+      ctx.font = '900 40px monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(primary, 128, secondary ? 48 : 66);
 
       if (secondary) {
-        ctx.fillStyle = '#ff2438';
+        ctx.fillStyle = '#9e2626';
         ctx.font = '800 22px monospace';
         ctx.fillText(secondary, 128, 94);
       }
     }
+    // Subtle dried blood splatter across patch corner
+    ctx.fillStyle = 'rgba(104, 10, 12, 0.45)';
+    ctx.beginPath();
+    ctx.arc(218, 28, 14, 0, Math.PI * 2);
+    ctx.arc(204, 42, 6, 0, Math.PI * 2);
+    ctx.fill();
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -3529,36 +3719,36 @@ function renderNameSpriteTexture(
     ctx.clearRect(0, 0, w, h);
     const primaryDef = titleDefs[0] ?? null;
     const hexStr = primaryDef ? primaryDef.accentHex : `#${badgeHex.toString(16).padStart(6, '0')}`;
-    ctx.fillStyle = downed ? 'rgba(127, 29, 29, 0.92)' : 'rgba(20, 8, 8, 0.90)';
-    ctx.strokeStyle = downed ? '#ff2438' : hexStr;
+    ctx.fillStyle = downed ? 'rgba(92, 18, 18, 0.92)' : 'rgba(10, 14, 17, 0.92)';
+    ctx.strokeStyle = downed ? '#9e2222' : hexStr;
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.roundRect(12, 10, w - 24, h - 20, 6);
+    ctx.roundRect(12, 10, w - 24, h - 20, 4);
     ctx.fill();
     ctx.stroke();
 
     if (titleDefs.length > 0) {
       const hostPrefix = isHost && !downed ? '★ ' : '';
       const segments: Array<{ text: string; color: string }> = [
-        { text: `${hostPrefix}${callsign.slice(0, 14)}`, color: downed ? '#fecdd3' : '#fdeaea' },
+        { text: `${hostPrefix}${callsign.slice(0, 14)}`, color: downed ? '#e2a3a3' : '#e4e1d6' },
       ];
       for (const td of titleDefs) {
-        segments.push({ text: ' • ', color: downed ? '#fecdd3' : '#f87171' });
-        segments.push({ text: td.name, color: downed ? '#fda4af' : td.accentHex });
+        segments.push({ text: ' • ', color: downed ? '#e2a3a3' : '#8b9694' });
+        segments.push({ text: td.name, color: downed ? '#c95656' : td.accentHex });
       }
       if (downed) {
-        segments.push({ text: ' [DOWN]', color: '#fda4af' });
+        segments.push({ text: ' [DOWN]', color: '#e2a3a3' });
       }
 
       const centerY = h / 2 + 1;
       const maxInnerW = w - 44;
       ctx.save();
       let fontSize = titleDefs.length >= 2 ? 20 : 22;
-      ctx.font = `900 ${fontSize}px Orbitron, "Segoe UI", sans-serif`;
+      ctx.font = `700 ${fontSize}px Cinzel, Georgia, serif`;
       let totalW = segments.reduce((sum, seg) => sum + ctx.measureText(seg.text).width, 0);
       while (totalW > maxInnerW && fontSize > 13) {
         fontSize -= 1;
-        ctx.font = `900 ${fontSize}px Orbitron, "Segoe UI", sans-serif`;
+        ctx.font = `700 ${fontSize}px Cinzel, Georgia, serif`;
         totalW = segments.reduce((sum, seg) => sum + ctx.measureText(seg.text).width, 0);
       }
 
@@ -3566,7 +3756,7 @@ function renderNameSpriteTexture(
       ctx.textBaseline = 'middle';
       let cursorX = Math.max(22, (w - totalW) * 0.5);
       ctx.lineWidth = 3;
-      ctx.strokeStyle = 'rgba(14, 4, 5, 0.92)';
+      ctx.strokeStyle = 'rgba(7, 9, 11, 0.94)';
 
       for (const seg of segments) {
         ctx.strokeText(seg.text, cursorX, centerY);
@@ -3576,15 +3766,15 @@ function renderNameSpriteTexture(
       }
       ctx.restore();
     } else {
-      ctx.fillStyle = downed ? '#fecdd3' : '#fdeaea';
-      ctx.font = '900 22px monospace';
+      ctx.fillStyle = downed ? '#e2a3a3' : '#e4e1d6';
+      ctx.font = '700 21px "IBM Plex Mono", monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       const label = downed
         ? `${callsign} [DOWN]`
         : isHost
-          ? `★ ${callsign} • SIM-OPS`
-          : `${callsign} • SIM-OPS`;
+          ? `★ ${callsign} • SURVIVOR`
+          : `${callsign} • SURVIVOR`;
       ctx.fillText(label.slice(0, 24), w / 2, 39);
     }
   }
@@ -3607,27 +3797,26 @@ function renderAdminNameplateFrame(
   const padY = 10;
   const boxW = w - padX * 2;
   const boxH = h - padY * 2;
-  const radius = 6;
+  const radius = 4;
 
-  // Obsidian-crimson tactical terminal plate + 24K Sovereign Gold border
+  // Cold charcoal horror plate + tarnished brass border
   ctx.save();
   ctx.beginPath();
   ctx.roundRect(padX, padY, boxW, boxH, radius);
-  ctx.fillStyle = downed ? 'rgba(127, 29, 29, 0.92)' : 'rgba(20, 6, 8, 0.94)';
+  ctx.fillStyle = downed ? 'rgba(92, 18, 18, 0.92)' : 'rgba(10, 14, 17, 0.94)';
   ctx.fill();
-  ctx.strokeStyle = downed ? '#ff2438' : '#fbbf24';
+  ctx.strokeStyle = downed ? '#9e2222' : '#d4aa5a';
   ctx.lineWidth = 2.6;
   ctx.stroke();
   ctx.restore();
 
-  // Single-line compact label: "[Callsign] • Admin" (only "Admin" animates)
   const prefixText = `${callsign.slice(0, 14)} • `;
   const adminText = ADMIN_DEV_TITLE;
   const suffixText = downed ? ' [DOWN]' : '';
   const centerY = h / 2 + 1;
 
   ctx.save();
-  ctx.font = '900 22px Orbitron, "Segoe UI", sans-serif';
+  ctx.font = '700 22px Cinzel, Georgia, serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
 
@@ -3637,15 +3826,13 @@ function renderAdminNameplateFrame(
   const totalW = prefixW + adminW + suffixW;
   let cursorX = (w - totalW) * 0.5;
 
-  // Static callsign + dot prefix
   ctx.lineWidth = 3.5;
-  ctx.strokeStyle = 'rgba(14, 4, 5, 0.94)';
+  ctx.strokeStyle = 'rgba(7, 9, 11, 0.94)';
   ctx.strokeText(prefixText, cursorX, centerY);
-  ctx.fillStyle = downed ? '#fecdd3' : '#fdeaea';
+  ctx.fillStyle = downed ? '#e2a3a3' : '#e4e1d6';
   ctx.fillText(prefixText, cursorX, centerY);
   cursorX += prefixW;
 
-  // Animated Sovereign Gold -> Chalk -> Crimson shimmer ONLY on "Admin"
   const textShift = (elapsed * 0.85) % 1;
   const adminGrad = ctx.createLinearGradient(
     cursorX - adminW * 0.6 + adminW * 1.6 * textShift,
@@ -3653,15 +3840,15 @@ function renderAdminNameplateFrame(
     cursorX + adminW * 0.4 + adminW * 1.6 * textShift,
     centerY + 12
   );
-  adminGrad.addColorStop(0, '#fbbf24');
-  adminGrad.addColorStop(0.28, '#fdeaea');
-  adminGrad.addColorStop(0.55, '#ff2438');
-  adminGrad.addColorStop(0.8, '#fde047');
-  adminGrad.addColorStop(1, '#fbbf24');
+  adminGrad.addColorStop(0, '#d4aa5a');
+  adminGrad.addColorStop(0.28, '#e4e1d6');
+  adminGrad.addColorStop(0.55, '#c95656');
+  adminGrad.addColorStop(0.8, '#dfd9c3');
+  adminGrad.addColorStop(1, '#d4aa5a');
 
   ctx.strokeText(adminText, cursorX, centerY);
   ctx.save();
-  ctx.shadowColor = 'rgba(255, 36, 56, 0.78)';
+  ctx.shadowColor = 'rgba(212, 170, 90, 0.65)';
   ctx.shadowBlur = 7 + 3 * Math.sin(elapsed * 4.2);
   ctx.fillStyle = adminGrad;
   ctx.fillText(adminText, cursorX, centerY);
@@ -3818,20 +4005,20 @@ export function updateSwatNameplate(
 export function animateSwatNameplate(rig: SwatPlayerRig, elapsed: number, downed = false): void {
   if (rig.adminFx) {
     const fx = rig.adminFx;
-    const pulse = 0.5 + 0.5 * Math.sin(elapsed * 3.8);
-    fx.reactorRing.rotation.z = elapsed * 2.4;
-    fx.haloGroup.rotation.z = elapsed * 0.85;
-    fx.haloGroup.position.y = 0.58 + Math.sin(elapsed * 2.2) * 0.018;
-    fx.holoCrown.rotation.y = elapsed * 1.9;
-    fx.holoCrown.position.y = 0.285 + Math.sin(elapsed * 3.2) * 0.018;
+    const pulse = 0.5 + 0.5 * Math.sin(elapsed * 2.4);
+    fx.reactorRing.rotation.z = elapsed * 0.9;
+    fx.haloGroup.rotation.z = -elapsed * 0.42;
+    fx.haloGroup.position.y = 0.58 + Math.sin(elapsed * 1.7) * 0.015;
+    fx.holoCrown.rotation.y = elapsed * 0.72;
+    fx.holoCrown.position.y = 0.275 + Math.sin(elapsed * 2.3) * 0.014;
     fx.groundAura.visible = !downed;
     if (!downed) {
-      fx.groundAura.rotation.y = elapsed * 0.9;
-      const auraScale = 0.97 + pulse * 0.06;
+      fx.groundAura.rotation.y = elapsed * 0.36;
+      const auraScale = 0.98 + pulse * 0.04;
       fx.groundAura.scale.set(auraScale, 1, auraScale);
     }
-    fx.glowMat.emissiveIntensity = 1.4 + pulse * 1.1;
-    fx.violetGlowMat.emissiveIntensity = 1.2 + (1 - pulse) * 0.95;
+    fx.glowMat.emissiveIntensity = 0.58 + pulse * 0.45;
+    fx.violetGlowMat.emissiveIntensity = 0.42 + (1 - pulse) * 0.38;
   }
 
   if ((!rig.isAdminDev && !rig.isTester) || !rig.nameSprite.visible || !rig.nameCtx || !rig.nameCanvas || !rig.nameTex) return;
@@ -3884,356 +4071,321 @@ function createAdminSovereignMesh(callsign: string, badgeHex: number, showTag: b
   const bodyGroup = new THREE.Group();
   group.add(bodyGroup);
 
-  const spec = OPERATOR_VISUAL_SPECS.admin;
-  const adminHullTex = getSpecterHullTexture(spec.hullHex, spec.wireHex);
-  const adminPlateTex = getSpecterHullTexture(spec.armorHex, spec.secondaryWireHex);
-
-  // Bespoke Obsidian-Crimson Simulation Armor, 24K Sovereign Gold & Blazing Crimson/Gold Vector Energy
-  const matObsidianSuit = new THREE.MeshStandardMaterial({
+  // THE QUARANTINE INQUISITOR — Gothic Forged Iron, Charred Blood-Spattered Leather Duster & Smoldering Blood-Ember Reliquary
+  const matCharredLeather = new THREE.MeshStandardMaterial({
+    map: getHorrorGarmentTexture(0x161213, 0.68),
     color: 0xffffff,
-    map: adminHullTex,
-    roughness: 0.68,
-    metalness: 0.32,
-    envMapIntensity: 0.26,
+    roughness: 0.88,
+    metalness: 0.1,
   });
-  const matTitaniumPlate = new THREE.MeshPhysicalMaterial({
+  const matForgedIron = new THREE.MeshStandardMaterial({
+    map: getTacticalWeaponHullTexture(0x1b191a, 0x3b3330),
     color: 0xffffff,
-    map: adminPlateTex,
-    roughness: 0.44,
-    metalness: 0.52,
-    envMapIntensity: 0.38,
-    clearcoat: 0.55,
-    clearcoatRoughness: 0.22,
+    roughness: 0.54,
+    metalness: 0.78,
+    envMapIntensity: 0.36,
   });
-  const matDarkCarbon = new THREE.MeshStandardMaterial({
-    color: spec.plateHex,
-    roughness: 0.7,
-    metalness: 0.3,
-    envMapIntensity: 0.24,
+  const matDarkSoot = new THREE.MeshStandardMaterial({
+    color: 0x0d0b0c,
+    roughness: 0.86,
+    metalness: 0.22,
   });
-  const matRoyalGold = new THREE.MeshPhysicalMaterial({
-    color: 0xfbbf24,
-    roughness: 0.16,
-    metalness: 0.94,
-    clearcoat: 0.9,
-    clearcoatRoughness: 0.1,
-    iridescence: 0.45,
-    iridescenceIOR: 1.4,
-    emissive: 0x78350f,
-    emissiveIntensity: 0.28,
+  const matTarnishedBronze = new THREE.MeshStandardMaterial({
+    color: 0x6b5638,
+    roughness: 0.48,
+    metalness: 0.74,
+    envMapIntensity: 0.32,
   });
-  // Primary energy channel (animated via adminFx.glowMat) -> Blazing Tactical Crimson
-  const matCrimsonEnergy = new THREE.MeshStandardMaterial({
-    color: 0xff4d5a,
-    emissive: spec.wireHex,
-    emissiveIntensity: 1.9,
-    roughness: 0.15,
-    metalness: 0.3,
+  const matDriedBlood = new THREE.MeshStandardMaterial({
+    color: 0x5c0c0e,
+    roughness: 0.28,
+    metalness: 0.16,
   });
-  // Secondary energy channel (animated via adminFx.violetGlowMat) -> Sovereign Gold-Chalk
-  const matSovereignEnergy = new THREE.MeshStandardMaterial({
-    color: 0xfde68a,
-    emissive: spec.secondaryWireHex,
-    emissiveIntensity: 1.5,
-    roughness: 0.18,
-    metalness: 0.3,
+  // Primary smoldering blood-ember channel (animated via adminFx.glowMat)
+  const matBloodEmber = new THREE.MeshStandardMaterial({
+    color: 0x991b1b,
+    emissive: 0x8a1414,
+    emissiveIntensity: 0.78,
+    roughness: 0.32,
+    metalness: 0.2,
   });
-  const visorMaskMat = new THREE.MeshBasicMaterial({
-    map: getOperatorPixelMaskTexture('admin'),
-    toneMapped: false,
+  // Secondary dim pale-ash censer glow (animated via adminFx.violetGlowMat)
+  const matAshEmber = new THREE.MeshStandardMaterial({
+    color: 0xb88b5a,
+    emissive: 0x6e3a18,
+    emissiveIntensity: 0.55,
+    roughness: 0.4,
+    metalness: 0.25,
+  });
+  const matBone = new THREE.MeshStandardMaterial({
+    color: 0xc2b6a2,
+    roughness: 0.58,
+    metalness: 0.08,
   });
 
-  // 1. Articulated Sovereign Exo-Legs, Wireframe Greaves & Crimson-Gold Calf Thrusters
+  // 1. Articulated Inquisitor Boots, Forged Iron Greaves & Knee Articulation
   const buildLeg = (isRight: boolean) => {
     const leg = new THREE.Group();
     const s = isRight ? 1 : -1;
     leg.position.set(s * 0.145, 0.88, 0);
 
-    leg.add(new THREE.Mesh(geoSphere(0.11, 8, 6), matDarkCarbon));
-    const thigh = new THREE.Mesh(geoCyl(0.112, 0.09, 0.38, 8), matObsidianSuit);
+    leg.add(new THREE.Mesh(geoSphere(0.108, 8, 6), matDarkSoot));
+    const thigh = new THREE.Mesh(geoCyl(0.11, 0.088, 0.38, 8), matCharredLeather);
     thigh.position.y = -0.2;
-    const thighArmor = box(0.142, 0.28, 0.16, matTitaniumPlate, s * 0.015, -0.19, 0.01);
-    thighArmor.add(wireBox(0.148, 0.286, 0.166, spec.wireHex, 0, 0, 0, 0.86));
-    const thighGoldTrim = box(0.025, 0.24, 0.05, matRoyalGold, s * 0.084, -0.19, 0.035);
-    const thighEnergyStrip = box(0.014, 0.21, 0.024, matCrimsonEnergy, s * 0.09, -0.19, -0.015);
+    const thighPlate = box(0.132, 0.26, 0.145, matForgedIron, s * 0.015, -0.19, 0.014);
+    const thighStrap = box(0.145, 0.032, 0.158, matTarnishedBronze, s * 0.012, -0.22, 0.01);
 
-    const knee = new THREE.Mesh(geoSphere(0.092, 8, 6), matDarkCarbon);
-    knee.position.set(0, -0.41, 0.008);
-    const kneeCap = new THREE.Mesh(geoCyl(0.068, 0.054, 0.11, 6), matTitaniumPlate);
-    kneeCap.scale.set(1.15, 1, 0.6);
-    kneeCap.position.set(0, -0.405, 0.078);
-    const kneeGoldTip = box(0.052, 0.036, 0.036, matRoyalGold, 0, -0.375, 0.1);
+    const kneeJoint = new THREE.Group();
+    kneeJoint.position.set(0, -0.41, 0);
+    const knee = new THREE.Mesh(geoSphere(0.09, 8, 6), matDarkSoot);
+    const kneeGuard = new THREE.Mesh(geoCone(0.072, 0.14, 5), matForgedIron);
+    kneeGuard.rotation.x = Math.PI * 0.52;
+    kneeGuard.position.set(0, 0.01, 0.082);
 
-    const shin = new THREE.Mesh(geoCyl(0.092, 0.072, 0.35, 8), matTitaniumPlate);
-    shin.position.set(0, -0.6, -0.005);
-    const shinFront = box(0.098, 0.28, 0.064, matObsidianSuit, 0, -0.6, 0.068);
-    shinFront.add(wireBox(0.104, 0.286, 0.068, spec.secondaryWireHex, 0, 0, 0, 0.78));
-    const shinGlow = box(0.022, 0.23, 0.02, matCrimsonEnergy, 0, -0.6, 0.098);
-    // Rear calf stabilizer fin + crimson vector thruster
-    const calfFin = box(0.036, 0.19, 0.09, matRoyalGold, 0, -0.56, -0.085);
-    calfFin.rotation.x = 0.25;
-    const calfVent = new THREE.Mesh(cacheGeo('admin:vent:6', () => new THREE.ConeGeometry(0.028, 0.075, 6)), matCrimsonEnergy);
-    calfVent.rotation.x = Math.PI * 0.85;
-    calfVent.position.set(0, -0.68, -0.105);
+    const shin = new THREE.Mesh(geoCyl(0.088, 0.07, 0.35, 8), matForgedIron);
+    shin.position.set(0, -0.19, -0.005);
+    const shinRidge = box(0.042, 0.29, 0.055, matTarnishedBronze, 0, -0.19, 0.068);
+    const boot = box(0.162, 0.115, 0.285, matDarkSoot, 0, -0.425, 0.048);
+    const bootIronToe = box(0.148, 0.068, 0.095, matForgedIron, 0, -0.442, 0.148);
+    const bootBuckle = box(0.168, 0.024, 0.06, matTarnishedBronze, 0, -0.39, 0.07);
 
-    const boot = box(0.16, 0.11, 0.278, matDarkCarbon, 0, -0.835, 0.048);
-    boot.add(wireBox(0.166, 0.116, 0.284, spec.wireHex, 0, 0, 0, 0.82));
-    const bootToeCap = box(0.144, 0.06, 0.09, matRoyalGold, 0, -0.852, 0.145);
-    const bootSoleGlow = box(0.164, 0.018, 0.262, matCrimsonEnergy, 0, -0.885, 0.046);
-
-    leg.add(
-      thigh,
-      thighArmor,
-      thighGoldTrim,
-      thighEnergyStrip,
-      knee,
-      kneeCap,
-      kneeGoldTip,
-      shin,
-      shinFront,
-      shinGlow,
-      calfFin,
-      calfVent,
-      boot,
-      bootToeCap,
-      bootSoleGlow
-    );
+    kneeJoint.add(knee, kneeGuard, shin, shinRidge, boot, bootIronToe, bootBuckle);
+    leg.add(thigh, thighPlate, thighStrap, kneeJoint);
 
     if (isRight) {
-      leg.add(box(0.072, 0.18, 0.125, matDarkCarbon, 0.112, -0.18, 0.02));
-      leg.add(wireBox(0.076, 0.184, 0.129, spec.secondaryWireHex, 0.112, -0.18, 0.02, 0.72));
-      leg.add(box(0.078, 0.03, 0.132, matRoyalGold, 0.112, -0.11, 0.02));
+      const holster = box(0.07, 0.18, 0.125, matCharredLeather, 0.11, -0.18, 0.02);
+      const clasp = box(0.074, 0.028, 0.13, matTarnishedBronze, 0.11, -0.12, 0.02);
+      leg.add(holster, clasp);
     }
-    return leg;
+    return { leg, kneeJoint };
   };
-  const leftLeg = buildLeg(false);
-  const rightLeg = buildLeg(true);
+  const leftLegRig = buildLeg(false);
+  const rightLegRig = buildLeg(true);
+  const leftLeg = leftLegRig.leg;
+  const rightLeg = rightLegRig.leg;
   bodyGroup.add(leftLeg, rightLeg);
 
-  // 2. Pelvis, Armored Wireframe Hip Tassets & Sovereign Belt
-  const pelvis = new THREE.Mesh(geoCyl(0.215, 0.185, 0.22, 8), matObsidianSuit);
+  // 2. Pelvis, Heavy Blood-Spattered Inquisitor Greatcoat Tails & Iron Belt
+  const pelvis = new THREE.Mesh(geoCyl(0.215, 0.185, 0.22, 8), matCharredLeather);
   pelvis.scale.set(1.18, 1, 0.84);
   pelvis.position.y = 0.9;
-  const belt = new THREE.Mesh(geoCyl(0.23, 0.23, 0.088, 8), matDarkCarbon);
+  const belt = new THREE.Mesh(geoCyl(0.232, 0.232, 0.092, 8), matDarkSoot);
   belt.scale.set(1.18, 1, 0.88);
   belt.position.y = 0.97;
+  const buckleFrame = box(0.11, 0.082, 0.04, matTarnishedBronze, 0, 0.97, 0.2);
+  const buckleSkull = new THREE.Mesh(geoSphere(0.026, 6, 5), matBone);
+  buckleSkull.position.set(0, 0.97, 0.224);
+  bodyGroup.add(pelvis, belt, buckleFrame, buckleSkull);
 
-  const buckleFrame = box(0.11, 0.08, 0.04, matRoyalGold, 0, 0.97, 0.198);
-  const buckleCore = new THREE.Mesh(geoOcta(0.028, 0), matCrimsonEnergy);
-  buckleCore.position.set(0, 0.97, 0.22);
-
-  bodyGroup.add(pelvis, belt, buckleFrame, buckleCore);
+  // Tattered leather inquisitor duster coat panels hanging over hips/thighs
   [-1, 1].forEach((side) => {
-    const tasset = box(0.056, 0.21, 0.195, matTitaniumPlate, side * 0.255, 0.88, 0.01);
-    tasset.rotation.z = side * 0.16;
-    tasset.add(wireBox(0.06, 0.216, 0.2, spec.wireHex, 0, 0, 0, 0.85));
-    const tassetGold = box(0.022, 0.18, 0.2, matRoyalGold, side * 0.278, 0.88, 0.01);
-    tassetGold.rotation.z = side * 0.16;
-    bodyGroup.add(tasset, tassetGold);
+    const sideTail = box(0.048, 0.44, 0.24, matCharredLeather, side * 0.245, 0.72, -0.02);
+    sideTail.rotation.z = side * 0.1;
+    const bloodTrim = box(0.052, 0.1, 0.244, matDriedBlood, side * 0.258, 0.54, -0.02);
+    bloodTrim.rotation.z = side * 0.1;
+    bodyGroup.add(sideTail, bloodTrim);
   });
+  const backCoatTail = box(0.42, 0.52, 0.048, matCharredLeather, 0, 0.68, -0.195);
+  backCoatTail.rotation.x = 0.14;
+  bodyGroup.add(backCoatTail);
 
   // 3. Upper Body Pivot (pitches with aim)
   const upperBody = new THREE.Group();
   upperBody.position.set(0, 1.02, 0);
   bodyGroup.add(upperBody);
 
-  const torso = new THREE.Mesh(geoCyl(0.278, 0.21, 0.53, 8), matObsidianSuit);
+  const torso = new THREE.Mesh(geoCyl(0.278, 0.21, 0.53, 8), matCharredLeather);
   torso.scale.set(1.16, 1, 0.82);
   torso.position.y = 0.24;
   torso.castShadow = true;
   upperBody.add(torso);
 
-  // Sculpted Obsidian-Crimson Cuirass + Wireframe Exoskeleton Cage
-  const cuirass = new THREE.Mesh(geoCyl(0.296, 0.246, 0.42, 8), matTitaniumPlate);
+  // Hammered Forged Iron Breastplate Cuirass & Ribbed Bandolier Straps
+  const cuirass = new THREE.Mesh(geoCyl(0.296, 0.244, 0.42, 8), matForgedIron);
   cuirass.scale.set(1.18, 1, 0.88);
   cuirass.position.set(0, 0.275, 0.008);
   upperBody.add(cuirass);
-  upperBody.add(wireBox(0.56, 0.43, 0.42, spec.wireHex, 0, 0.275, 0.008, 0.78));
 
-  // Ribbed glowing crimson vector vents on lower abdomen
-  for (let r = 0; r < 3; r++) {
-    upperBody.add(box(0.16 - r * 0.018, 0.018, 0.04, matCrimsonEnergy, 0, 0.16 - r * 0.042, 0.232));
+  // Draped rusted iron chains across chest
+  for (let c = 0; c < 5; c++) {
+    const t = c / 4;
+    const link = new THREE.Mesh(geoTorus(0.036, 0.011, 5, 6), matTarnishedBronze);
+    link.position.set(-0.22 + t * 0.44, 0.44 - t * 0.26, 0.245);
+    link.rotation.y = (c % 2) * (Math.PI / 2);
+    upperBody.add(link);
   }
 
-  // Front & Back Sovereign Crest Patches
+  // Front & Back Weathered Inquisitor Patches
   const frontPatchMat = new THREE.MeshStandardMaterial({
-    map: getSwatPatchTexture('ADMIN', 'ITZTATHIM', true),
-    roughness: 0.35,
-    metalness: 0.45,
+    map: getSwatPatchTexture('INQUISITOR', 'ITZTATHIM', true),
+    roughness: 0.68,
+    metalness: 0.24,
   });
-  const frontPatch = box(0.21, 0.095, 0.022, frontPatchMat, 0, 0.43, 0.242);
+  const frontPatch = box(0.22, 0.095, 0.022, frontPatchMat, 0, 0.435, 0.244);
   const backPatchMat = new THREE.MeshStandardMaterial({
-    map: getSwatPatchTexture('ADMIN', 'ITZTATHIM', true),
-    roughness: 0.35,
-    metalness: 0.45,
+    map: getSwatPatchTexture('INQUISITOR', 'ITZTATHIM', true),
+    roughness: 0.68,
+    metalness: 0.24,
   });
   const backPatch = box(0.28, 0.125, 0.024, backPatchMat, 0, 0.41, -0.232);
   upperBody.add(frontPatch, backPatch);
 
-  // Animated Chest Hexagonal Crimson-Gold Arc Reactor Core
+  // Gothic Chest Reliquary Censer (`reactorRing` rotates slowly around smoldering blood-ember core)
   const reactorGroup = new THREE.Group();
-  reactorGroup.position.set(0, 0.305, 0.252);
-  const reactorBezel = new THREE.Mesh(geoTorus(0.07, 0.014, 6, 6), matRoyalGold);
-  const reactorRing = new THREE.Mesh(geoTorus(0.048, 0.009, 6, 6), matCrimsonEnergy);
-  const reactorCore = new THREE.Mesh(geoOcta(0.032, 0), matSovereignEnergy);
-  reactorCore.scale.set(1, 1, 0.5);
+  reactorGroup.position.set(0, 0.285, 0.252);
+  const reactorBezel = new THREE.Mesh(geoTorus(0.068, 0.014, 6, 10), matForgedIron);
+  const reactorRing = new THREE.Mesh(geoTorus(0.048, 0.009, 6, 8), matTarnishedBronze);
+  const reactorCore = new THREE.Mesh(geoSphere(0.034, 7, 6), matBloodEmber);
+  reactorCore.scale.set(1, 1, 0.52);
   reactorGroup.add(reactorBezel, reactorRing, reactorCore);
   upperBody.add(reactorGroup);
 
-  // 24K Gold shoulder-to-chest collar chevrons
+  // High-Collar Tattered Inquisitor Gorget Mantle
+  const highCollar = new THREE.Mesh(geoCyl(0.22, 0.19, 0.14, 8), matCharredLeather);
+  highCollar.position.set(0, 0.54, -0.02);
+  upperBody.add(highCollar);
+
+  // Heavy Wrought-Iron Censer Pack & Dual Smoldering Exhaust Flues (replaces sci-fi jetpack!)
+  const packBody = box(0.3, 0.34, 0.17, matForgedIron, 0, 0.25, -0.245);
+  const packFrame = box(0.32, 0.04, 0.19, matTarnishedBronze, 0, 0.39, -0.245);
+  const packGrate = box(0.08, 0.22, 0.04, matBloodEmber, 0, 0.25, -0.325);
+  upperBody.add(packBody, packFrame, packGrate);
   [-1, 1].forEach((side) => {
-    const chevron = box(0.055, 0.16, 0.04, matRoyalGold, side * 0.145, 0.41, 0.222);
-    chevron.rotation.z = side * 0.32;
-    upperBody.add(chevron);
+    const flue = new THREE.Mesh(geoCyl(0.032, 0.044, 0.22, 7), matForgedIron);
+    flue.rotation.x = -0.22;
+    flue.position.set(side * 0.1, 0.42, -0.285);
+    const emberCap = new THREE.Mesh(geoSphere(0.026, 6, 5), matAshEmber);
+    emberCap.position.set(side * 0.1, 0.53, -0.31);
+    upperBody.add(flue, emberCap);
   });
 
-  // Cyber-Sovereign Obsidian-Crimson Plasma Thruster Pack
-  const packBody = box(0.3, 0.34, 0.17, matDarkCarbon, 0, 0.25, -0.245);
-  packBody.add(wireBox(0.306, 0.346, 0.176, spec.secondaryWireHex, 0, 0, 0, 0.8));
-  const packSpine = box(0.056, 0.28, 0.05, matRoyalGold, 0, 0.26, -0.32);
-  const packCore = box(0.032, 0.22, 0.036, matCrimsonEnergy, 0, 0.26, -0.34);
-  upperBody.add(packBody, packSpine, packCore);
-
-  // Twin Back Plasma Thruster Nozzles
-  [-1, 1].forEach((side) => {
-    const nozzle = new THREE.Mesh(geoCyl(0.035, 0.05, 0.09, 6), matTitaniumPlate);
-    nozzle.rotation.x = 0.35;
-    nozzle.position.set(side * 0.095, 0.14, -0.29);
-    const plume = new THREE.Mesh(cacheGeo('admin:plume:6', () => new THREE.ConeGeometry(0.034, 0.14, 6)), matCrimsonEnergy);
-    plume.rotation.x = Math.PI + 0.35;
-    plume.position.set(side * 0.095, 0.055, -0.325);
-    upperBody.add(nozzle, plume);
-  });
-
-  // Orbital Sovereign Hexagonal Wireframe Halo Ring behind shoulders
+  // Gothic Wrought-Iron Thorn-Halo Ring behind shoulders (`haloGroup` rotates slowly & eerily)
   const haloGroup = new THREE.Group();
   haloGroup.position.set(0, 0.58, -0.25);
-  haloGroup.rotation.x = 0.2;
-  const outerHalo = new THREE.Mesh(geoTorus(0.285, 0.013, 6, 6), matRoyalGold);
-  const innerHalo = new THREE.Mesh(geoTorus(0.232, 0.009, 6, 6), matCrimsonEnergy);
-  const haloWire = wireCyl(0.305, 0.305, 0.02, 6, spec.wireHex, 0, 0, 0, Math.PI / 2, 0.78);
-  haloGroup.add(outerHalo, innerHalo, haloWire);
-  for (let i = 0; i < 6; i++) {
-    const a = (i * Math.PI) / 3;
-    const node = new THREE.Mesh(geoOcta(0.025, 0), i % 2 === 0 ? matRoyalGold : matCrimsonEnergy);
-    node.position.set(Math.cos(a) * 0.285, Math.sin(a) * 0.285, 0);
-    haloGroup.add(node);
+  haloGroup.rotation.x = 0.16;
+  const outerHalo = new THREE.Mesh(geoTorus(0.28, 0.014, 6, 14), matForgedIron);
+  const innerHalo = new THREE.Mesh(geoTorus(0.228, 0.009, 6, 12), matTarnishedBronze);
+  haloGroup.add(outerHalo, innerHalo);
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4;
+    const thorn = new THREE.Mesh(geoCone(0.018, 0.095, 4), i % 2 === 0 ? matForgedIron : matBloodEmber);
+    thorn.position.set(Math.cos(a) * 0.31, Math.sin(a) * 0.31, 0);
+    thorn.rotation.z = a - Math.PI / 2;
+    haloGroup.add(thorn);
   }
   upperBody.add(haloGroup);
 
-  // Heavy Armor Upgrade Layer (`vestMesh` shown when armor Tier 1-7 equipped)
+  // Heavy Spiked Forged-Iron Pauldron Armor Layer (`vestMesh` shown when armor Tier 1-7 equipped)
   const vestMesh = new THREE.Group();
-  const collar = new THREE.Mesh(geoTorus(0.195, 0.048, 6, 6), matRoyalGold);
+  const collar = new THREE.Mesh(geoTorus(0.195, 0.045, 6, 10), matForgedIron);
   collar.rotation.x = Math.PI / 2;
-  collar.position.set(0, 0.525, 0);
+  collar.position.set(0, 0.52, 0);
   vestMesh.add(collar);
   [-1, 1].forEach((side) => {
-    const pauldron = box(0.22, 0.19, 0.24, matTitaniumPlate, side * 0.365, 0.455, 0.01);
+    const pauldron = box(0.23, 0.19, 0.25, matForgedIron, side * 0.365, 0.455, 0.01);
     pauldron.rotation.z = -side * 0.36;
-    pauldron.add(wireBox(0.228, 0.198, 0.248, spec.wireHex, 0, 0, 0, 0.92));
-    const goldRim = box(0.23, 0.03, 0.25, matRoyalGold, 0, -0.075, 0);
-    const vent = box(0.095, 0.028, 0.145, matCrimsonEnergy, side * 0.04, 0.065, 0);
-    const fin = box(0.025, 0.115, 0.11, matRoyalGold, side * 0.085, 0.12, -0.02);
-    fin.rotation.z = -side * 0.32;
-    pauldron.add(goldRim, vent, fin);
+    const bronzeRim = box(0.24, 0.028, 0.26, matTarnishedBronze, 0, -0.075, 0);
+    const spike = new THREE.Mesh(geoCone(0.024, 0.15, 4), matForgedIron);
+    spike.position.set(side * 0.075, 0.135, 0);
+    spike.rotation.z = -side * 0.32;
+    pauldron.add(bronzeRim, spike);
     vestMesh.add(pauldron);
   });
   vestMesh.visible = false;
   upperBody.add(vestMesh);
 
-  // 4. Sovereign Crowned Angular Cyber-Helmet + 12x12 Pixel-Art Crown Visor + Floating Holo-Crown
+  // 4. Sculpted Gothic Plague-Inquisitor Hooded Iron Mask + Smoldering Crimson Gaze + Barbed Iron Crown of Thorns
   const headGroup = new THREE.Group();
   headGroup.position.set(0, 0.68, 0.01);
   upperBody.add(headGroup);
 
-  const headShell = box(0.295, 0.305, 0.3, matTitaniumPlate, 0, 0.02, -0.005);
-  headShell.add(wireBox(0.308, 0.318, 0.312, spec.wireHex, 0, 0, 0, 0.92));
-  const innerHeadCage = wireBox(0.324, 0.334, 0.328, spec.secondaryWireHex, 0, 0.02, -0.005, 0.62);
+  const cowlHood = new THREE.Mesh(geoSphere(0.18, 10, 8), matCharredLeather);
+  cowlHood.scale.set(1.02, 1.12, 1.08);
+  cowlHood.position.set(0, 0.02, -0.015);
+  const ironMask = new THREE.Mesh(geoSphere(0.154, 10, 8), matForgedIron);
+  ironMask.scale.set(0.88, 1.1, 0.92);
+  ironMask.position.set(0, 0.01, 0.036);
+  // Pointed iron inquisitor nose/respirator ridge
+  const maskRidge = new THREE.Mesh(geoCone(0.048, 0.14, 4), matForgedIron);
+  maskRidge.rotation.x = Math.PI / 2 + 0.18;
+  maskRidge.position.set(0, -0.03, 0.185);
+  const maskCrest = box(0.024, 0.21, 0.036, matTarnishedBronze, 0, 0.06, 0.16);
+  const browBand = box(0.24, 0.03, 0.045, matTarnishedBronze, 0, 0.125, 0.145);
+  // Deep recessed eye slits with haunting smoldering blood-red pinpoint eyes
+  [-1, 1].forEach((side) => {
+    const eyeSlit = box(0.058, 0.024, 0.032, matDarkSoot, side * 0.056, 0.042, 0.162);
+    const eyeEmber = new THREE.Mesh(geoSphere(0.014, 6, 5), matBloodEmber);
+    eyeEmber.position.set(side * 0.056, 0.042, 0.174);
+    headGroup.add(eyeSlit, eyeEmber);
+  });
 
-  // 12x12 Pixel-Art Sovereign Crown Visor Mask on Front Faceplate
-  const facePlate = new THREE.Mesh(geoPlane(0.255, 0.255), visorMaskMat);
-  facePlate.position.set(0, 0.02, 0.151);
-
-  // Gold sagittal crest & brow diadem
-  const crestRidge = box(0.038, 0.044, 0.31, matRoyalGold, 0, 0.19, -0.01);
-  const browCrown = box(0.26, 0.032, 0.048, matRoyalGold, 0, 0.155, 0.152);
-  const browGem = new THREE.Mesh(geoOcta(0.024, 0), matCrimsonEnergy);
-  browGem.position.set(0, 0.158, 0.184);
-
-  // Swept 24K Gold Valkyrie Crown Fins on sides of helmet
+  // Swept Forged-Iron Side Horns / Winged Visor Fins
   const crownFinGeo = createAdminCrownFinGeometry();
-  const finL = new THREE.Mesh(crownFinGeo, matRoyalGold);
+  const finL = new THREE.Mesh(crownFinGeo, matForgedIron);
   finL.position.set(-0.155, 0.05, 0.02);
   finL.rotation.set(0.2, -Math.PI * 0.56, 0.12);
-  const finR = new THREE.Mesh(crownFinGeo, matRoyalGold);
+  const finR = new THREE.Mesh(crownFinGeo, matForgedIron);
   finR.scale.x = -1;
   finR.position.set(0.155, 0.05, 0.02);
   finR.rotation.set(0.2, Math.PI * 0.56, -0.12);
 
-  // Ear pods with glowing crimson accents
-  [-1, 1].forEach((s) => {
-    const cup = new THREE.Mesh(geoCyl(0.056, 0.056, 0.044, 6), matTitaniumPlate);
-    cup.rotation.z = Math.PI / 2;
-    cup.position.set(s * 0.172, 0.01, -0.01);
-    const cupGlow = new THREE.Mesh(geoCyl(0.032, 0.032, 0.048, 6), matCrimsonEnergy);
-    cupGlow.rotation.z = Math.PI / 2;
-    cupGlow.position.set(s * 0.172, 0.01, -0.01);
-    headGroup.add(cup, cupGlow);
-  });
-
-  // Floating spinning Sovereign Wireframe Holo-Crown above helmet
+  // Floating Barbed Iron Crown of Thorns (`holoCrown` rotates eerily above hood)
   const holoCrown = new THREE.Group();
-  holoCrown.position.set(0, 0.285, 0);
-  const crownBaseRing = new THREE.Mesh(geoTorus(0.098, 0.011, 6, 6), matRoyalGold);
+  holoCrown.position.set(0, 0.275, 0);
+  const crownBaseRing = new THREE.Mesh(geoTorus(0.105, 0.011, 6, 12), matForgedIron);
   crownBaseRing.rotation.x = Math.PI / 2;
-  holoCrown.add(crownBaseRing, wireCyl(0.108, 0.108, 0.018, 6, spec.wireHex, 0, 0, 0, 0, 0.85));
-  for (let i = 0; i < 4; i++) {
-    const a = (i * Math.PI) / 2;
-    const spike = new THREE.Mesh(
-      cacheGeo('admin:spike:4', () => new THREE.ConeGeometry(0.017, 0.056, 4)),
-      i % 2 === 0 ? matRoyalGold : matCrimsonEnergy
+  holoCrown.add(crownBaseRing);
+  for (let i = 0; i < 6; i++) {
+    const a = (i * Math.PI) / 3;
+    const thorn = new THREE.Mesh(
+      cacheGeo('admin:thorn:4', () => new THREE.ConeGeometry(0.015, 0.068, 4)),
+      i % 2 === 0 ? matForgedIron : matTarnishedBronze
     );
-    spike.position.set(Math.cos(a) * 0.094, 0.03, Math.sin(a) * 0.094);
-    holoCrown.add(spike);
+    thorn.position.set(Math.cos(a) * 0.102, 0.032, Math.sin(a) * 0.102);
+    thorn.rotation.z = -Math.cos(a) * 0.18;
+    thorn.rotation.x = Math.sin(a) * 0.18;
+    holoCrown.add(thorn);
   }
-  const centerJewel = new THREE.Mesh(geoOcta(0.028, 0), matCrimsonEnergy);
-  centerJewel.add(wireOcta(0.04, spec.secondaryWireHex, 0, 0, 0, 0.92));
-  centerJewel.position.y = 0.038;
-  holoCrown.add(centerJewel);
+  const centerRelic = new THREE.Mesh(geoSphere(0.024, 7, 6), matBloodEmber);
+  centerRelic.position.y = 0.038;
+  holoCrown.add(centerRelic);
 
-  headGroup.add(headShell, innerHeadCage, facePlate, crestRidge, browCrown, browGem, finL, finR, holoCrown);
+  headGroup.add(cowlHood, ironMask, maskRidge, maskCrest, browBand, finL, finR, holoCrown);
 
-  // 5. Gauntleted Exo-Arms with 24K Gold Cuffs, Wireframe Bracers & Crimson Strips
+  // 5. Articulated Gauntleted Forged-Iron Arms (`arm` -> `elbowJoint`)
   const buildArm = (isRight: boolean) => {
     const s = isRight ? 1 : -1;
     const arm = new THREE.Group();
     arm.rotation.order = 'YXZ';
     arm.position.set(s * 0.325, 0.42, 0.02);
-    arm.add(new THREE.Mesh(geoSphere(0.098, 8, 6), matTitaniumPlate));
-    arm.add(new THREE.Mesh(geoTorus(0.088, 0.012, 6, 6), matRoyalGold));
-    const upper = new THREE.Mesh(geoCyl(0.08, 0.068, 0.25, 8), matObsidianSuit);
+    arm.add(new THREE.Mesh(geoSphere(0.098, 8, 6), matForgedIron));
+    const upper = new THREE.Mesh(geoCyl(0.08, 0.068, 0.25, 8), matCharredLeather);
     upper.position.y = -0.13;
-    const sleeveGold = box(0.028, 0.09, 0.086, matRoyalGold, s * 0.072, -0.1, 0);
-    const fore = box(0.12, 0.24, 0.12, matTitaniumPlate, 0, -0.38, 0.015);
-    fore.add(wireBox(0.126, 0.246, 0.126, spec.wireHex, 0, 0, 0, 0.85));
-    const gauntletGlow = box(0.02, 0.17, 0.026, matCrimsonEnergy, s * 0.064, -0.38, 0.018);
-    const wristCuff = new THREE.Mesh(geoCyl(0.064, 0.064, 0.036, 6), matRoyalGold);
-    wristCuff.position.set(0, -0.47, 0.022);
-    const hand = new THREE.Mesh(geoSphere(0.058, 6, 6), matDarkCarbon);
-    hand.position.set(0, -0.51, 0.03);
-    arm.add(upper, sleeveGold, fore, gauntletGlow, wristCuff, hand);
-    if (!isRight) {
-      arm.add(box(0.048, 0.072, 0.018, matCrimsonEnergy, 0.055, -0.43, 0.038));
-    }
-    return arm;
+    const sleeveBand = box(0.028, 0.08, 0.084, matDriedBlood, s * 0.072, -0.11, 0);
+
+    const elbowJoint = new THREE.Group();
+    elbowJoint.position.set(0, -0.26, 0);
+    const elbow = new THREE.Mesh(geoSphere(0.066, 6, 5), matForgedIron);
+    const fore = new THREE.Mesh(geoCyl(0.068, 0.056, 0.24, 8), matForgedIron);
+    fore.position.set(0, -0.12, 0.015);
+    const wristCuff = new THREE.Mesh(geoCyl(0.064, 0.064, 0.038, 8), matTarnishedBronze);
+    wristCuff.position.set(0, -0.21, 0.022);
+    const hand = new THREE.Mesh(geoSphere(0.058, 6, 6), matDarkSoot);
+    hand.position.set(0, -0.25, 0.03);
+    elbowJoint.add(elbow, fore, wristCuff, hand);
+
+    arm.add(upper, sleeveBand, elbowJoint);
+    return { arm, elbowJoint };
   };
-  const leftArm = buildArm(false);
+  const leftArmRig = buildArm(false);
+  const rightArmRig = buildArm(true);
+  const leftArm = leftArmRig.arm;
+  const rightArm = rightArmRig.arm;
   leftArm.rotation.set(-1.26, 0.78, -0.08);
-  const rightArm = buildArm(true);
   rightArm.rotation.set(-1.25, -0.16, 0);
   upperBody.add(leftArm, rightArm);
 
-  // 6. Live Held Weapon Anchor + Faceted Crimson-Gold Muzzle Flash
+  // 6. Live Held Weapon Anchor + Realistic Warm Gunpowder Muzzle Flash
   const weaponAnchor = new THREE.Group();
   weaponAnchor.position.set(0.24, 0.23, 0.42);
   weaponAnchor.rotation.y = Math.PI;
@@ -4241,53 +4393,50 @@ function createAdminSovereignMesh(callsign: string, badgeHex: number, showTag: b
   upperBody.add(weaponAnchor);
 
   const muzzleFlash = new THREE.Mesh(
-    geoOcta(0.19, 0),
-    new THREE.MeshBasicMaterial({ color: 0xfde68a, toneMapped: false })
+    geoCone(0.12, 0.34, 6),
+    new THREE.MeshBasicMaterial({ color: 0xffd79a, transparent: true, opacity: 0.9, toneMapped: false })
   );
-  muzzleFlash.add(wireOcta(0.26, spec.wireHex, 0, 0, 0, 0.95));
+  muzzleFlash.rotation.x = Math.PI / 2;
   muzzleFlash.position.set(0.24, 0.25, 1.05);
   muzzleFlash.visible = false;
   upperBody.add(muzzleFlash);
 
-  // 7. Sovereign Hexagonal Ground Simulation Sigil Ring
+  // 7. Subtle Dark Dried-Blood & Tarnished Iron Ritual Ward Ring on Ground
   const groundAura = new THREE.Group();
-  groundAura.position.y = 0.028;
+  groundAura.position.y = 0.026;
   const auraInner = new THREE.Mesh(
-    geoRing(0.56, 0.62, 6),
+    geoRing(0.56, 0.61, 20),
     new THREE.MeshBasicMaterial({
-      color: 0xfbbf24,
-      transparent: true,
-      opacity: 0.48,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-      toneMapped: false,
-    })
-  );
-  auraInner.rotation.x = -Math.PI / 2;
-  const auraOuter = new THREE.Mesh(
-    geoRing(0.7, 0.74, 6),
-    new THREE.MeshBasicMaterial({
-      color: 0xff2438,
+      color: 0x6b1416,
       transparent: true,
       opacity: 0.42,
       side: THREE.DoubleSide,
       depthWrite: false,
-      toneMapped: false,
+    })
+  );
+  auraInner.rotation.x = -Math.PI / 2;
+  const auraOuter = new THREE.Mesh(
+    geoRing(0.71, 0.74, 20),
+    new THREE.MeshBasicMaterial({
+      color: 0x453624,
+      transparent: true,
+      opacity: 0.34,
+      side: THREE.DoubleSide,
+      depthWrite: false,
     })
   );
   auraOuter.rotation.x = -Math.PI / 2;
   groundAura.add(auraInner, auraOuter);
-  for (let i = 0; i < 6; i++) {
-    const a = (i * Math.PI) / 3;
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4;
     const tick = new THREE.Mesh(
-      geoPlane(0.06, 0.15),
+      geoPlane(0.036, 0.14),
       new THREE.MeshBasicMaterial({
-        color: i % 2 === 0 ? 0xfbbf24 : 0xff2438,
+        color: i % 2 === 0 ? 0x7c1618 : 0x52402b,
         transparent: true,
-        opacity: 0.6,
+        opacity: 0.48,
         side: THREE.DoubleSide,
         depthWrite: false,
-        toneMapped: false,
       })
     );
     tick.rotation.x = -Math.PI / 2;
@@ -4299,8 +4448,8 @@ function createAdminSovereignMesh(callsign: string, badgeHex: number, showTag: b
 
   // 8. Downed SOS Beacon & Overhead Callsign + HP Bar
   const beacon = new THREE.Mesh(
-    geoCyl(0.1, 0.34, 7.5, 6),
-    new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.58 })
+    geoCyl(0.09, 0.32, 7.5, 6),
+    new THREE.MeshBasicMaterial({ color: 0x9e2222, transparent: true, opacity: 0.52 })
   );
   beacon.position.y = 3.75;
   beacon.visible = false;
@@ -4317,12 +4466,12 @@ function createAdminSovereignMesh(callsign: string, badgeHex: number, showTag: b
 
   const hpBarBg = new THREE.Mesh(
     geoPlane(0.92, 0.1),
-    new THREE.MeshBasicMaterial({ color: 0x140608, side: THREE.DoubleSide })
+    new THREE.MeshBasicMaterial({ color: 0x100809, side: THREE.DoubleSide })
   );
   hpBarBg.position.set(0, 2.16, 0);
   const hpBarFill = new THREE.Mesh(
     geoPlane(0.88, 0.065),
-    new THREE.MeshBasicMaterial({ color: 0x22c55e, side: THREE.DoubleSide })
+    new THREE.MeshBasicMaterial({ color: 0x4c7c66, side: THREE.DoubleSide })
   );
   hpBarFill.position.set(0, 0, 0.01);
   hpBarBg.add(hpBarFill);
@@ -4336,8 +4485,12 @@ function createAdminSovereignMesh(callsign: string, badgeHex: number, showTag: b
     headGroup,
     leftArm,
     rightArm,
+    leftElbow: leftArmRig.elbowJoint,
+    rightElbow: rightArmRig.elbowJoint,
     leftLeg,
     rightLeg,
+    leftKnee: leftLegRig.kneeJoint,
+    rightKnee: rightLegRig.kneeJoint,
     vestMesh,
     weaponAnchor,
     muzzleFlash,
@@ -4353,8 +4506,8 @@ function createAdminSovereignMesh(callsign: string, badgeHex: number, showTag: b
       haloGroup,
       holoCrown,
       groundAura,
-      glowMat: matCrimsonEnergy,
-      violetGlowMat: matSovereignEnergy,
+      glowMat: matBloodEmber,
+      violetGlowMat: matAshEmber,
     },
     nameCallsign: callsign,
     nameDowned: false,
@@ -4376,206 +4529,274 @@ export function createSwatPlayerMesh(callsign: string, badgeHex: number, showTag
   const bodyGroup = new THREE.Group();
   group.add(bodyGroup);
 
-  const spec = OPERATOR_VISUAL_SPECS.player;
-  const hullTex = getSpecterHullTexture(spec.hullHex, spec.wireHex);
-  const plateTex = getSpecterHullTexture(spec.armorHex, spec.wireHex);
-
-  const matSimSuit = new THREE.MeshStandardMaterial({
+  // Gritty Survival-Horror Quarantine Survivor Materials (blood-spattered weathered jacket, scarred ballistic iron, soaked bandage)
+  const matJacket = new THREE.MeshStandardMaterial({
+    map: getHorrorGarmentTexture(0x252b27, 0.36),
     color: 0xffffff,
-    map: hullTex,
-    roughness: 0.74,
-    metalness: 0.26,
-    envMapIntensity: 0.26,
+    roughness: 0.88,
+    metalness: 0.1,
   });
-  const matSimCloth = new THREE.MeshStandardMaterial({
-    color: spec.hullHex,
-    roughness: 0.82,
-    metalness: 0.18,
-    envMapIntensity: 0.22,
-  });
-  const matPlateObsidian = new THREE.MeshStandardMaterial({
+  const matTrousers = new THREE.MeshStandardMaterial({
+    map: getHorrorGarmentTexture(0x181c1e, 0.28),
     color: 0xffffff,
-    map: plateTex,
-    roughness: 0.54,
-    metalness: 0.42,
-    envMapIntensity: 0.32,
+    roughness: 0.92,
+    metalness: 0.06,
   });
-  const matArmorCharcoal = new THREE.MeshStandardMaterial({
-    color: spec.plateHex,
+  const matPlateIron = new THREE.MeshStandardMaterial({
+    map: getTacticalWeaponHullTexture(0x282d2f, 0x454d50),
+    color: 0xffffff,
     roughness: 0.62,
-    metalness: 0.36,
-    envMapIntensity: 0.26,
+    metalness: 0.46,
+  });
+  const matLeatherDark = new THREE.MeshStandardMaterial({
+    color: 0x131415,
+    roughness: 0.78,
+    metalness: 0.24,
+  });
+  const matBandage = new THREE.MeshStandardMaterial({
+    map: getHorrorGarmentTexture(0xa49f92, 0.64),
+    color: 0xffffff,
+    roughness: 0.94,
+    metalness: 0.02,
+  });
+  const matBrass = new THREE.MeshStandardMaterial({
+    color: 0x7d653d,
+    roughness: 0.45,
+    metalness: 0.74,
+  });
+  const matRustedSteel = new THREE.MeshStandardMaterial({
+    color: 0x3b2c25,
+    roughness: 0.7,
+    metalness: 0.68,
+  });
+  const matGoggleGlass = new THREE.MeshStandardMaterial({
+    color: 0x182124,
+    emissive: 0x1c2c30,
+    emissiveIntensity: 0.22,
+    roughness: 0.14,
+    metalness: 0.82,
   });
   const matSquadAccent = new THREE.MeshBasicMaterial({ color: badgeHex, toneMapped: false });
-  const matCrimsonTrim = new THREE.MeshBasicMaterial({ color: spec.coreHex, toneMapped: false });
-  const visorMaskMat = new THREE.MeshBasicMaterial({
-    map: getOperatorPixelMaskTexture('player', badgeHex),
-    toneMapped: false,
-  });
 
-  // 1. Tactical Sim-Ops BDU Legs, Wireframe Knee Pads, Drop-Leg Holster & Combat Boots
+  // 1. Articulated Weathered Survivor Cargo Trousers, Bandage Wrap, Drop-Leg Holster & Heavy Mud-Stained Boots
   const buildLeg = (isRight: boolean) => {
     const leg = new THREE.Group();
     const s = isRight ? 1 : -1;
     leg.position.set(s * 0.145, 0.88, 0);
-    leg.add(new THREE.Mesh(geoSphere(0.105, 8, 6), matSimCloth));
-    const thigh = new THREE.Mesh(geoCyl(0.108, 0.088, 0.38, 8), matSimCloth);
+
+    leg.add(new THREE.Mesh(geoSphere(0.105, 8, 6), matTrousers));
+    const thigh = new THREE.Mesh(geoCyl(0.108, 0.088, 0.38, 8), matTrousers);
     thigh.position.y = -0.2;
-    const cargoPocket = box(0.056, 0.16, 0.125, matPlateObsidian, s * 0.095, -0.2, 0.01);
-    cargoPocket.add(wireBox(0.06, 0.164, 0.129, spec.wireHex, 0, 0, 0, 0.68));
-    const knee = new THREE.Mesh(geoSphere(0.088, 8, 6), matSimSuit);
-    knee.position.set(0, -0.41, 0.006);
-    const kneePad = box(0.115, 0.125, 0.055, matArmorCharcoal, 0, -0.41, 0.078);
-    kneePad.add(wireBox(0.12, 0.13, 0.058, spec.wireHex, 0, 0, 0, 0.84));
-    const shin = new THREE.Mesh(geoCyl(0.085, 0.068, 0.34, 8), matSimSuit);
-    shin.position.set(0, -0.6, -0.008);
-    const boot = box(0.152, 0.108, 0.264, matArmorCharcoal, 0, -0.835, 0.045);
-    boot.add(wireBox(0.156, 0.112, 0.268, spec.wireHex, 0, 0, 0, 0.72));
-    leg.add(thigh, cargoPocket, knee, kneePad, shin, boot);
+    const cargoPocket = box(0.056, 0.16, 0.125, matPlateIron, s * 0.095, -0.2, 0.01);
+
+    const kneeJoint = new THREE.Group();
+    kneeJoint.position.set(0, -0.41, 0);
+    const knee = new THREE.Mesh(geoSphere(0.088, 8, 6), matJacket);
+    const kneePad = box(0.118, 0.128, 0.058, matLeatherDark, 0, 0, 0.078);
+    const shin = new THREE.Mesh(geoCyl(0.085, 0.068, 0.34, 8), matTrousers);
+    shin.position.set(0, -0.19, -0.008);
+    const boot = box(0.154, 0.11, 0.268, matLeatherDark, 0, -0.425, 0.045);
+    const bootSole = box(0.16, 0.028, 0.274, matRustedSteel, 0, -0.472, 0.045);
+    kneeJoint.add(knee, kneePad, shin, boot, bootSole);
+
+    leg.add(thigh, cargoPocket, kneeJoint);
     if (isRight) {
-      const holster = box(0.066, 0.18, 0.122, matArmorCharcoal, 0.108, -0.18, 0.02);
-      holster.add(wireBox(0.07, 0.184, 0.126, spec.wireHex, 0, 0, 0, 0.72));
-      leg.add(holster, box(0.072, 0.028, 0.19, matPlateObsidian, 0.09, -0.12, 0.01));
+      // Drop-leg holster + blood-stained tourniquet strap
+      const holster = box(0.068, 0.18, 0.125, matLeatherDark, 0.108, -0.18, 0.02);
+      const bandageWrap = new THREE.Mesh(geoCyl(0.102, 0.095, 0.095, 8), matBandage);
+      bandageWrap.position.y = -0.3;
+      leg.add(holster, bandageWrap, box(0.072, 0.028, 0.19, matPlateIron, 0.09, -0.12, 0.01));
     }
-    return leg;
+    return { leg, kneeJoint };
   };
-  const leftLeg = buildLeg(false);
-  const rightLeg = buildLeg(true);
+  const leftLegRig = buildLeg(false);
+  const rightLegRig = buildLeg(true);
+  const leftLeg = leftLegRig.leg;
+  const rightLeg = rightLegRig.leg;
   bodyGroup.add(leftLeg, rightLeg);
 
-  // 2. Pelvis & Sim-Ops Utility Belt
-  const pelvis = new THREE.Mesh(geoCyl(0.205, 0.18, 0.21, 8), matSimSuit);
+  // 2. Pelvis, Leather Utility Belt, Canteen & Survival Knife Sheath
+  const pelvis = new THREE.Mesh(geoCyl(0.205, 0.18, 0.21, 8), matTrousers);
   pelvis.scale.set(1.15, 1, 0.82);
   pelvis.position.y = 0.9;
-  const belt = new THREE.Mesh(geoCyl(0.22, 0.22, 0.085, 8), matArmorCharcoal);
+  const belt = new THREE.Mesh(geoCyl(0.222, 0.222, 0.085, 8), matLeatherDark);
   belt.scale.set(1.16, 1, 0.85);
   belt.position.y = 0.97;
-  const bucklePip = new THREE.Mesh(geoOcta(0.026, 0), matCrimsonTrim);
-  bucklePip.position.set(0, 0.97, 0.21);
-  bodyGroup.add(
-    pelvis,
-    belt,
-    box(0.075, 0.12, 0.11, matPlateObsidian, -0.235, 0.96, 0.03),
-    box(0.075, 0.12, 0.11, matPlateObsidian, 0.235, 0.96, 0.03),
-    box(0.085, 0.068, 0.034, matArmorCharcoal, 0, 0.97, 0.19),
-    bucklePip
-  );
+  const buckle = box(0.088, 0.068, 0.036, matBrass, 0, 0.97, 0.192);
+  // Hip canteen & combat knife sheath
+  const canteen = new THREE.Mesh(geoCyl(0.056, 0.058, 0.12, 8), matPlateIron);
+  canteen.position.set(-0.235, 0.94, -0.02);
+  const knifeSheath = box(0.036, 0.22, 0.056, matLeatherDark, 0.235, 0.94, 0.04);
+  knifeSheath.rotation.x = 0.28;
+  const knifeHilt = new THREE.Mesh(geoCyl(0.018, 0.018, 0.09, 6), matBrass);
+  knifeHilt.position.set(0.235, 1.06, 0.07);
+  knifeHilt.rotation.x = 0.28;
+  bodyGroup.add(pelvis, belt, buckle, canteen, knifeSheath, knifeHilt);
 
   // 3. Upper Body Pivot (pitches with aim)
   const upperBody = new THREE.Group();
   upperBody.position.set(0, 1.02, 0);
   bodyGroup.add(upperBody);
 
-  const torso = new THREE.Mesh(geoCyl(0.27, 0.205, 0.52, 8), matSimSuit);
+  const torso = new THREE.Mesh(geoCyl(0.272, 0.205, 0.52, 8), matJacket);
   torso.scale.set(1.15, 1, 0.8);
   torso.position.y = 0.24;
   torso.castShadow = true;
   upperBody.add(torso);
 
-  // Ballistic Obsidian-Crimson Plate Carrier Vest + Wireframe Harness
-  const carrier = new THREE.Mesh(geoCyl(0.288, 0.242, 0.42, 8), matPlateObsidian);
+  // Tattered neck scarf / shemagh collar
+  const scarf = new THREE.Mesh(geoTorus(0.162, 0.046, 6, 10), matTrousers);
+  scarf.rotation.x = Math.PI / 2;
+  scarf.position.y = 0.525;
+  upperBody.add(scarf);
+
+  // Weathered Ballistic Plate Carrier, 3 Mag Pouches & Shoulder Radio Handset
+  const carrier = new THREE.Mesh(geoCyl(0.288, 0.242, 0.42, 8), matPlateIron);
   carrier.scale.set(1.17, 1, 0.86);
   carrier.position.set(0, 0.27, 0.005);
   upperBody.add(carrier);
-  upperBody.add(wireBox(0.54, 0.42, 0.4, spec.wireHex, 0, 0.27, 0.005, 0.72));
 
-  // Front & Back SIM-OPS // VECTOR Tactical Patches + Mag Pouches
   const frontPatchMat = new THREE.MeshStandardMaterial({
-    map: getSwatPatchTexture('SIM-OPS', 'VECTOR'),
-    roughness: 0.45,
-    metalness: 0.35,
+    map: getSwatPatchTexture('WARD-04', 'SURVIVOR'),
+    roughness: 0.72,
+    metalness: 0.18,
   });
   const frontPatch = box(0.23, 0.115, 0.025, frontPatchMat, 0, 0.36, 0.235);
   const backPatchMat = new THREE.MeshStandardMaterial({
-    map: getSwatPatchTexture('SIM-OPS', 'VECTOR'),
-    roughness: 0.45,
-    metalness: 0.35,
+    map: getSwatPatchTexture('WARD-04', 'SURVIVOR'),
+    roughness: 0.72,
+    metalness: 0.18,
   });
   const backPatch = box(0.3, 0.145, 0.025, backPatchMat, 0, 0.38, -0.228);
   for (let m = -1; m <= 1; m++) {
-    const pouch = box(0.072, 0.14, 0.056, matArmorCharcoal, m * 0.086, 0.17, 0.228);
-    pouch.add(wireBox(0.076, 0.144, 0.06, spec.wireHex, 0, 0, 0, 0.65));
+    const pouch = box(0.072, 0.14, 0.056, matLeatherDark, m * 0.086, 0.17, 0.228);
     upperBody.add(pouch);
   }
-  const chestCore = new THREE.Mesh(geoOcta(0.024, 0), matCrimsonTrim);
-  chestCore.position.set(-0.155, 0.41, 0.225);
-  upperBody.add(frontPatch, backPatch, chestCore);
+  // Shoulder radio mic & clip
+  const shoulderMic = box(0.044, 0.072, 0.036, matLeatherDark, -0.175, 0.44, 0.185);
+  upperBody.add(frontPatch, backPatch, shoulderMic);
 
-  // Compact Tactical Vector Comms Pack & Antenna on Lower Back
-  const pack = box(0.24, 0.22, 0.13, matArmorCharcoal, 0, 0.16, -0.24);
-  pack.add(wireBox(0.246, 0.226, 0.136, spec.wireHex, 0, 0, 0, 0.74));
-  const antenna = new THREE.Mesh(geoCyl(0.007, 0.011, 0.48, 6), matArmorCharcoal);
-  antenna.position.set(-0.14, 0.46, -0.245);
-  const antennaTip = new THREE.Mesh(geoOcta(0.026, 0), matSquadAccent);
-  antennaTip.position.set(-0.14, 0.7, -0.245);
-  upperBody.add(pack, antenna, antennaTip);
+  // Detailed Survival Canvas Backpack: Bedroll, Med-Pouch with Crimson Cross & Strapped Rusted Crowbar!
+  const pack = box(0.28, 0.32, 0.16, matJacket, 0, 0.22, -0.245);
+  const bedroll = new THREE.Mesh(geoCyl(0.054, 0.054, 0.31, 8), matBandage);
+  bedroll.rotation.z = Math.PI / 2;
+  bedroll.position.set(0, 0.41, -0.245);
+  const medPouch = box(0.14, 0.12, 0.05, matBandage, 0, 0.14, -0.33);
+  const medCrossV = box(0.024, 0.068, 0.015, bloodFleshMat, 0, 0.14, -0.358);
+  const medCrossH = box(0.068, 0.024, 0.015, bloodFleshMat, 0, 0.14, -0.358);
+  const crowbar = new THREE.Mesh(geoCyl(0.013, 0.013, 0.56, 6), matRustedSteel);
+  crowbar.position.set(0.13, 0.3, -0.31);
+  crowbar.rotation.z = -0.22;
+  const crowbarHook = new THREE.Mesh(geoTorus(0.038, 0.012, 5, 6, Math.PI), matRustedSteel);
+  crowbarHook.position.set(0.185, 0.56, -0.31);
+  crowbarHook.rotation.z = -0.4;
+  const antenna = new THREE.Mesh(geoCyl(0.006, 0.009, 0.44, 6), matLeatherDark);
+  antenna.position.set(-0.14, 0.48, -0.25);
+  const antennaTip = new THREE.Mesh(geoSphere(0.013, 6, 5), matRustedSteel);
+  antennaTip.position.set(-0.14, 0.7, -0.25);
+  upperBody.add(pack, bedroll, medPouch, medCrossV, medCrossH, crowbar, crowbarHook, antenna, antennaTip);
 
-  // Heavy Armor Upgrade Layer (Collar Guard & Wireframe Juggernaut Pauldrons)
+  // Heavy Armor Upgrade Layer
   const vestMesh = new THREE.Group();
-  const collar = new THREE.Mesh(geoTorus(0.185, 0.05, 6, 6), matPlateObsidian);
+  const collar = new THREE.Mesh(geoTorus(0.185, 0.05, 6, 8), matPlateIron);
   collar.rotation.x = Math.PI / 2;
   collar.position.set(0, 0.52, 0);
   vestMesh.add(collar);
   [-1, 1].forEach((side) => {
-    const p = box(0.2, 0.175, 0.22, matPlateObsidian, side * 0.36, 0.455, 0.01);
+    const p = box(0.2, 0.175, 0.22, matPlateIron, side * 0.36, 0.455, 0.01);
     p.rotation.z = -side * 0.35;
-    p.add(wireBox(0.208, 0.182, 0.228, spec.wireHex, 0, 0, 0, 0.88));
-    p.add(box(0.095, 0.028, 0.15, matSquadAccent, side * 0.035, 0.06, 0));
+    p.add(box(0.095, 0.024, 0.14, matSquadAccent, side * 0.035, 0.06, 0));
     vestMesh.add(p);
   });
   vestMesh.visible = false;
   upperBody.add(vestMesh);
 
-  // 4. Angular Sim-Ops Helmet, Crimson Wireframe Crown & 12x12 Pixel-Art Tactical Visor
+  // 4. Detailed Scratched Steel Helmet, Dual-Canister Gas Mask, Circular Smoked Lenses & Side Headlamp
   const headGroup = new THREE.Group();
   headGroup.position.set(0, 0.68, 0.01);
   upperBody.add(headGroup);
 
-  const headShell = box(0.275, 0.285, 0.28, matPlateObsidian, 0, 0.015, -0.005);
-  headShell.add(wireBox(0.288, 0.298, 0.292, spec.wireHex, 0, 0, 0, 0.9));
+  const headShell = new THREE.Mesh(geoSphere(0.156, 10, 8), matLeatherDark);
+  headShell.position.set(0, 0.01, -0.005);
+  const helmetDome = new THREE.Mesh(geoSphere(0.176, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.58), matPlateIron);
+  helmetDome.position.set(0, 0.032, -0.008);
+  const helmetRim = new THREE.Mesh(geoTorus(0.171, 0.013, 6, 12), matLeatherDark);
+  helmetRim.rotation.x = Math.PI / 2;
+  helmetRim.position.set(0, -0.01, -0.008);
 
-  // Recessed 12x12 Pixel-Art Tactical Operator Visor Mask
-  const facePlate = new THREE.Mesh(geoPlane(0.238, 0.238), visorMaskMat);
-  facePlate.position.set(0, 0.015, 0.141);
+  // Dual recessed circular gas-mask lenses
+  [-0.058, 0.058].forEach((gx) => {
+    const rim = new THREE.Mesh(geoCyl(0.046, 0.046, 0.038, 8), matLeatherDark);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.set(gx, 0.024, 0.138);
+    const lens = new THREE.Mesh(geoCyl(0.036, 0.036, 0.042, 8), matGoggleGlass);
+    lens.rotation.x = Math.PI / 2;
+    lens.position.set(gx, 0.024, 0.141);
+    headGroup.add(rim, lens);
+  });
+  // Central rubber breathing valve + dual angled cheek filter canisters
+  const respirator = new THREE.Mesh(geoCyl(0.048, 0.04, 0.088, 8), matLeatherDark);
+  respirator.rotation.x = Math.PI / 2;
+  respirator.position.set(0, -0.062, 0.14);
+  [-1, 1].forEach((side) => {
+    const filterCan = new THREE.Mesh(geoCyl(0.038, 0.04, 0.072, 8), matPlateIron);
+    filterCan.rotation.set(Math.PI / 2, 0, side * 0.56);
+    filterCan.position.set(side * 0.092, -0.068, 0.118);
+    const filterRing = new THREE.Mesh(geoTorus(0.036, 0.008, 5, 8), matBrass);
+    filterRing.position.set(side * 0.11, -0.068, 0.145);
+    filterRing.rotation.y = side * 0.56;
+    headGroup.add(filterCan, filterRing);
+  });
 
-  const nvgMount = box(0.072, 0.044, 0.056, matArmorCharcoal, 0, 0.148, 0.145);
-  nvgMount.add(wireBox(0.076, 0.048, 0.06, spec.wireHex, 0, 0, 0, 0.82));
-  const topStrobe = box(0.046, 0.024, 0.065, matSquadAccent, 0, 0.178, -0.02);
-  const helmFlash = cyl(0.02, 0.02, 0.08, 6, matArmorCharcoal, 0.16, 0.04, 0.045);
-  const helmLens = new THREE.Mesh(cacheGeo('helm:lens:8', () => new THREE.CircleGeometry(0.018, 8)), chalkGlowMat);
-  helmLens.position.set(0.16, 0.04, 0.088);
-  headGroup.add(headShell, facePlate, nvgMount, topStrobe, helmFlash, helmLens);
+  // Side-mounted tactical steel headlamp
+  const helmFlash = cyl(0.022, 0.022, 0.085, 6, matPlateIron, 0.164, 0.042, 0.045);
+  const helmLens = new THREE.Mesh(cacheGeo('helm:lens:8', () => new THREE.CircleGeometry(0.019, 8)), chalkGlowMat);
+  helmLens.position.set(0.164, 0.042, 0.09);
+  headGroup.add(headShell, helmetDome, helmetRim, respirator, helmFlash, helmLens);
   [-1, 1].forEach((s) => {
-    const cup = new THREE.Mesh(geoCyl(0.052, 0.052, 0.04, 6), matArmorCharcoal);
+    const cup = new THREE.Mesh(geoCyl(0.048, 0.048, 0.036, 8), matLeatherDark);
     cup.rotation.z = Math.PI / 2;
-    cup.position.set(s * 0.162, 0.01, -0.01);
+    cup.position.set(s * 0.16, 0.01, -0.01);
     headGroup.add(cup);
   });
 
-  // 5. Two-Handed Sim-Ops Arms with Wireframe Forearms & Squad Sleeve Strips
+  // 5. Articulated Two-Handed Survivor Arms (`arm` -> `elbowJoint`) with Blood-Stained Forearm Bandage & Squad Armband
   const buildArm = (isRight: boolean) => {
     const s = isRight ? 1 : -1;
     const arm = new THREE.Group();
     arm.rotation.order = 'YXZ';
     arm.position.set(s * 0.325, 0.42, 0.02);
-    arm.add(new THREE.Mesh(geoSphere(0.094, 8, 6), matSimSuit));
-    const upper = new THREE.Mesh(geoCyl(0.078, 0.066, 0.25, 8), matSimCloth);
+    arm.add(new THREE.Mesh(geoSphere(0.094, 8, 6), matJacket));
+    const upper = new THREE.Mesh(geoCyl(0.078, 0.066, 0.25, 8), matJacket);
     upper.position.y = -0.13;
-    const sleeveStrip = box(0.026, 0.082, 0.082, matSquadAccent, s * 0.068, -0.1, 0);
-    const fore = box(0.114, 0.24, 0.114, matPlateObsidian, 0, -0.38, 0.015);
-    fore.add(wireBox(0.12, 0.246, 0.12, spec.wireHex, 0, 0, 0, 0.72));
-    const hand = new THREE.Mesh(geoSphere(0.056, 6, 6), matArmorCharcoal);
-    hand.position.set(0, -0.51, 0.03);
-    arm.add(upper, sleeveStrip, fore, hand);
-    return arm;
+    const sleeveStrip = box(0.024, 0.07, 0.078, matSquadAccent, s * 0.068, -0.1, 0);
+
+    const elbowJoint = new THREE.Group();
+    elbowJoint.position.set(0, -0.26, 0);
+    const elbowPad = new THREE.Mesh(geoSphere(0.066, 6, 5), matLeatherDark);
+    const fore = new THREE.Mesh(geoCyl(0.062, 0.054, 0.24, 8), matPlateIron);
+    fore.position.set(0, -0.12, 0.015);
+    const hand = new THREE.Mesh(geoSphere(0.056, 6, 6), matLeatherDark);
+    hand.position.set(0, -0.25, 0.03);
+    elbowJoint.add(elbowPad, fore, hand);
+    if (!isRight) {
+      const bandageWrap = new THREE.Mesh(geoCyl(0.068, 0.064, 0.115, 8), matBandage);
+      bandageWrap.position.set(0, -0.11, 0.015);
+      elbowJoint.add(bandageWrap);
+    }
+
+    arm.add(upper, sleeveStrip, elbowJoint);
+    return { arm, elbowJoint };
   };
-  const leftArm = buildArm(false);
+  const leftArmRig = buildArm(false);
+  const rightArmRig = buildArm(true);
+  const leftArm = leftArmRig.arm;
+  const rightArm = rightArmRig.arm;
   leftArm.rotation.set(-1.26, 0.78, -0.08);
-  const rightArm = buildArm(true);
   rightArm.rotation.set(-1.25, -0.16, 0);
   upperBody.add(leftArm, rightArm);
 
-  // 6. Live Held Weapon Anchor + Faceted Crimson-Chalk Muzzle Flash
+  // 6. Live Held Weapon Anchor + Realistic Warm Gunpowder Muzzle Flash
   const weaponAnchor = new THREE.Group();
   weaponAnchor.position.set(0.24, 0.23, 0.42);
   weaponAnchor.rotation.y = Math.PI;
@@ -4583,18 +4804,18 @@ export function createSwatPlayerMesh(callsign: string, badgeHex: number, showTag
   upperBody.add(weaponAnchor);
 
   const muzzleFlash = new THREE.Mesh(
-    geoOcta(0.19, 0),
-    new THREE.MeshBasicMaterial({ color: 0xfdeaea, toneMapped: false })
+    geoCone(0.11, 0.32, 6),
+    new THREE.MeshBasicMaterial({ color: 0xffe4ad, transparent: true, opacity: 0.9, toneMapped: false })
   );
-  muzzleFlash.add(wireOcta(0.25, spec.wireHex, 0, 0, 0, 0.95));
+  muzzleFlash.rotation.x = Math.PI / 2;
   muzzleFlash.position.set(0.24, 0.25, 1.05);
   muzzleFlash.visible = false;
   upperBody.add(muzzleFlash);
 
   // 7. Downed SOS Beacon & Overhead Callsign + HP Bar (attached to upright outer group!)
   const beacon = new THREE.Mesh(
-    geoCyl(0.1, 0.34, 7.5, 6),
-    new THREE.MeshBasicMaterial({ color: 0xff2438, transparent: true, opacity: 0.58 })
+    geoCyl(0.08, 0.3, 7.5, 6),
+    new THREE.MeshBasicMaterial({ color: 0x9e2222, transparent: true, opacity: 0.48 })
   );
   beacon.position.y = 3.75;
   beacon.visible = false;
@@ -4611,12 +4832,12 @@ export function createSwatPlayerMesh(callsign: string, badgeHex: number, showTag
 
   const hpBarBg = new THREE.Mesh(
     geoPlane(0.92, 0.1),
-    new THREE.MeshBasicMaterial({ color: 0x140808, side: THREE.DoubleSide })
+    new THREE.MeshBasicMaterial({ color: 0x0a0e10, side: THREE.DoubleSide })
   );
   hpBarBg.position.set(0, 2.04, 0);
   const hpBarFill = new THREE.Mesh(
     geoPlane(0.88, 0.065),
-    new THREE.MeshBasicMaterial({ color: 0x22c55e, side: THREE.DoubleSide })
+    new THREE.MeshBasicMaterial({ color: 0x4c7c66, side: THREE.DoubleSide })
   );
   hpBarFill.position.set(0, 0, 0.01);
   hpBarBg.add(hpBarFill);
@@ -4630,8 +4851,12 @@ export function createSwatPlayerMesh(callsign: string, badgeHex: number, showTag
     headGroup,
     leftArm,
     rightArm,
+    leftElbow: leftArmRig.elbowJoint,
+    rightElbow: rightArmRig.elbowJoint,
     leftLeg,
     rightLeg,
+    leftKnee: leftLegRig.kneeJoint,
+    rightKnee: rightLegRig.kneeJoint,
     vestMesh,
     weaponAnchor,
     muzzleFlash,

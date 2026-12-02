@@ -1563,48 +1563,102 @@ export function getSpecterPixelMaskTexture(typeKey: ZombieTypeKey, mapStage: Map
 }
 
 const specterHullCache = new Map<string, THREE.CanvasTexture>();
+const horrorGarmentCache = new Map<string, THREE.CanvasTexture>();
+let cachedBloodPoolTex: THREE.CanvasTexture | null = null;
 
 export function getSpecterHullTexture(hullHex: number, wireHex: number): THREE.CanvasTexture {
-  const key = `${hullHex.toString(16)}:${wireHex.toString(16)}`;
+  const key = `horror_skin_v2:${hullHex.toString(16)}:${wireHex.toString(16)}`;
   const cached = specterHullCache.get(key);
   if (cached) return cached;
 
   const hullCss = `#${hullHex.toString(16).padStart(6, '0')}`;
-  const wireCss = `#${wireHex.toString(16).padStart(6, '0')}`;
+  const stainCss = `#${wireHex.toString(16).padStart(6, '0')}`;
   const tex = makeCanvasTex(
-    128,
-    128,
+    256,
+    256,
     (ctx, w, h) => {
       ctx.fillStyle = hullCss;
       ctx.fillRect(0, 0, w, h);
 
-      // Matte micro-dot tactical mesh
-      ctx.fillStyle = 'rgba(253, 234, 234, 0.045)';
-      for (let y = 4; y < h; y += 8) {
-        for (let x = 4; x < w; x += 8) {
-          ctx.fillRect(x, y, 1.5, 1.5);
+      // Deep cadaverous livor mortis bruising & mottled rotting patches
+      for (let i = 0; i < 64; i++) {
+        const x = (i * 73 + 23) % w;
+        const y = (i * 113 + 41) % h;
+        const r = 10 + (i % 24);
+        const g = ctx.createRadialGradient(x, y, 1, x, y, r);
+        if (i % 4 === 0) {
+          g.addColorStop(0, 'rgba(38, 12, 16, 0.48)');
+        } else if (i % 4 === 1) {
+          g.addColorStop(0, 'rgba(20, 26, 22, 0.44)');
+        } else if (i % 4 === 2) {
+          g.addColorStop(0, 'rgba(116, 120, 106, 0.28)');
+        } else {
+          g.addColorStop(0, 'rgba(54, 46, 36, 0.34)');
         }
+        g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
       }
 
-      // Angular carbon plating seams
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(4, 4, w - 8, h - 8);
-      ctx.beginPath();
-      ctx.moveTo(0, h * 0.5);
-      ctx.lineTo(w, h * 0.5);
-      ctx.moveTo(w * 0.5, 0);
-      ctx.lineTo(w * 0.5, h);
-      ctx.stroke();
+      // Necrotic dark purple/black branching veins beneath pale flesh
+      ctx.lineCap = 'round';
+      for (let v = 0; v < 22; v++) {
+        let vx = (v * 59 + 13) % w;
+        let vy = (v * 83 + 19) % h;
+        ctx.strokeStyle = v % 3 === 0 ? 'rgba(62, 10, 14, 0.52)' : 'rgba(22, 16, 28, 0.46)';
+        ctx.lineWidth = v % 3 === 0 ? 1.8 : 1.15;
+        ctx.beginPath();
+        ctx.moveTo(vx, vy);
+        for (let s = 0; s < 5; s++) {
+          const dx = (((v * 17 + s * 31) % 29) - 14) * 1.4;
+          const dy = 8 + ((v * 13 + s * 19) % 16);
+          vx += dx;
+          vy += dy;
+          ctx.lineTo(vx, vy);
+        }
+        ctx.stroke();
+      }
 
-      // Glowing glitch data traces along panel seam
-      ctx.fillStyle = wireCss;
-      ctx.globalAlpha = 0.72;
-      ctx.fillRect(10, h * 0.5 - 1, 24, 2);
-      ctx.fillRect(w - 34, h * 0.5 - 1, 24, 2);
-      ctx.fillRect(w * 0.5 - 1, 12, 2, 18);
-      ctx.fillRect(w * 0.5 - 1, h - 30, 2, 18);
+      // Open jagged slash wounds & dried arterial blood drips
+      for (let i = 0; i < 12; i++) {
+        const sx = (i * 67 + 19) % w;
+        const sy = (i * 97 + 11) % h;
+        const len = 14 + (i % 18);
+        ctx.strokeStyle = 'rgba(122, 14, 18, 0.72)';
+        ctx.lineWidth = 2.4 + (i % 3);
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + ((i % 3) - 1) * 9, sy + len);
+        ctx.stroke();
+
+        // Dark crimson coagulated drip trail
+        ctx.strokeStyle = 'rgba(72, 6, 8, 0.65)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy + len * 0.6);
+        ctx.lineTo(sx + ((i % 2) === 0 ? 2 : -2), sy + len + 18 + (i % 16));
+        ctx.stroke();
+      }
+
+      // Coagulated blood splatters & wound crust
+      ctx.fillStyle = stainCss;
+      ctx.globalAlpha = 0.34;
+      for (let i = 0; i < 10; i++) {
+        ctx.beginPath();
+        ctx.ellipse((i * 53 + 29) % w, (i * 71 + 17) % h, 5 + (i % 9), 9 + (i % 12), i * 0.7, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = 'rgba(96, 8, 10, 0.56)';
       ctx.globalAlpha = 1;
+      for (let i = 0; i < 36; i++) {
+        const bx = (i * 43 + 7) % w;
+        const by = (i * 61 + 23) % h;
+        ctx.beginPath();
+        ctx.arc(bx, by, 1.5 + (i % 4), 0, Math.PI * 2);
+        ctx.fill();
+      }
     },
     1,
     1
@@ -1613,63 +1667,241 @@ export function getSpecterHullTexture(hullHex: number, wireHex: number): THREE.C
   return tex;
 }
 
+export function getHorrorGarmentTexture(baseHex: number, bloodIntensity = 0.55): THREE.CanvasTexture {
+  const key = `horror_cloth:${baseHex.toString(16)}:${Math.round(bloodIntensity * 100)}`;
+  const cached = horrorGarmentCache.get(key);
+  if (cached) return cached;
+
+  const baseCss = `#${baseHex.toString(16).padStart(6, '0')}`;
+  const tex = makeCanvasTex(
+    256,
+    256,
+    (ctx, w, h) => {
+      ctx.fillStyle = baseCss;
+      ctx.fillRect(0, 0, w, h);
+
+      // Organic woven canvas slubs & distressed leather micro-texture (no full-width stripes)
+      for (let i = 0; i < 420; i++) {
+        const sx = (i * 53 + 11) % w;
+        const sy = (i * 97 + 23) % h;
+        const len = 5 + (i % 11);
+        ctx.fillStyle = i % 3 === 0 ? 'rgba(255, 255, 255, 0.045)' : 'rgba(0, 0, 0, 0.14)';
+        if (i % 2 === 0) {
+          ctx.fillRect(sx, sy, len, 1);
+        } else {
+          ctx.fillRect(sx, sy, 1, len);
+        }
+      }
+
+      // Subtle weathered seam wear & tonal folds
+      ctx.strokeStyle = 'rgba(8, 10, 12, 0.32)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(w * 0.5, 0);
+      ctx.lineTo(w * 0.5, h);
+      ctx.stroke();
+
+      // Soot, damp mold, and mud stains
+      for (let i = 0; i < 34; i++) {
+        const x = (i * 71 + 19) % w;
+        const y = (i * 89 + 31) % h;
+        const r = 14 + (i % 26);
+        const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+        g.addColorStop(0, i % 2 === 0 ? 'rgba(8, 10, 11, 0.52)' : 'rgba(34, 28, 22, 0.36)');
+        g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Realistic dried & wet arterial blood splatters + downward streaks
+      const splatCount = Math.round(6 + bloodIntensity * 22);
+      for (let i = 0; i < splatCount; i++) {
+        const bx = (i * 59 + 27) % w;
+        const by = (i * 97 + 13) % h;
+        const br = 8 + (i % 18) * (0.65 + bloodIntensity * 0.65);
+        const g = ctx.createRadialGradient(bx, by, 1, bx, by, br);
+        g.addColorStop(0, `rgba(104, 8, 10, ${(0.55 + bloodIntensity * 0.32).toFixed(2)})`);
+        g.addColorStop(0.6, `rgba(68, 6, 8, ${(0.35 + bloodIntensity * 0.25).toFixed(2)})`);
+        g.addColorStop(1, 'rgba(40, 4, 5, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(bx, by, br, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Downward blood drip
+        if (i % 2 === 0) {
+          ctx.fillStyle = `rgba(90, 8, 10, ${(0.42 + bloodIntensity * 0.28).toFixed(2)})`;
+          ctx.fillRect(bx - 1.5, by, 3, 16 + (i % 28));
+        }
+      }
+
+      // Scratches & frayed tears
+      ctx.strokeStyle = 'rgba(180, 175, 162, 0.14)';
+      ctx.lineWidth = 1.2;
+      for (let i = 0; i < 16; i++) {
+        const x = (i * 47 + 11) % w;
+        const y = (i * 67 + 29) % h;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + 12 + (i % 14), y + ((i % 3) - 1) * 7);
+        ctx.stroke();
+      }
+    },
+    1,
+    1
+  );
+  horrorGarmentCache.set(key, tex);
+  return tex;
+}
+
+export function getBloodPoolTexture(): THREE.CanvasTexture {
+  if (cachedBloodPoolTex) return cachedBloodPoolTex;
+  const tex = makeCanvasTex(
+    256,
+    256,
+    (ctx, w, h) => {
+      ctx.clearRect(0, 0, w, h);
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+
+      // Irregular multi-lobe organic blood puddle
+      const lobes: Array<[number, number, number, number]> = [
+        [0, 0, 74, 0.94],
+        [-32, -18, 46, 0.88],
+        [36, -12, 42, 0.86],
+        [-18, 34, 48, 0.88],
+        [28, 30, 44, 0.85],
+        [-48, 12, 26, 0.78],
+        [50, 10, 24, 0.75],
+      ];
+      for (const [ox, oy, rad, alpha] of lobes) {
+        const g = ctx.createRadialGradient(cx + ox, cy + oy, rad * 0.15, cx + ox, cy + oy, rad);
+        g.addColorStop(0, `rgba(62, 4, 6, ${alpha})`);
+        g.addColorStop(0.55, `rgba(116, 10, 14, ${(alpha * 0.92).toFixed(2)})`);
+        g.addColorStop(0.84, `rgba(88, 6, 10, ${(alpha * 0.75).toFixed(2)})`);
+        g.addColorStop(1, 'rgba(42, 2, 4, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(cx + ox, cy + oy, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Glossy coagulated arterial core
+      const coreG = ctx.createRadialGradient(cx - 6, cy - 4, 4, cx, cy, 46);
+      coreG.addColorStop(0, 'rgba(34, 2, 4, 0.96)');
+      coreG.addColorStop(0.7, 'rgba(84, 6, 8, 0.72)');
+      coreG.addColorStop(1, 'rgba(84, 6, 8, 0)');
+      ctx.fillStyle = coreG;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 46, 0, Math.PI * 2);
+      ctx.fill();
+
+      // High-velocity perimeter splatter droplets & streaks
+      for (let i = 0; i < 28; i++) {
+        const a = (i / 28) * Math.PI * 2 + (i % 3) * 0.14;
+        const dist = 68 + (i % 5) * 11;
+        const dx = cx + Math.cos(a) * dist;
+        const dy = cy + Math.sin(a) * dist;
+        const rx = 3 + (i % 5) * 1.4;
+        const ry = 2 + (i % 3) * 1.2;
+        ctx.save();
+        ctx.translate(dx, dy);
+        ctx.rotate(a);
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(112, 10, 12, 0.86)' : 'rgba(66, 5, 7, 0.82)';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx * 1.45, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    },
+    1,
+    1
+  );
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  cachedBloodPoolTex = tex;
+  return tex;
+}
+
 export function createSimGridFloorTexture(
   baseCss: string,
-  majorCss: string,
-  minorCss: string,
-  accentCss: string,
+  _majorCss: string,
+  _minorCss: string,
+  _accentCss: string,
   repeatCount = 22
 ): THREE.CanvasTexture {
   return makeCanvasTex(
     512,
     512,
     (ctx, w, h) => {
-      // Deep obsidian tactical simulation plane
+      // Deep damp derelict concrete & rotted corridor flooring
       ctx.fillStyle = baseCss;
       ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = 'rgba(4, 7, 9, 0.42)';
+      ctx.fillRect(0, 0, w, h);
 
-      // Subtle micro-dot terminal field (echoes menu radial-gradient dot grid)
-      ctx.fillStyle = 'rgba(253, 234, 234, 0.035)';
-      for (let y = 16; y < h; y += 32) {
-        for (let x = 16; x < w; x += 32) {
-          ctx.fillRect(x, y, 2, 2);
+      // Aged concrete slabs / wide rotted corridor boards
+      const plankW = 64;
+      for (let x = 0; x < w; x += plankW) {
+        ctx.fillStyle = (x / plankW) % 2 === 0 ? 'rgba(255, 255, 255, 0.015)' : 'rgba(0, 0, 0, 0.16)';
+        ctx.fillRect(x, 0, plankW, h);
+        ctx.strokeStyle = 'rgba(2, 4, 6, 0.62)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, h);
+        ctx.stroke();
+      }
+
+      // Cross joints
+      for (let y = 0; y < h; y += 128) {
+        ctx.strokeStyle = 'rgba(3, 5, 7, 0.48)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(w, y);
+        ctx.stroke();
+      }
+
+      // Fine gritty concrete aggregate noise (no polka-dot circles)
+      for (let i = 0; i < 2400; i++) {
+        const nx = (i * 173 + 31) % w;
+        const ny = (i * 257 + 19) % h;
+        ctx.fillStyle = i % 3 === 0 ? 'rgba(130, 140, 136, 0.045)' : 'rgba(2, 4, 6, 0.24)';
+        ctx.fillRect(nx, ny, 2 + (i % 3), 2 + ((i * 3) % 3));
+      }
+
+      // Subtle elongated damp puddle shadows
+      for (let i = 0; i < 12; i++) {
+        const px = (i * 137 + 43) % w;
+        const py = (i * 193 + 71) % h;
+        const pw = 40 + (i % 4) * 28;
+        const ph = 18 + (i % 3) * 14;
+        const g = ctx.createLinearGradient(px, py, px + pw, py + ph);
+        g.addColorStop(0, 'rgba(3, 5, 7, 0)');
+        g.addColorStop(0.5, 'rgba(3, 6, 8, 0.36)');
+        g.addColorStop(1, 'rgba(3, 5, 7, 0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(px, py, pw, ph);
+      }
+
+      // Jagged concrete floor cracks
+      ctx.strokeStyle = 'rgba(2, 3, 5, 0.65)';
+      ctx.lineWidth = 1.2;
+      for (let c = 0; c < 18; c++) {
+        let px = (c * 97 + 20) % w;
+        let py = (c * 149 + 15) % h;
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        for (let s = 0; s < 6; s++) {
+          px += (((c + s) % 3) - 1) * 16;
+          py += 12 + ((c * s) % 14);
+          ctx.lineTo(px, py);
         }
-      }
-
-      // Minor 1/4 subdivisions
-      ctx.strokeStyle = minorCss;
-      ctx.lineWidth = 1.5;
-      for (let i = 128; i < w; i += 128) {
-        ctx.beginPath();
-        ctx.moveTo(i, 0);
-        ctx.lineTo(i, h);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(0, i);
-        ctx.lineTo(w, i);
         ctx.stroke();
       }
-
-      // Major crisp crimson/sector border lines on tile edges
-      ctx.strokeStyle = majorCss;
-      ctx.lineWidth = 3.5;
-      ctx.strokeRect(1.75, 1.75, w - 3.5, h - 3.5);
-
-      // Tactical corner crosshair datum ticks + center calibration diamond
-      ctx.fillStyle = accentCss;
-      ctx.fillRect(0, 0, 14, 3);
-      ctx.fillRect(0, 0, 3, 14);
-      ctx.fillRect(w - 14, 0, 14, 3);
-      ctx.fillRect(w - 3, 0, 3, 14);
-      ctx.fillRect(0, h - 3, 14, 3);
-      ctx.fillRect(0, h - 14, 3, 14);
-      ctx.fillRect(w - 14, h - 3, 14, 3);
-      ctx.fillRect(w - 3, h - 14, 3, 14);
-
-      // Subtle center reticle tick
-      ctx.fillStyle = 'rgba(253, 234, 234, 0.14)';
-      ctx.fillRect(w / 2 - 8, h / 2 - 1, 16, 2);
-      ctx.fillRect(w / 2 - 1, h / 2 - 8, 2, 16);
     },
     repeatCount,
     repeatCount
@@ -1678,43 +1910,56 @@ export function createSimGridFloorTexture(
 
 export function createSimLaneTexture(
   baseCss: string,
-  edgeCss: string,
-  chevronCss: string,
+  _edgeCss: string,
+  _chevronCss: string,
   repeatY = 12
 ): THREE.CanvasTexture {
   return makeCanvasTex(
     256,
     512,
     (ctx, w, h) => {
+      // Wet weathered dark tarmac / damp corridor runner
       ctx.fillStyle = baseCss;
       ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = 'rgba(4, 6, 8, 0.45)';
+      ctx.fillRect(0, 0, w, h);
 
-      // Inner dark grid ticks
-      ctx.strokeStyle = 'rgba(253, 234, 234, 0.06)';
-      ctx.lineWidth = 1;
-      for (let y = 0; y < h; y += 64) {
-        ctx.beginPath();
-        ctx.moveTo(16, y);
-        ctx.lineTo(w - 16, y);
-        ctx.stroke();
+      // Darker damp center runner strip
+      ctx.fillStyle = 'rgba(4, 7, 9, 0.48)';
+      ctx.fillRect(24, 0, w - 48, h);
+
+      // Fine tarmac aggregate & grit
+      for (let i = 0; i < 2200; i++) {
+        const nx = (i * 113 + 17) % w;
+        const ny = (i * 211 + 29) % h;
+        ctx.fillStyle = i % 4 === 0 ? 'rgba(120, 128, 124, 0.05)' : 'rgba(2, 4, 6, 0.28)';
+        ctx.fillRect(nx, ny, 2, 2);
       }
 
-      // Crisp crimson laser lane rails
-      ctx.fillStyle = edgeCss;
-      ctx.fillRect(8, 0, 7, h);
-      ctx.fillRect(w - 15, 0, 7, h);
-      ctx.fillStyle = 'rgba(253, 234, 234, 0.55)';
-      ctx.fillRect(10, 0, 2, h);
-      ctx.fillRect(w - 12, 0, 2, h);
+      // Faint worn stone/curb trim borders
+      ctx.fillStyle = 'rgba(110, 118, 114, 0.14)';
+      ctx.fillRect(12, 0, 4, h);
+      ctx.fillRect(w - 16, 0, 4, h);
 
-      // Dashed vector centerline & directional chevrons
-      ctx.strokeStyle = chevronCss;
-      ctx.lineWidth = 4;
-      for (let y = 40; y < h; y += 128) {
+      // Transverse expansion joints & hairline asphalt cracks
+      ctx.strokeStyle = 'rgba(2, 4, 6, 0.58)';
+      ctx.lineWidth = 1.5;
+      for (let y = 0; y < h; y += 64) {
         ctx.beginPath();
-        ctx.moveTo(w / 2 - 22, y + 18);
-        ctx.lineTo(w / 2, y);
-        ctx.lineTo(w / 2 + 22, y + 18);
+        ctx.moveTo(0, y);
+        ctx.lineTo(w, y);
+        ctx.stroke();
+      }
+      for (let c = 0; c < 12; c++) {
+        let cx = 24 + ((c * 61) % (w - 48));
+        let cy = (c * 83) % h;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        for (let s = 0; s < 5; s++) {
+          cx += (((c + s) % 3) - 1) * 12;
+          cy += 16 + ((c * s) % 10);
+          ctx.lineTo(cx, cy);
+        }
         ctx.stroke();
       }
     },
@@ -1723,53 +1968,105 @@ export function createSimLaneTexture(
   );
 }
 
-export function createSimWallTexture(baseCss: string, panelCss: string, edgeCss: string): THREE.CanvasTexture {
+export function createSimWallTexture(baseCss: string, panelCss: string, _edgeCss: string): THREE.CanvasTexture {
   return makeCanvasTex(
     256,
     256,
     (ctx, w, h) => {
-      ctx.fillStyle = baseCss;
-      ctx.fillRect(0, 0, w, h);
+      // Peeling damp corridor plaster upper wall & darker wainscoting lower wall (matches reference hallway)
+      const upperGrad = ctx.createLinearGradient(0, 0, 0, h * 0.56);
+      upperGrad.addColorStop(0, '#181e20');
+      upperGrad.addColorStop(0.35, baseCss);
+      upperGrad.addColorStop(0.82, '#283032');
+      upperGrad.addColorStop(1, '#1c2224');
+      ctx.fillStyle = upperGrad;
+      ctx.fillRect(0, 0, w, h * 0.56);
 
-      // Recessed architectural obsidian panels
-      ctx.fillStyle = panelCss;
-      ctx.fillRect(10, 10, w - 20, h / 2 - 16);
-      ctx.fillRect(10, h / 2 + 6, w - 20, h / 2 - 16);
+      // Lower darker damp wainscoting section
+      const lowerGrad = ctx.createLinearGradient(0, h * 0.56, 0, h);
+      lowerGrad.addColorStop(0, '#14191b');
+      lowerGrad.addColorStop(0.3, panelCss);
+      lowerGrad.addColorStop(1, '#101417');
+      ctx.fillStyle = lowerGrad;
+      ctx.fillRect(0, h * 0.56, w, h * 0.44);
 
-      // Crisp dark structural dividers
-      ctx.strokeStyle = '#070304';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(10, 10, w - 20, h / 2 - 16);
-      ctx.strokeRect(10, h / 2 + 6, w - 20, h / 2 - 16);
-
-      // Micro-dot technical perforation
-      ctx.fillStyle = 'rgba(253, 234, 234, 0.05)';
-      for (let y = 24; y < h - 16; y += 20) {
-        for (let x = 24; x < w - 16; x += 20) {
-          ctx.fillRect(x, y, 2, 2);
-        }
+      // Subtle vertical damp plaster bands & aged wallpaper discoloration (no circular camo spots)
+      for (let i = 0; i < 28; i++) {
+        const bx = (i * 37 + 11) % w;
+        const bw = 6 + (i % 14);
+        const by = (i * 23) % Math.round(h * 0.45);
+        const bh = 42 + (i % 5) * 28;
+        const g = ctx.createLinearGradient(bx, by, bx, by + bh);
+        const shade = i % 3 === 0 ? 'rgba(8, 12, 14, 0.34)' : i % 3 === 1 ? 'rgba(130, 140, 134, 0.09)' : 'rgba(42, 38, 30, 0.16)';
+        g.addColorStop(0, 'rgba(0,0,0,0)');
+        g.addColorStop(0.45, shade);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(bx, by, bw, bh);
       }
 
-      // Luminous red/accent horizontal datum line & corner notches
-      ctx.fillStyle = edgeCss;
-      ctx.fillRect(0, h / 2 - 2, w, 4);
-      ctx.fillRect(14, 14, 20, 3);
-      ctx.fillRect(w - 34, h - 17, 20, 3);
+      // Fine rough peeling plaster & mildew micro-grain
+      for (let i = 0; i < 1800; i++) {
+        const nx = (i * 89 + 7) % w;
+        const ny = (i * 151 + 13) % h;
+        ctx.fillStyle = i % 3 === 0 ? 'rgba(165, 174, 168, 0.05)' : 'rgba(4, 7, 9, 0.22)';
+        ctx.fillRect(nx, ny, 2, 1 + (i % 3));
+      }
+
+      // Vertical water drip streaks down from ceiling & chair rail
+      for (let d = 0; d < 26; d++) {
+        const dx = (d * 31 + 5) % w;
+        const startY = d % 2 === 0 ? 8 : Math.round(h * 0.58);
+        const len = 26 + (d % 5) * 18;
+        ctx.strokeStyle = 'rgba(6, 9, 11, 0.36)';
+        ctx.lineWidth = 1 + (d % 2) * 0.8;
+        ctx.beginPath();
+        ctx.moveTo(dx, startY);
+        ctx.lineTo(dx + ((d % 3) - 1) * 1.5, startY + len);
+        ctx.stroke();
+      }
+
+      // Subtle lower wainscoting panel grooves
+      ctx.strokeStyle = 'rgba(4, 6, 8, 0.38)';
+      ctx.lineWidth = 1.5;
+      for (let px = 32; px < w; px += 64) {
+        ctx.beginPath();
+        ctx.moveTo(px, Math.round(h * 0.6));
+        ctx.lineTo(px, h - 16);
+        ctx.stroke();
+      }
+
+      // Horizontal dark molded chair-rail / wainscoting trim (hallway signature detail)
+      const railY = Math.round(h * 0.55);
+      ctx.fillStyle = '#0c1013';
+      ctx.fillRect(0, railY - 5, w, 12);
+      ctx.fillStyle = 'rgba(176, 186, 182, 0.22)';
+      ctx.fillRect(0, railY - 4, w, 2);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.68)';
+      ctx.fillRect(0, railY + 7, w, 4);
+
+      // Crown molding shadow at top and baseboard at bottom
+      ctx.fillStyle = 'rgba(5, 8, 10, 0.78)';
+      ctx.fillRect(0, 0, w, 10);
+      ctx.fillRect(0, h - 14, w, 14);
+      ctx.fillStyle = 'rgba(165, 174, 170, 0.14)';
+      ctx.fillRect(0, h - 15, w, 2);
     },
     2,
     1
   );
 }
 
-export function createSimRoofTexture(baseCss: string, lineCss: string): THREE.CanvasTexture {
+export function createSimRoofTexture(baseCss: string, _lineCss: string): THREE.CanvasTexture {
   return makeCanvasTex(
     256,
     256,
     (ctx, w, h) => {
+      // Damp tarred roof / rusted sheet metal decking
       ctx.fillStyle = baseCss;
       ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = lineCss;
-      ctx.globalAlpha = 0.45;
+
+      ctx.strokeStyle = 'rgba(5, 7, 9, 0.55)';
       ctx.lineWidth = 2;
       for (let i = 0; i <= w; i += 64) {
         ctx.beginPath();
@@ -1781,40 +2078,69 @@ export function createSimRoofTexture(baseCss: string, lineCss: string): THREE.Ca
         ctx.lineTo(w, i);
         ctx.stroke();
       }
-      ctx.globalAlpha = 1;
+
+      // Water stains & subtle rust patches
+      for (let i = 0; i < 20; i++) {
+        const cx = (i * 83 + 19) % w;
+        const cy = (i * 113 + 37) % h;
+        const r = 16 + (i % 4) * 12;
+        const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, r);
+        g.addColorStop(0, i % 3 === 0 ? 'rgba(68, 42, 30, 0.25)' : 'rgba(6, 8, 10, 0.4)');
+        g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
     },
     2,
     2
   );
 }
 
-export function createSimCrateTexture(baseCss: string, edgeCss: string): THREE.CanvasTexture {
+export function createSimCrateTexture(_baseCss: string, _edgeCss: string): THREE.CanvasTexture {
   return makeCanvasTex(
     256,
     256,
     (ctx, w, h) => {
-      ctx.fillStyle = baseCss;
+      // Weathered damp wooden supply crate with rusted iron brackets
+      ctx.fillStyle = '#2d261e';
       ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = edgeCss;
-      ctx.lineWidth = 8;
-      ctx.strokeRect(8, 8, w - 16, h - 16);
 
-      // Diagonal vector X-bracing
-      ctx.strokeStyle = 'rgba(230, 46, 46, 0.42)';
-      ctx.lineWidth = 5;
+      // Horizontal wood planks
+      for (let y = 0; y < h; y += 32) {
+        ctx.fillStyle = (y / 32) % 2 === 0 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.16)';
+        ctx.fillRect(0, y, w, 32);
+        ctx.strokeStyle = 'rgba(8, 6, 4, 0.7)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(w, y);
+        ctx.stroke();
+      }
+
+      // Outer wooden frame & diagonal brace
+      ctx.strokeStyle = '#1b1713';
+      ctx.lineWidth = 18;
+      ctx.strokeRect(9, 9, w - 18, h - 18);
+
+      ctx.strokeStyle = '#241e18';
+      ctx.lineWidth = 14;
       ctx.beginPath();
-      ctx.moveTo(22, 22);
-      ctx.lineTo(w - 22, h - 22);
-      ctx.moveTo(w - 22, 22);
-      ctx.lineTo(22, h - 22);
+      ctx.moveTo(20, 20);
+      ctx.lineTo(w - 20, h - 20);
       ctx.stroke();
 
-      // Center obsidian plate
-      ctx.fillStyle = '#0c0506';
-      ctx.fillRect(w / 2 - 26, h / 2 - 26, 52, 52);
-      ctx.strokeStyle = '#fdeaea';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(w / 2 - 26, h / 2 - 26, 52, 52);
+      // Rusted iron corner plates
+      ctx.fillStyle = '#3b2b24';
+      ctx.fillRect(0, 0, 26, 26);
+      ctx.fillRect(w - 26, 0, 26, 26);
+      ctx.fillRect(0, h - 26, 26, 26);
+      ctx.fillRect(w - 26, h - 26, 26, 26);
+
+      // Grime vignette
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+      ctx.fillRect(0, 0, w, h);
     },
     1,
     1
@@ -1838,13 +2164,11 @@ export function getOperatorPixelMaskTexture(role: OperatorRole, accentHex?: numb
   ctx.fillStyle = spec.visorBgHex;
   ctx.fillRect(0, 0, 96, 96);
 
-  // Subtle CRT scanline texture across obsidian faceplate
-  ctx.fillStyle = 'rgba(253, 234, 234, 0.045)';
+  ctx.fillStyle = 'rgba(228, 225, 214, 0.035)';
   for (let y = 0; y < 96; y += 4) {
     ctx.fillRect(0, y, 96, 1);
   }
 
-  // Render crisp 12x12 LED pixel visor matrix
   const cell = 8;
   const resolvedAccent = role === 'admin' ? spec.visorAccentHex : accentCss || spec.visorAccentHex;
   for (let r = 0; r < spec.pixelMask.length; r++) {
@@ -1862,13 +2186,6 @@ export function getOperatorPixelMaskTexture(role: OperatorRole, accentHex?: numb
     }
   }
 
-  // Crisp crimson corner telemetry pips
-  ctx.fillStyle = role === 'admin' ? '#ff2438' : spec.visorAccentHex;
-  ctx.fillRect(2, 2, 4, 4);
-  ctx.fillRect(90, 2, 4, 4);
-  ctx.fillRect(2, 90, 4, 4);
-  ctx.fillRect(90, 90, 4, 4);
-
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.minFilter = THREE.NearestFilter;
@@ -1880,59 +2197,63 @@ export function getOperatorPixelMaskTexture(role: OperatorRole, accentHex?: numb
 
 const weaponHullCache = new Map<string, THREE.CanvasTexture>();
 
-export function getTacticalWeaponHullTexture(baseHex = 0x1a0b0e, accentHex = 0xe62e2e): THREE.CanvasTexture {
-  const key = `${baseHex.toString(16)}:${accentHex.toString(16)}`;
+export function getTacticalWeaponHullTexture(baseHex = 0x1a1e21, _accentHex = 0x454b4e): THREE.CanvasTexture {
+  const key = `horror_v2_${baseHex.toString(16)}`;
   const cached = weaponHullCache.get(key);
   if (cached) return cached;
 
   const baseCss = `#${baseHex.toString(16).padStart(6, '0')}`;
-  const accentCss = `#${accentHex.toString(16).padStart(6, '0')}`;
   const tex = makeCanvasTex(
     128,
     128,
     (ctx, w, h) => {
+      // Dark scarred parkerized steel / blued iron base
       ctx.fillStyle = baseCss;
       ctx.fillRect(0, 0, w, h);
 
-      // Tactical micro-dot carbon-grid pattern
-      ctx.fillStyle = 'rgba(253, 234, 234, 0.05)';
-      for (let y = 4; y < h; y += 8) {
-        for (let x = 4; x < w; x += 8) {
-          ctx.fillRect(x, y, 1.5, 1.5);
-        }
+      // Short anisotropic parkerized steel scratches & subtle mottled gun-oil sheen (prevents spherical UV banding)
+      for (let i = 0; i < 180; i++) {
+        const sx = (i * 37 + 7) % w;
+        const sy = (i * 59 + 13) % h;
+        const sw = 5 + (i % 16);
+        ctx.fillStyle = i % 3 === 0 ? 'rgba(205, 210, 200, 0.065)' : 'rgba(0, 0, 0, 0.16)';
+        ctx.fillRect(sx, sy, sw, 1);
       }
 
-      // Machined bevel seam lines
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.62)';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(3, 3, w - 6, h - 6);
-      ctx.beginPath();
-      ctx.moveTo(0, h * 0.5);
-      ctx.lineTo(w, h * 0.5);
-      ctx.moveTo(w * 0.5, 0);
-      ctx.lineTo(w * 0.5, h);
-      ctx.stroke();
+      // Corroded rust pitting, oil smudges, and faint dried blood flecks
+      for (let r = 0; r < 26; r++) {
+        const rx = (r * 47 + 13) % w;
+        const ry = (r * 61 + 21) % h;
+        const rad = 5 + (r % 11);
+        const g = ctx.createRadialGradient(rx, ry, 1, rx, ry, rad);
+        if (r % 5 === 0) {
+          g.addColorStop(0, 'rgba(92, 18, 18, 0.36)');
+        } else if (r % 2 === 0) {
+          g.addColorStop(0, 'rgba(96, 46, 22, 0.34)');
+        } else {
+          g.addColorStop(0, 'rgba(4, 6, 8, 0.42)');
+        }
+        g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(rx, ry, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
-      // Diagonal vector precision stripe + crimson datum calibration ticks
-      ctx.strokeStyle = accentCss;
-      ctx.globalAlpha = 0.48;
+      // Machined receiver seams, rivets & battle-worn metallic gouges
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.65)';
       ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(10, h - 10);
-      ctx.lineTo(36, h - 36);
-      ctx.moveTo(w - 36, 36);
-      ctx.lineTo(w - 10, 10);
-      ctx.stroke();
-
-      ctx.fillStyle = accentCss;
-      ctx.globalAlpha = 0.85;
-      ctx.fillRect(8, h * 0.5 - 1, 22, 2);
-      ctx.fillRect(w - 30, h * 0.5 - 1, 22, 2);
-      ctx.fillStyle = '#fdeaea';
-      ctx.globalAlpha = 0.55;
-      ctx.fillRect(w * 0.5 - 1, 10, 2, 12);
-      ctx.fillRect(w * 0.5 - 1, h - 22, 2, 12);
-      ctx.globalAlpha = 1;
+      ctx.strokeRect(3, 3, w - 6, h - 6);
+      ctx.strokeStyle = 'rgba(205, 208, 198, 0.2)';
+      ctx.lineWidth = 1;
+      for (let s = 0; s < 16; s++) {
+        const sx = (s * 29 + 7) % w;
+        const sy = (s * 41 + 9) % h;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + 10 + (s % 12), sy + ((s % 3) - 1) * 4);
+        ctx.stroke();
+      }
     },
     1,
     1
@@ -1940,6 +2261,3 @@ export function getTacticalWeaponHullTexture(baseHex = 0x1a0b0e, accentHex = 0xe
   weaponHullCache.set(key, tex);
   return tex;
 }
-
-
-

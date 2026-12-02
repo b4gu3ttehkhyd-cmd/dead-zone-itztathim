@@ -362,31 +362,31 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
   return (
     <section
       aria-label="Latest Update and Bug Fixes"
-      className={`border border-[rgba(230,46,46,0.28)] bg-[#1b0a0a]/85 text-left ${
+      className={`border border-[rgba(188,198,194,0.18)] bg-[#0d1216]/90 text-left ${
         hidden ? 'px-4 py-2.5' : compact ? 'px-4 py-3.5' : 'px-4 py-3'
       } ${className}`}
     >
       <div
         className={`flex flex-wrap items-center justify-between gap-2 ${
-          hidden ? '' : 'border-b border-[rgba(230,46,46,0.22)] pb-2.5'
+          hidden ? '' : 'border-b border-[rgba(188,198,194,0.14)] pb-2.5'
         }`}
       >
         <div className="flex flex-wrap items-center gap-2">
-          <Megaphone className="h-3.5 w-3.5 shrink-0 text-[#e62e2e]" />
-          <span className="font-mono text-[11px] font-bold tracking-[0.14em] text-[#e62e2e] uppercase">
-            COMMUNICATIONS / {GAME_VERSION_LABEL}
+          <Megaphone className="h-3.5 w-3.5 shrink-0 text-[#c95656]" />
+          <span className="font-mono text-[11px] font-semibold tracking-[0.14em] text-[#dfd9c3] uppercase">
+            INCIDENT LOG / {GAME_VERSION_LABEL}
           </span>
-          <span className="text-xs text-[#fdeaea]/30" aria-hidden="true">
+          <span className="text-xs text-[#8b9694]/50" aria-hidden="true">
             ·
           </span>
-          <span className="font-mono text-[11px] text-[#fdeaea]/60">Intelligence Report</span>
+          <span className="font-mono text-[11px] text-[#8b9694]">Quarantine Dossier</span>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
             onClick={onOpenFullNotes}
-            className="inline-flex cursor-pointer items-center gap-1 font-mono text-[10px] font-bold tracking-[0.12em] text-[#e62e2e] uppercase transition hover:text-[#fdeaea]"
+            className="inline-flex cursor-pointer items-center gap-1 font-mono text-[10px] font-semibold tracking-[0.12em] text-[#dfd9c3] uppercase transition hover:text-[#f6f3e8]"
           >
             <span>Full Update Notes</span>
             <ArrowRight className="h-3 w-3" />
@@ -396,7 +396,7 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
             <button
               type="button"
               onClick={onOpenFullBugFixes}
-              className="inline-flex cursor-pointer items-center gap-1 font-mono text-[10px] font-bold tracking-[0.12em] text-[#66bb6a] uppercase transition hover:text-[#fdeaea]"
+              className="inline-flex cursor-pointer items-center gap-1 font-mono text-[10px] font-semibold tracking-[0.12em] text-[#89bba3] uppercase transition hover:text-[#e4e1d6]"
             >
               <span>Bug Fixes</span>
               <ArrowRight className="h-3 w-3" />
@@ -407,7 +407,7 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
             type="button"
             onClick={toggleHidden}
             aria-expanded={!hidden}
-            className="inline-flex cursor-pointer items-center gap-1 border border-[rgba(230,46,46,0.3)] bg-[#1b0a0a] px-2 py-0.5 font-mono text-[9px] font-bold tracking-[0.12em] text-[#fdeaea]/75 uppercase transition hover:border-[#e62e2e] hover:text-[#fdeaea]"
+            className="horror-btn-secondary inline-flex cursor-pointer items-center gap-1 px-2 py-0.5 font-mono text-[9px] font-semibold tracking-[0.12em] uppercase"
           >
             {hidden ? <ChevronDown className="h-3 w-3" /> : <ChevronUp className="h-3 w-3" />}
             <span>{hidden ? 'Show' : 'Hide'}</span>
@@ -418,11 +418,11 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
       {!hidden && (
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
           <div className="min-w-0">
-            <h2 className="font-mono text-xs font-bold tracking-wide text-[#e62e2e] sm:text-sm">
+            <h2 className="font-mono text-xs font-semibold tracking-wide text-[#c95656] sm:text-sm">
               {LATEST_UPDATE_HEADLINE}
             </h2>
 
-            <ul className="mt-2 divide-y divide-[rgba(230,46,46,0.1)] text-xs leading-relaxed text-[#fdeaea]/70">
+            <ul className="mt-2 divide-y divide-[rgba(188,198,194,0.1)] text-xs leading-relaxed text-[#e4e1d6]/72">
               {LATEST_UPDATE_HIGHLIGHTS.map((item, idx) => (
                 <li key={idx} className="py-1.5 first:pt-0">
                   <span>{item}</span>
@@ -431,11 +431,11 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
             </ul>
           </div>
 
-          <div className="min-w-0 border border-[rgba(102,187,106,0.25)] bg-[#1b0a0a]/85 px-3 py-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[rgba(102,187,106,0.2)] pb-1.5">
+          <div className="min-w-0 border border-[#4c7c66]/35 bg-[#0a0f12]/90 px-3 py-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#4c7c66]/25 pb-1.5">
               <div className="flex items-center gap-1.5">
-                <Wrench className="h-3.5 w-3.5 shrink-0 text-[#66bb6a]" />
-                <h3 className="font-mono text-[11px] font-bold tracking-[0.14em] text-[#66bb6a] uppercase">
+                <Wrench className="h-3.5 w-3.5 shrink-0 text-[#89bba3]" />
+                <h3 className="font-mono text-[11px] font-semibold tracking-[0.14em] text-[#89bba3] uppercase">
                   Field Repairs (Bug Fixes)
                 </h3>
               </div>
@@ -443,14 +443,14 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
               <button
                 type="button"
                 onClick={onOpenFullBugFixes}
-                className="inline-flex cursor-pointer items-center gap-1 font-mono text-[10px] font-bold tracking-[0.1em] text-[#66bb6a] uppercase transition hover:text-[#fdeaea]"
+                className="inline-flex cursor-pointer items-center gap-1 font-mono text-[10px] font-semibold tracking-[0.1em] text-[#89bba3] uppercase transition hover:text-[#e4e1d6]"
               >
                 <span>Full Bug Fixes</span>
                 <ArrowRight className="h-3 w-3" />
               </button>
             </div>
 
-            <ul className="mt-2 divide-y divide-[rgba(102,187,106,0.12)] text-xs leading-relaxed text-[#fdeaea]/72">
+            <ul className="mt-2 divide-y divide-[rgba(76,124,102,0.16)] text-xs leading-relaxed text-[#e4e1d6]/72">
               {LATEST_BUG_FIXES.map((fix, idx) => (
                 <li key={idx} className="py-1.5 first:pt-0">
                   <span>{fix}</span>
@@ -497,7 +497,7 @@ export const UpdateNotesModal: React.FC<UpdateNotesModalProps> = ({ open, onClos
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-[#140808]/90 safe-pad sm:p-5"
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-[#07090b]/92 safe-pad sm:p-5"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -506,23 +506,23 @@ export const UpdateNotesModal: React.FC<UpdateNotesModalProps> = ({ open, onClos
       <div
         style={modalCardStyle}
         onClick={(e) => e.stopPropagation()}
-        className="custom-scroll max-h-[90dvh] w-full max-w-2xl overflow-y-auto border border-[rgba(230,46,46,0.38)] bg-[#140808] p-4 text-left shadow-2xl sm:p-6"
+        className="horror-panel custom-scroll max-h-[90dvh] w-full max-w-2xl overflow-y-auto p-4 text-left sm:p-6"
       >
-        <div className="flex items-start justify-between gap-3 border-b border-[rgba(230,46,46,0.22)] pb-3.5 sm:gap-4 sm:pb-4">
+        <div className="flex items-start justify-between gap-3 border-b border-[rgba(188,198,194,0.18)] pb-3.5 sm:gap-4 sm:pb-4">
           <div>
             <div className="flex items-center gap-2">
-              <Megaphone className="h-4 w-4 text-[#e62e2e]" />
-              <span className="font-mono text-[11px] font-bold tracking-[0.16em] text-[#e62e2e] uppercase">
+              <Megaphone className="h-4 w-4 text-[#c95656]" />
+              <span className="font-mono text-[11px] font-semibold tracking-[0.16em] text-[#dfd9c3] uppercase">
                 Dead Zone 3D
               </span>
-              <span className="text-xs text-[#fdeaea]/30" aria-hidden="true">
+              <span className="text-xs text-[#8b9694]/50" aria-hidden="true">
                 ·
               </span>
-              <span className="font-mono text-xs text-[#fdeaea]/60">Intelligence Report</span>
+              <span className="font-mono text-xs text-[#8b9694]">Quarantine Dossier</span>
             </div>
             <h2
               id="update-notes-modal-title"
-              className="mt-1.5 font-display text-lg tracking-wide text-[#fdeaea] sm:text-2xl"
+              className="mt-1.5 font-display text-lg tracking-[0.06em] text-[#e4e1d6] sm:text-2xl"
             >
               {LATEST_UPDATE_HEADLINE}
             </h2>
@@ -532,23 +532,23 @@ export const UpdateNotesModal: React.FC<UpdateNotesModalProps> = ({ open, onClos
             type="button"
             onClick={onClose}
             aria-label="Close update notes"
-            className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center border border-[rgba(230,46,46,0.3)] bg-[#1b0a0a] text-[#fdeaea]/75 transition hover:border-[#e62e2e] hover:text-[#fdeaea]"
+            className="horror-btn-secondary inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="mt-4 divide-y divide-[rgba(230,46,46,0.18)]">
+        <div className="mt-4 divide-y divide-[rgba(188,198,194,0.14)]">
           {GAME_UPDATE_SECTIONS.map((section) => (
             <div key={section.id} className="py-4 first:pt-0 last:pb-0">
-              <div className="inline-block bg-[rgba(230,46,46,0.18)] px-2 py-0.5 font-mono text-[10px] font-bold tracking-[0.14em] text-[#fdeaea] uppercase">
+              <div className="inline-block border border-[rgba(223,217,195,0.2)] bg-[#161d21] px-2 py-0.5 font-mono text-[10px] font-semibold tracking-[0.14em] text-[#dfd9c3] uppercase">
                 {section.category}
               </div>
-              <h3 className="mt-2 font-mono text-sm font-bold tracking-wide text-[#e62e2e] sm:text-base">
+              <h3 className="mt-2 font-mono text-sm font-semibold tracking-wide text-[#c95656] sm:text-base">
                 {section.title}
               </h3>
-              <p className="mt-1 text-xs leading-relaxed text-[#fdeaea]/60 sm:text-sm">{section.summary}</p>
-              <ul className="mt-3 divide-y divide-[rgba(230,46,46,0.08)] text-xs leading-relaxed text-[#fdeaea]/80 sm:text-sm">
+              <p className="mt-1 text-xs leading-relaxed text-[#8b9694] sm:text-sm">{section.summary}</p>
+              <ul className="mt-3 divide-y divide-[rgba(188,198,194,0.08)] text-xs leading-relaxed text-[#e4e1d6]/78 sm:text-sm">
                 {section.changes.map((change, idx) => (
                   <li key={idx} className="py-2 first:pt-0">
                     <span>{change}</span>
@@ -559,11 +559,11 @@ export const UpdateNotesModal: React.FC<UpdateNotesModalProps> = ({ open, onClos
           ))}
         </div>
 
-        <div className="mt-5 flex justify-end border-t border-[rgba(230,46,46,0.22)] pt-4">
+        <div className="mt-5 flex justify-end border-t border-[rgba(188,198,194,0.18)] pt-4">
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] cursor-pointer border-2 border-[#e62e2e] bg-[#e62e2e] px-5 py-2 font-mono text-xs font-bold tracking-[0.14em] text-[#140808] uppercase transition hover:bg-transparent hover:text-[#fdeaea]"
+            className="horror-btn-primary min-h-[44px] cursor-pointer px-5 py-2 font-mono text-xs font-semibold tracking-[0.14em] uppercase"
           >
             Got It
           </button>
@@ -606,7 +606,7 @@ export const BugFixesModal: React.FC<BugFixesModalProps> = ({ open, onClose, men
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-[#140808]/90 safe-pad sm:p-5"
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-[#07090b]/92 safe-pad sm:p-5"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -615,23 +615,23 @@ export const BugFixesModal: React.FC<BugFixesModalProps> = ({ open, onClose, men
       <div
         style={modalCardStyle}
         onClick={(e) => e.stopPropagation()}
-        className="custom-scroll max-h-[90dvh] w-full max-w-2xl overflow-y-auto border border-[rgba(102,187,106,0.42)] bg-[#140808] p-4 text-left shadow-2xl sm:p-6"
+        className="horror-panel custom-scroll max-h-[90dvh] w-full max-w-2xl overflow-y-auto border-[#4c7c66]/55 p-4 text-left sm:p-6"
       >
-        <div className="flex items-start justify-between gap-3 border-b border-[rgba(102,187,106,0.22)] pb-3.5 sm:gap-4 sm:pb-4">
+        <div className="flex items-start justify-between gap-3 border-b border-[rgba(76,124,102,0.28)] pb-3.5 sm:gap-4 sm:pb-4">
           <div>
             <div className="flex items-center gap-2">
-              <Wrench className="h-4 w-4 text-[#66bb6a]" />
-              <span className="font-mono text-[11px] font-bold tracking-[0.16em] text-[#66bb6a] uppercase">
+              <Wrench className="h-4 w-4 text-[#89bba3]" />
+              <span className="font-mono text-[11px] font-semibold tracking-[0.16em] text-[#89bba3] uppercase">
                 Dead Zone 3D
               </span>
-              <span className="text-xs text-[#fdeaea]/30" aria-hidden="true">
+              <span className="text-xs text-[#8b9694]/50" aria-hidden="true">
                 ·
               </span>
-              <span className="font-mono text-xs text-[#fdeaea]/60">Field Repairs Log</span>
+              <span className="font-mono text-xs text-[#8b9694]">Field Repairs Log</span>
             </div>
             <h2
               id="bug-fixes-modal-title"
-              className="mt-1.5 font-display text-lg tracking-wide text-[#fdeaea] sm:text-2xl"
+              className="mt-1.5 font-display text-lg tracking-[0.06em] text-[#e4e1d6] sm:text-2xl"
             >
               {BUG_FIX_HEADLINE}
             </h2>
@@ -641,23 +641,23 @@ export const BugFixesModal: React.FC<BugFixesModalProps> = ({ open, onClose, men
             type="button"
             onClick={onClose}
             aria-label="Close bug fixes notes"
-            className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center border border-[rgba(102,187,106,0.3)] bg-[#1b0a0a] text-[#fdeaea]/75 transition hover:border-[#66bb6a] hover:text-[#fdeaea]"
+            className="horror-btn-secondary inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="mt-4 divide-y divide-[rgba(102,187,106,0.18)]">
+        <div className="mt-4 divide-y divide-[rgba(76,124,102,0.2)]">
           {BUG_FIX_SECTIONS.map((section) => (
             <div key={section.id} className="py-4 first:pt-0 last:pb-0">
-              <div className="inline-block bg-[rgba(102,187,106,0.16)] px-2 py-0.5 font-mono text-[10px] font-bold tracking-[0.14em] text-[#66bb6a] uppercase">
+              <div className="inline-block border border-[#4c7c66]/45 bg-[#4c7c66]/14 px-2 py-0.5 font-mono text-[10px] font-semibold tracking-[0.14em] text-[#89bba3] uppercase">
                 {section.category}
               </div>
-              <h3 className="mt-2 font-mono text-sm font-bold tracking-wide text-[#fdeaea] sm:text-base">
+              <h3 className="mt-2 font-mono text-sm font-semibold tracking-wide text-[#e4e1d6] sm:text-base">
                 {section.title}
               </h3>
-              <p className="mt-1 text-xs leading-relaxed text-[#fdeaea]/60 sm:text-sm">{section.summary}</p>
-              <ul className="mt-3 divide-y divide-[rgba(102,187,106,0.1)] text-xs leading-relaxed text-[#fdeaea]/80 sm:text-sm">
+              <p className="mt-1 text-xs leading-relaxed text-[#8b9694] sm:text-sm">{section.summary}</p>
+              <ul className="mt-3 divide-y divide-[rgba(76,124,102,0.12)] text-xs leading-relaxed text-[#e4e1d6]/78 sm:text-sm">
                 {section.changes.map((change, idx) => (
                   <li key={idx} className="py-2 first:pt-0">
                     <span>{change}</span>
@@ -668,11 +668,11 @@ export const BugFixesModal: React.FC<BugFixesModalProps> = ({ open, onClose, men
           ))}
         </div>
 
-        <div className="mt-5 flex justify-end border-t border-[rgba(102,187,106,0.22)] pt-4">
+        <div className="mt-5 flex justify-end border-t border-[rgba(76,124,102,0.25)] pt-4">
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] cursor-pointer border-2 border-[#66bb6a] bg-[#66bb6a] px-5 py-2 font-mono text-xs font-bold tracking-[0.14em] text-[#140808] uppercase transition hover:bg-transparent hover:text-[#66bb6a]"
+            className="min-h-[44px] cursor-pointer border border-[#5f967c] bg-[#365b4a] px-5 py-2 font-mono text-xs font-semibold tracking-[0.14em] text-[#f2efe4] uppercase transition hover:bg-[#43705b]"
           >
             Got It
           </button>

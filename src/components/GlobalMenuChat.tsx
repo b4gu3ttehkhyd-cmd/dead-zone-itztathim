@@ -45,7 +45,6 @@ export const GlobalMenuChat: React.FC<GlobalMenuChatProps> = ({
   const canSend = Boolean(profile && profile.displayName.trim().length >= 3 && !isGuest);
   const selfUid = profile?.uid ?? null;
 
-  // Keep feed pinned to the newest message when new chat lines arrive
   useEffect(() => {
     if (collapsed) return;
     if (listRef.current) {
@@ -112,28 +111,28 @@ export const GlobalMenuChat: React.FC<GlobalMenuChatProps> = ({
   return (
     <section
       data-testid="global-menu-chat"
-      className="border border-[rgba(230,46,46,0.34)] bg-[#1b0a0a]/85 p-3.5"
+      className="border border-[rgba(188,198,194,0.18)] bg-[#0d1216]/90 p-3.5"
       onMouseDown={(e) => e.stopPropagation()}
     >
       {/* Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[rgba(230,46,46,0.22)] pb-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[rgba(188,198,194,0.14)] pb-2">
         <div className="flex items-center gap-2">
-          <Globe className="h-4 w-4 text-[#e62e2e]" />
+          <Globe className="h-4 w-4 text-[#dfd9c3]/80" />
           <div>
-            <div className="flex items-center gap-2 font-mono text-[11px] font-bold tracking-[0.14em] text-[#e62e2e] uppercase">
-              <span>GLOBAL MENU CHAT</span>
-              <span className="border border-[#66bb6a]/55 bg-[#66bb6a]/15 px-1.5 py-0.5 text-[9px] font-bold tracking-[0.1em] text-[#a5d6a7]">
+            <div className="flex items-center gap-2 font-mono text-[11px] font-semibold tracking-[0.14em] text-[#dfd9c3] uppercase">
+              <span>SURVIVOR FREQUENCY · GLOBAL CHAT</span>
+              <span className="border border-[#4c7c66]/65 bg-[#4c7c66]/16 px-1.5 py-0.5 text-[9px] font-semibold tracking-[0.1em] text-[#b4d1c2]">
                 LIVE · {Math.max(onlineCount, profile ? 1 : 0)} ONLINE
               </span>
             </div>
-            <div className="text-[11px] text-[#fdeaea]/55">
+            <div className="text-[11px] text-[#8b9694]">
               {canSend && profile ? (
                 <span>
-                  Chatting with all operators as{' '}
-                  <span className="font-mono font-bold text-[#a5d6a7]">{profile.displayName}</span>
+                  Broadcasting as{' '}
+                  <span className="font-mono font-semibold text-[#b4d1c2]">{profile.displayName}</span>
                 </span>
               ) : (
-                <span>Live global radio across the main menu · Sign in with an account to send</span>
+                <span>Open survivor radio channel · Sign in with an account to transmit</span>
               )}
             </div>
           </div>
@@ -143,7 +142,7 @@ export const GlobalMenuChat: React.FC<GlobalMenuChatProps> = ({
           type="button"
           onClick={() => setCollapsed((c) => !c)}
           aria-label={collapsed ? 'Expand Global Chat' : 'Collapse Global Chat'}
-          className="inline-flex cursor-pointer items-center gap-1 border border-[rgba(230,46,46,0.35)] bg-[#140808] px-2 py-1 font-mono text-[10px] font-bold text-[#fdeaea]/75 uppercase transition hover:border-[#e62e2e] hover:text-[#fdeaea]"
+          className="horror-btn-secondary inline-flex cursor-pointer items-center gap-1 px-2 py-1 font-mono text-[10px] font-semibold uppercase"
         >
           {collapsed ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
           <span>{collapsed ? `SHOW (${messages.length})` : 'HIDE'}</span>
@@ -156,11 +155,11 @@ export const GlobalMenuChat: React.FC<GlobalMenuChatProps> = ({
           <div
             ref={listRef}
             data-testid="global-chat-feed"
-            className="custom-scroll mt-2.5 h-44 space-y-1.5 overflow-y-auto border border-[rgba(230,46,46,0.24)] bg-[#140808] p-2.5"
+            className="custom-scroll mt-2.5 h-44 space-y-1.5 overflow-y-auto border border-[rgba(188,198,194,0.14)] bg-[#080b0e] p-2.5"
           >
             {messages.length === 0 ? (
-              <div className="flex h-full items-center justify-center text-center font-mono text-[11px] text-[#fdeaea]/45">
-                No global transmissions yet. Be the first operator to say hello.
+              <div className="flex h-full items-center justify-center text-center font-mono text-[11px] text-[#8b9694]">
+                Static on the channel. Be the first survivor to transmit.
               </div>
             ) : (
               messages.map((msg) => {
@@ -174,16 +173,16 @@ export const GlobalMenuChat: React.FC<GlobalMenuChatProps> = ({
                     data-testid="global-chat-message"
                     className={`group flex items-start justify-between gap-2 border-l-2 px-2 py-1 font-mono text-[11px] leading-snug ${
                       msgIsAdmin
-                        ? 'border-amber-400 bg-amber-500/8'
+                        ? 'border-[#d4aa5a] bg-[#d4aa5a]/8'
                         : msgIsTester
-                          ? 'border-purple-400 bg-purple-500/8'
+                          ? 'border-[#a995c4] bg-[#a995c4]/8'
                           : isSelf
-                            ? 'border-[#66bb6a] bg-[#66bb6a]/8'
-                            : 'border-[rgba(230,46,46,0.35)] bg-[#1b0a0a]/55'
+                            ? 'border-[#4c7c66] bg-[#4c7c66]/10'
+                            : 'border-[rgba(188,198,194,0.28)] bg-[#0e1316]/75'
                     }`}
                   >
                     <div className="min-w-0 flex-1 break-words">
-                      <span className="mr-1.5 text-[9px] text-[#fdeaea]/40">
+                      <span className="mr-1.5 text-[9px] text-[#8b9694]">
                         [{formatGlobalChatTime(msg.createdAtMs)}]
                       </span>
                       {msgIsAdmin && (
@@ -198,14 +197,14 @@ export const GlobalMenuChat: React.FC<GlobalMenuChatProps> = ({
                       )}
                       <span
                         data-testid="global-chat-sender"
-                        className={`font-bold ${
+                        className={`font-semibold ${
                           msgIsAdmin
-                            ? 'text-amber-300'
+                            ? 'text-[#dfd9c3]'
                             : msgIsTester
-                              ? 'text-purple-200'
+                              ? 'text-[#d6c8e8]'
                               : isSelf
-                                ? 'text-[#a5d6a7]'
-                                : 'text-[#fdeaea]'
+                                ? 'text-[#96c4ad]'
+                                : 'text-[#e4e1d6]'
                         }`}
                       >
                         {msg.displayName}
@@ -216,12 +215,12 @@ export const GlobalMenuChat: React.FC<GlobalMenuChatProps> = ({
                             titleIds={msg.equippedTitles}
                             legacyTitleId={msg.equippedTitle}
                             size="xs"
-                            dotClassName="text-[9px] text-[#fdeaea]/35"
+                            dotClassName="text-[9px] text-[#8b9694]"
                           />
                         </span>
                       )}
-                      <span className="mx-1 text-[#fdeaea]/45">:</span>
-                      <span data-testid="global-chat-text" className="text-[#fdeaea]/92">
+                      <span className="mx-1 text-[#8b9694]">:</span>
+                      <span data-testid="global-chat-text" className="text-[#e4e1d6]/90">
                         {msg.text}
                       </span>
                     </div>
@@ -233,7 +232,7 @@ export const GlobalMenuChat: React.FC<GlobalMenuChatProps> = ({
                         onClick={() => void handleDelete(msg.id)}
                         title={viewerIsAdminDev && !isSelf ? 'Admin delete message' : 'Delete your message'}
                         aria-label="Delete message"
-                        className="shrink-0 cursor-pointer p-0.5 text-[#fdeaea]/30 opacity-0 transition group-hover:opacity-100 hover:text-[#e62e2e] focus:opacity-100 disabled:opacity-30"
+                        className="shrink-0 cursor-pointer p-0.5 text-[#8b9694]/50 opacity-0 transition group-hover:opacity-100 hover:text-[#c95656] focus:opacity-100 disabled:opacity-30"
                       >
                         <Trash2 className="h-3 w-3" />
                       </button>
@@ -261,7 +260,7 @@ export const GlobalMenuChat: React.FC<GlobalMenuChatProps> = ({
                   onKeyDown={handleKeyDown}
                   placeholder={`Message global chat as ${profile.displayName}...`}
                   aria-label="Global Menu Chat Message"
-                  className="min-h-[40px] min-w-0 flex-1 border border-[rgba(230,46,46,0.38)] bg-[#140808] px-2.5 py-1.5 font-mono text-xs text-[#fdeaea] placeholder-[#fdeaea]/38 outline-none focus:border-[#e62e2e]"
+                  className="min-h-[40px] min-w-0 flex-1 border border-[rgba(188,198,194,0.22)] bg-[#080b0e] px-2.5 py-1.5 font-mono text-xs text-[#e4e1d6] placeholder-[#8b9694]/50 outline-none focus:border-[#dfd9c3]/65"
                 />
                 <button
                   type="button"
@@ -269,30 +268,30 @@ export const GlobalMenuChat: React.FC<GlobalMenuChatProps> = ({
                   disabled={sending || !draft.trim()}
                   onClick={() => void handleSubmit()}
                   aria-label="Send Global Chat Message"
-                  className="flex min-h-[40px] cursor-pointer items-center gap-1.5 border border-[#e62e2e] bg-[#e62e2e] px-3.5 py-1.5 font-mono text-[11px] font-bold tracking-[0.08em] text-[#140808] uppercase transition hover:bg-[#ff4242] disabled:cursor-not-allowed disabled:opacity-45"
+                  className="horror-btn-primary flex min-h-[40px] cursor-pointer items-center gap-1.5 px-3.5 py-1.5 font-mono text-[11px] font-semibold tracking-[0.08em] uppercase disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   <Send className="h-3.5 w-3.5" />
                   <span>{sending ? '...' : 'SEND'}</span>
                 </button>
               </div>
               <div className="flex items-center justify-between font-mono text-[10px]">
-                <span className="text-[#e62e2e]">{errorMsg ?? ''}</span>
-                <span className="text-[#fdeaea]/40">
+                <span className="text-[#c95656]">{errorMsg ?? ''}</span>
+                <span className="text-[#8b9694]">
                   {draft.length}/{MAX_GLOBAL_CHAT_LENGTH} · ENTER TO SEND
                 </span>
               </div>
             </div>
           ) : (
-            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border border-[rgba(230,46,46,0.3)] bg-[#140808] px-3 py-2">
-              <div className="flex items-center gap-2 font-mono text-[11px] text-[#fdeaea]/70">
-                <Lock className="h-3.5 w-3.5 shrink-0 text-[#e62e2e]" />
-                <span>Sign in with an Operator Account to chat under your account name.</span>
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border border-[rgba(188,198,194,0.16)] bg-[#080b0e] px-3 py-2">
+              <div className="flex items-center gap-2 font-mono text-[11px] text-[#e4e1d6]/70">
+                <Lock className="h-3.5 w-3.5 shrink-0 text-[#c95656]" />
+                <span>Sign in with a Survivor Account to broadcast under your callsign.</span>
               </div>
               <button
                 type="button"
                 data-testid="global-chat-signin"
                 onClick={onOpenAuthGate}
-                className="inline-flex cursor-pointer items-center gap-1.5 border border-[#66bb6a] bg-[#66bb6a] px-3 py-1.5 font-mono text-[10px] font-bold tracking-[0.08em] text-[#140808] uppercase transition hover:bg-[#7cc980]"
+                className="inline-flex cursor-pointer items-center gap-1.5 border border-[#5f967c] bg-[#365b4a] px-3 py-1.5 font-mono text-[10px] font-semibold tracking-[0.08em] text-[#f2efe4] uppercase transition hover:bg-[#43705b]"
               >
                 <UserRound className="h-3 w-3" />
                 <span>SIGN IN TO CHAT</span>

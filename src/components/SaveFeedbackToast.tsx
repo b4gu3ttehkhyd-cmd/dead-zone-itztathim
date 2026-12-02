@@ -28,7 +28,7 @@ export const SaveFeedbackToast: React.FC<SaveFeedbackToastProps> = ({
 }) => {
   if (!toast) return null;
 
-  // Small, sleek auto-save icon pill placed in top-right away from the top-center wave panel
+  // Compact auto-save badge positioned top-right away from the top-center wave panel
   if (toast.isAutoSave || toast.compact) {
     return (
       <div
@@ -40,24 +40,24 @@ export const SaveFeedbackToast: React.FC<SaveFeedbackToastProps> = ({
         <AnimatePresence mode="wait">
           <motion.div
             key={`${toast.id}-${toast.phase}`}
-            initial={{ opacity: 0, scale: 0.8, y: -6 }}
+            initial={{ opacity: 0, scale: 0.88, y: -6 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.85, y: -4 }}
-            transition={{ type: 'spring', stiffness: 500, damping: 28 }}
+            exit={{ opacity: 0, scale: 0.9, y: -4 }}
+            transition={{ type: 'spring', stiffness: 460, damping: 28 }}
             className={`pointer-events-auto flex items-center gap-1.5 border px-2.5 py-1 shadow-lg transition-all ${
               toast.phase === 'saving'
-                ? 'border-sky-400/70 bg-[#140808]/95 text-sky-200 shadow-[0_0_16px_rgba(56,189,248,0.28)]'
+                ? 'border-[#8fa3b0]/55 bg-[#0b1013]/95 text-[#c7d3db]'
                 : toast.phase === 'saved'
-                  ? 'border-[#66bb6a]/80 bg-[#140808]/95 text-[#a5d6a7] shadow-[0_0_18px_rgba(102,187,106,0.28)]'
+                  ? 'border-[#4c7c66]/75 bg-[#0b1013]/95 text-[#b4d1c2]'
                   : toast.phase === 'local'
-                    ? 'border-amber-400/80 bg-[#140808]/95 text-amber-200 shadow-[0_0_16px_rgba(251,191,36,0.28)]'
-                    : 'border-[#e62e2e]/85 bg-[#140808]/95 text-[#fdeaea] shadow-[0_0_16px_rgba(230,46,46,0.3)]'
+                    ? 'border-[#d4aa5a]/70 bg-[#0b1013]/95 text-[#dfd9c3]'
+                    : 'border-[#9e2222]/85 bg-[#0b1013]/95 text-[#e4e1d6]'
             }`}
           >
             {toast.phase === 'saving' && (
               <>
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400 shrink-0" />
-                <span className="font-mono text-[10px] font-bold tracking-wider uppercase text-sky-200">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#dfd9c3] shrink-0" />
+                <span className="font-mono text-[10px] font-semibold tracking-wider uppercase text-[#dfd9c3]">
                   {toast.title || 'Saving...'}
                 </span>
               </>
@@ -65,18 +65,18 @@ export const SaveFeedbackToast: React.FC<SaveFeedbackToastProps> = ({
 
             {toast.phase === 'saved' && (
               <>
-                <CheckCircle2 className="h-3.5 w-3.5 text-[#66bb6a] shrink-0" />
-                <span className="font-mono text-[10px] font-bold tracking-wider uppercase text-[#a5d6a7]">
+                <CheckCircle2 className="h-3.5 w-3.5 text-[#78ab93] shrink-0" />
+                <span className="font-mono text-[10px] font-semibold tracking-wider uppercase text-[#b4d1c2]">
                   {toast.title || 'Saved'}
                 </span>
-                <Cloud className="h-3 w-3 text-[#66bb6a]/80 shrink-0" />
+                <Cloud className="h-3 w-3 text-[#78ab93]/80 shrink-0" />
               </>
             )}
 
             {toast.phase === 'local' && (
               <>
-                <HardDrive className="h-3.5 w-3.5 text-amber-400 shrink-0" />
-                <span className="font-mono text-[10px] font-bold tracking-wider uppercase text-amber-200">
+                <HardDrive className="h-3.5 w-3.5 text-[#d4aa5a] shrink-0" />
+                <span className="font-mono text-[10px] font-semibold tracking-wider uppercase text-[#dfd9c3]">
                   Saved Local
                 </span>
               </>
@@ -84,15 +84,15 @@ export const SaveFeedbackToast: React.FC<SaveFeedbackToastProps> = ({
 
             {toast.phase === 'error' && (
               <>
-                <AlertTriangle className="h-3.5 w-3.5 text-[#e62e2e] shrink-0" />
-                <span className="font-mono text-[10px] font-bold tracking-wider uppercase text-[#fdeaea]">
+                <AlertTriangle className="h-3.5 w-3.5 text-[#c95656] shrink-0" />
+                <span className="font-mono text-[10px] font-semibold tracking-wider uppercase text-[#e4e1d6]">
                   Save Error
                 </span>
                 {toast.canRetry && onRetry && (
                   <button
                     type="button"
                     onClick={onRetry}
-                    className="ml-1 cursor-pointer bg-[#e62e2e]/25 px-1.5 text-[9px] font-bold text-[#fdeaea] hover:bg-[#e62e2e]/45"
+                    className="ml-1 cursor-pointer border border-[#9e2222]/60 bg-[#9e2222]/25 px-1.5 text-[9px] font-semibold text-[#e4e1d6] hover:bg-[#9e2222]/45"
                   >
                     Retry
                   </button>
@@ -105,7 +105,7 @@ export const SaveFeedbackToast: React.FC<SaveFeedbackToastProps> = ({
     );
   }
 
-  // Full manual save toast, positioned safely below the wave panel (top-14)
+  // Full manual save toast
   return (
     <div
       aria-live="polite"
@@ -120,47 +120,43 @@ export const SaveFeedbackToast: React.FC<SaveFeedbackToastProps> = ({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: -12, scale: 0.96 }}
           transition={{ type: 'spring', stiffness: 420, damping: 30, mass: 0.8 }}
-          className={`pointer-events-auto relative w-full max-w-sm overflow-hidden border shadow-[0_14px_40px_rgba(0,0,0,0.82)] ${
+          className={`pointer-events-auto relative w-full max-w-sm overflow-hidden border bg-[#0b1013]/96 shadow-[0_14px_40px_rgba(0,0,0,0.86)] ${
             toast.phase === 'saving'
-              ? 'border-sky-400/75 bg-[#140808]/95 shadow-[0_0_28px_rgba(56,189,248,0.24)]'
+              ? 'border-[#8fa3b0]/60'
               : toast.phase === 'saved'
-                ? 'border-[#66bb6a]/80 bg-[#140808]/95 shadow-[0_0_30px_rgba(102,187,106,0.28)]'
+                ? 'border-[#4c7c66]/75'
                 : toast.phase === 'local'
-                  ? 'border-amber-400/75 bg-[#140808]/95 shadow-[0_0_26px_rgba(251,191,36,0.22)]'
-                  : 'border-[#e62e2e]/85 bg-[#140808]/95 shadow-[0_0_28px_rgba(230,46,46,0.3)]'
+                  ? 'border-[#d4aa5a]/70'
+                  : 'border-[#9e2222]/85'
           }`}
         >
-          {/* Subtle top accent sheen */}
+          {/* Top hairline */}
           <div
             className={`h-0.5 w-full ${
               toast.phase === 'saving'
-                ? 'bg-gradient-to-r from-sky-500/30 via-cyan-300 to-sky-500/30'
+                ? 'bg-gradient-to-r from-transparent via-[#dfd9c3] to-transparent'
                 : toast.phase === 'saved'
-                  ? 'bg-gradient-to-r from-emerald-500/30 via-emerald-300 to-teal-400/30'
+                  ? 'bg-gradient-to-r from-transparent via-[#78ab93] to-transparent'
                   : toast.phase === 'local'
-                    ? 'bg-gradient-to-r from-amber-500/30 via-amber-300 to-emerald-400/30'
-                    : 'bg-gradient-to-r from-rose-500/30 via-rose-400 to-rose-500/30'
+                    ? 'bg-gradient-to-r from-transparent via-[#d4aa5a] to-transparent'
+                    : 'bg-gradient-to-r from-transparent via-[#c95656] to-transparent'
             }`}
           />
 
           <div className="flex items-center gap-3 px-4 py-3">
-            {/* Animated Status Icon */}
             <div className="relative flex shrink-0 items-center justify-center">
               {toast.phase === 'saving' && (
-                <>
-                  <span className="absolute inset-0 rounded-xl bg-sky-400/25 blur-sm animate-pulse" />
-                  <div className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-sky-400/60 bg-sky-500/15 text-sky-300">
-                    <Loader2 className="h-5 w-5 animate-spin" />
-                  </div>
-                </>
+                <div className="relative flex h-9 w-9 items-center justify-center border border-[rgba(223,217,195,0.3)] bg-[#161d21] text-[#dfd9c3]">
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                </div>
               )}
 
               {toast.phase === 'saved' && (
                 <motion.div
-                  initial={{ scale: 0.45, rotate: -20 }}
-                  animate={{ scale: 1, rotate: 0 }}
-                  transition={{ type: 'spring', stiffness: 520, damping: 20 }}
-                  className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-emerald-400/70 bg-emerald-500/20 text-emerald-300"
+                  initial={{ scale: 0.55 }}
+                  animate={{ scale: 1 }}
+                  transition={{ type: 'spring', stiffness: 480, damping: 22 }}
+                  className="relative flex h-9 w-9 items-center justify-center border border-[#4c7c66]/70 bg-[#4c7c66]/18 text-[#89bba3]"
                 >
                   <CheckCircle2 className="h-5 w-5" />
                 </motion.div>
@@ -168,10 +164,10 @@ export const SaveFeedbackToast: React.FC<SaveFeedbackToastProps> = ({
 
               {toast.phase === 'local' && (
                 <motion.div
-                  initial={{ scale: 0.55 }}
+                  initial={{ scale: 0.6 }}
                   animate={{ scale: 1 }}
                   transition={{ type: 'spring', stiffness: 460, damping: 22 }}
-                  className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-amber-400/70 bg-amber-500/20 text-amber-300"
+                  className="relative flex h-9 w-9 items-center justify-center border border-[#d4aa5a]/65 bg-[#d4aa5a]/14 text-[#dfd9c3]"
                 >
                   <HardDrive className="h-5 w-5" />
                 </motion.div>
@@ -182,45 +178,43 @@ export const SaveFeedbackToast: React.FC<SaveFeedbackToastProps> = ({
                   initial={{ scale: 0.6 }}
                   animate={{ scale: 1 }}
                   transition={{ type: 'spring', stiffness: 480, damping: 22 }}
-                  className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-rose-400/70 bg-rose-500/20 text-rose-300"
+                  className="relative flex h-9 w-9 items-center justify-center border border-[#9e2222]/75 bg-[#9e2222]/20 text-[#c95656]"
                 >
                   <AlertTriangle className="h-5 w-5" />
                 </motion.div>
               )}
             </div>
 
-            {/* Copy */}
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
                 <span
-                  className={`truncate font-display text-xs font-black tracking-wider ${
+                  className={`truncate font-display text-xs font-bold tracking-[0.1em] ${
                     toast.phase === 'saving'
-                      ? 'text-sky-200'
+                      ? 'text-[#dfd9c3]'
                       : toast.phase === 'saved'
-                        ? 'text-emerald-200'
+                        ? 'text-[#b4d1c2]'
                         : toast.phase === 'local'
-                          ? 'text-amber-200'
-                          : 'text-rose-200'
+                          ? 'text-[#dfd9c3]'
+                          : 'text-[#e2a3a3]'
                   }`}
                 >
                   {toast.title}
                 </span>
                 {toast.phase === 'saved' && (
-                  <Cloud className="h-3.5 w-3.5 shrink-0 text-emerald-400/90" />
+                  <Cloud className="h-3.5 w-3.5 shrink-0 text-[#78ab93]" />
                 )}
               </div>
-              <p className="mt-0.5 line-clamp-2 text-[11px] font-semibold leading-snug text-slate-300">
+              <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-[#8b9694]">
                 {toast.subtitle}
               </p>
             </div>
 
-            {/* Actions */}
             <div className="flex shrink-0 items-center gap-1">
               {toast.phase === 'error' && toast.canRetry && onRetry && (
                 <button
                   type="button"
                   onClick={onRetry}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-rose-400/60 bg-rose-500/20 px-2 py-1 font-display text-[10px] font-black text-rose-100 transition hover:bg-rose-500/35"
+                  className="horror-btn-primary inline-flex cursor-pointer items-center gap-1 px-2 py-1 font-mono text-[10px] font-semibold uppercase"
                 >
                   <RefreshCw className="h-3 w-3" />
                   <span>RETRY</span>
@@ -231,7 +225,7 @@ export const SaveFeedbackToast: React.FC<SaveFeedbackToastProps> = ({
                   type="button"
                   onClick={onDismiss}
                   aria-label="Dismiss save notification"
-                  className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-slate-700/80 bg-slate-900/80 text-slate-400 transition hover:border-slate-500 hover:text-white"
+                  className="horror-btn-secondary flex h-9 w-9 cursor-pointer items-center justify-center"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -239,10 +233,9 @@ export const SaveFeedbackToast: React.FC<SaveFeedbackToastProps> = ({
             </div>
           </div>
 
-          {/* Bottom Progress / Auto-dismiss Indicator */}
-          <div className="relative h-1 w-full overflow-hidden bg-slate-800/80">
+          <div className="relative h-1 w-full overflow-hidden bg-[#161d21]">
             {toast.phase === 'saving' ? (
-              <div className="save-toast-indeterminate h-full w-2/5 rounded-full bg-gradient-to-r from-sky-500/20 via-cyan-300 to-sky-400/20" />
+              <div className="save-toast-indeterminate h-full w-2/5 bg-gradient-to-r from-transparent via-[#dfd9c3] to-transparent" />
             ) : (
               <motion.div
                 key={`${toast.id}-${toast.phase}`}
@@ -255,10 +248,10 @@ export const SaveFeedbackToast: React.FC<SaveFeedbackToastProps> = ({
                 style={{ transformOrigin: 'left center' }}
                 className={`h-full w-full ${
                   toast.phase === 'saved'
-                    ? 'bg-emerald-400'
+                    ? 'bg-[#4c7c66]'
                     : toast.phase === 'local'
-                      ? 'bg-amber-400'
-                      : 'bg-rose-400'
+                      ? 'bg-[#d4aa5a]'
+                      : 'bg-[#9e2222]'
                 }`}
               />
             )}

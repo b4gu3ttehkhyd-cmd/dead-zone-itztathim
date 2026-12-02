@@ -1,4 +1,5 @@
 import { WeaponId } from './config';
+import { computeLowHpPanicMetrics, computeProximityStaticIntensity } from './horrorAtmosphere';
 
 export type MusicTrack = 'menu' | 'combat' | 'boss';
 
@@ -12,6 +13,13 @@ export class SoundEngine {
   private currentTrack: MusicTrack = 'combat';
   private musicActive = false;
   private hatBuffer: AudioBuffer | null = null;
+  private staticNoiseNode: AudioBufferSourceNode | null = null;
+  private staticGainNode: GainNode | null = null;
+  private dreadOscNode: OscillatorNode | null = null;
+  private dreadGainNode: GainNode | null = null;
+  private heartbeatAccum = 0;
+  private breathAccum = 0;
+  private creakTimer = 7.5;
   public musicEnabled = true;
   public sfxEnabled = true;
 
@@ -44,6 +52,9 @@ export class SoundEngine {
 
   public setSfxEnabled(enabled: boolean): void {
     this.sfxEnabled = enabled;
+    if (!enabled) {
+      this.silenceHorrorAmbience();
+    }
   }
 
   private getHatBuffer(): AudioBuffer | null {
@@ -86,18 +97,15 @@ export class SoundEngine {
     this.musicBus = bus;
 
     if (track === 'menu') {
-      // Moody, cinematic dark-tactical Main Menu theme (D minor -> Bb -> F -> A progression)
-      const intervalMs = 380;
+      // Eerie survival-horror abandoned corridor soundscape (detuned dark drone, dissonant cold echoes)
+      const intervalMs = 640;
       const stepSec = intervalMs / 1000;
-      const chordRoots = [146.83, 116.54, 174.61, 164.81]; // D3, Bb2, F3, E3
-      const chordFifths = [220.0, 174.61, 261.63, 220.0]; // A3, F3, C4, A3
-      const bassRoots = [73.42, 116.54, 87.31, 110.0]; // D2, Bb2, F2, A2
-      // Haunting melodic arpeggio motif (D minor tactical lobby feel)
-      const arpNotes = [
-        293.66, 349.23, 440.0, 329.63, // D4, F4, A4, E4
-        233.08, 293.66, 349.23, 293.66, // Bb3, D4, F4, D4
-        261.63, 349.23, 440.0, 523.25, // C4, F4, A4, C5
-        220.0, 329.63, 440.0, 329.63, // A3, E4, A4, E4
+      const droneRoots = [55.0, 51.91, 49.0, 58.27]; // A1, Ab1, G1, Bb1 (unsettling chromatic minor drift)
+      const eerieNotes = [
+        220.0, 233.08, 0, 196.0,
+        0, 261.63, 246.94, 0,
+        174.61, 0, 164.81, 0,
+        207.65, 0, 196.0, 0,
       ];
 
       const playMenuStep = () => {
@@ -110,95 +118,73 @@ export class SoundEngine {
 
         const now = this.ctx.currentTime;
         const step = this.menuMusicStep++;
-        const barIdx = (step >> 3) % chordRoots.length;
+        const barIdx = (step >> 3) % droneRoots.length;
         const stepInBar = step % 8;
 
-        // 1. Lush warm dark synth pad on each 8-step bar
+        // 1. Hollow detuned dark corridor drone on every 8-step bar
         if (stepInBar === 0) {
-          const rootFreq = chordRoots[barIdx];
-          const fifthFreq = chordFifths[barIdx];
-
-          const pad1 = this.ctx.createOscillator();
-          const pad2 = this.ctx.createOscillator();
+          const rootFreq = droneRoots[barIdx];
+          const drone1 = this.ctx.createOscillator();
+          const drone2 = this.ctx.createOscillator();
           const pf = this.ctx.createBiquadFilter();
           const pg = this.ctx.createGain();
-          pad1.type = 'sawtooth';
-          pad2.type = 'triangle';
-          pad1.frequency.setValueAtTime(rootFreq, now);
-          pad2.frequency.setValueAtTime(fifthFreq, now);
+          drone1.type = 'sawtooth';
+          drone2.type = 'triangle';
+          drone1.frequency.setValueAtTime(rootFreq, now);
+          drone2.frequency.setValueAtTime(rootFreq * 1.498, now); // slightly flat fifth for eerie tension
           pf.type = 'lowpass';
-          pf.frequency.setValueAtTime(760, now);
-          pf.frequency.exponentialRampToValueAtTime(420, now + stepSec * 7.2);
+          pf.frequency.setValueAtTime(240, now);
+          pf.frequency.exponentialRampToValueAtTime(140, now + stepSec * 7.6);
           pg.gain.setValueAtTime(0.001, now);
-          pg.gain.linearRampToValueAtTime(0.038, now + 0.28);
-          pg.gain.exponentialRampToValueAtTime(0.001, now + stepSec * 7.6);
-          pad1.connect(pf);
-          pad2.connect(pf);
+          pg.gain.linearRampToValueAtTime(0.048, now + 0.9);
+          pg.gain.exponentialRampToValueAtTime(0.001, now + stepSec * 7.9);
+          drone1.connect(pf);
+          drone2.connect(pf);
           pf.connect(pg).connect(bus);
-          pad1.start(now);
-          pad2.start(now);
-          pad1.stop(now + stepSec * 7.8);
-          pad2.stop(now + stepSec * 7.8);
+          drone1.start(now);
+          drone2.start(now);
+          drone1.stop(now + stepSec * 8.0);
+          drone2.stop(now + stepSec * 8.0);
         }
 
-        // 2. Calm pulsing lobby bass (audible on all speakers)
-        if (stepInBar === 0 || stepInBar === 4 || stepInBar === 6) {
-          const bassFreq = bassRoots[barIdx];
-          const bass = this.ctx.createOscillator();
-          const bf = this.ctx.createBiquadFilter();
-          const bg = this.ctx.createGain();
-          bass.type = 'sawtooth';
-          bass.frequency.setValueAtTime(bassFreq * (bassFreq < 90 ? 2 : 1), now);
-          bf.type = 'lowpass';
-          bf.frequency.setValueAtTime(360, now);
-          bg.gain.setValueAtTime(0.001, now);
-          bg.gain.linearRampToValueAtTime(stepInBar === 0 ? 0.055 : 0.038, now + 0.03);
-          bg.gain.exponentialRampToValueAtTime(0.001, now + stepSec * 1.7);
-          bass.connect(bf).connect(bg).connect(bus);
-          bass.start(now);
-          bass.stop(now + stepSec * 1.75);
-        }
-
-        // 3. Haunting tactical piano/bell arpeggio melody
-        if (step % 2 === 0 && step % 16 !== 14) {
-          const noteFreq = arpNotes[(step >> 1) % arpNotes.length];
-          const arp = this.ctx.createOscillator();
-          const harmonic = this.ctx.createOscillator();
+        // 2. Sparse cold haunting piano / iron-bell chime echoing down an empty hallway
+        const noteFreq = eerieNotes[step % eerieNotes.length];
+        if (noteFreq > 0) {
+          const osc = this.ctx.createOscillator();
+          const detuneOsc = this.ctx.createOscillator();
           const af = this.ctx.createBiquadFilter();
           const ag = this.ctx.createGain();
-          arp.type = 'triangle';
-          harmonic.type = 'sine';
-          arp.frequency.setValueAtTime(noteFreq, now);
-          harmonic.frequency.setValueAtTime(noteFreq * 2, now);
+          osc.type = 'sine';
+          detuneOsc.type = 'triangle';
+          osc.frequency.setValueAtTime(noteFreq, now);
+          detuneOsc.frequency.setValueAtTime(noteFreq * 1.004, now);
           af.type = 'lowpass';
-          af.frequency.setValueAtTime(1600, now);
-          af.frequency.exponentialRampToValueAtTime(620, now + 0.52);
+          af.frequency.setValueAtTime(880, now);
+          af.frequency.exponentialRampToValueAtTime(280, now + 1.35);
           ag.gain.setValueAtTime(0.001, now);
-          ag.gain.linearRampToValueAtTime(0.044, now + 0.025);
-          ag.gain.exponentialRampToValueAtTime(0.001, now + 0.56);
-          const hg = this.ctx.createGain();
-          hg.gain.setValueAtTime(0.18, now);
-          arp.connect(af);
-          harmonic.connect(hg).connect(af);
+          ag.gain.linearRampToValueAtTime(0.032, now + 0.04);
+          ag.gain.exponentialRampToValueAtTime(0.001, now + 1.45);
+          osc.connect(af);
+          detuneOsc.connect(af);
           af.connect(ag).connect(bus);
-          arp.start(now);
-          harmonic.start(now);
-          arp.stop(now + 0.58);
-          harmonic.stop(now + 0.58);
+          osc.start(now);
+          detuneOsc.start(now);
+          osc.stop(now + 1.5);
+          detuneOsc.stop(now + 1.5);
         }
 
-        // 4. Subtle distant heartbeat thump on downbeats
-        if (stepInBar === 0 || stepInBar === 1) {
+        // 3. Distant muffled hallway thud every half bar
+        if (stepInBar === 0 || stepInBar === 4) {
           const pulse = this.ctx.createOscillator();
           const pg = this.ctx.createGain();
           pulse.type = 'sine';
-          pulse.frequency.setValueAtTime(stepInBar === 0 ? 92 : 78, now);
-          pulse.frequency.exponentialRampToValueAtTime(42, now + 0.14);
-          pg.gain.setValueAtTime(stepInBar === 0 ? 0.048 : 0.028, now);
-          pg.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+          pulse.frequency.setValueAtTime(stepInBar === 0 ? 64 : 56, now);
+          pulse.frequency.exponentialRampToValueAtTime(30, now + 0.24);
+          pg.gain.setValueAtTime(stepInBar === 0 ? 0.042 : 0.024, now);
+          pg.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
           pulse.connect(pg).connect(bus);
           pulse.start(now);
-          pulse.stop(now + 0.17);
+          pulse.stop(now + 0.3);
         }
       };
 
@@ -208,17 +194,15 @@ export class SoundEngine {
     }
 
     const bossMode = track === 'boss';
-    const intervalMs = bossMode ? 210 : 280;
+    const intervalMs = bossMode ? 260 : 390;
     const stepSec = intervalMs / 1000;
-    // Audible midrange-rich bass octaves (G2–D3 for regular combat, A2–D3 for boss) so laptop/mobile speakers reproduce them clearly
+    // Oppressive dark horror bass drone & minor/tritone stalker pulses
     const bassNotes = bossMode
-      ? [110, 110, 130.81, 98, 110, 146.83, 130.81, 98]
-      : [98, 98, 110, 87.31, 98, 116.54, 110, 87.31];
-    // Dark tactical minor lead riff for regular combat vs urgent high-intensity boss motif
-    const leadNotes = bossMode
-      ? [220, 261.63, 293.66, 329.63, 261.63, 220, 196, 246.94]
-      : [196, 233.08, 293.66, 261.63, 233.08, 293.66, 349.23, 293.66];
-    const padNotes = bossMode ? [220, 196, 174.61, 164.81] : [196, 174.61, 155.56, 146.83];
+      ? [65.41, 65.41, 69.3, 61.74, 65.41, 77.78, 69.3, 61.74]
+      : [55.0, 55.0, 58.27, 51.91, 55.0, 61.74, 58.27, 49.0];
+    const dreadNotes = bossMode
+      ? [130.81, 138.59, 155.56, 123.47, 138.59, 116.54, 130.81, 123.47]
+      : [164.81, 0, 155.56, 0, 146.83, 138.59, 0, 130.81];
 
     const playStep = () => {
       if (!this.musicEnabled || !this.ctx || this.musicBus !== bus) return;
@@ -232,100 +216,76 @@ export class SoundEngine {
       const step = bossMode ? this.bossMusicStep++ : this.normalMusicStep++;
       const bassFreq = bassNotes[step % bassNotes.length];
 
-      // 1. Driving filtered synth bassline (clearly audible on headphones & laptop speakers)
-      const osc = this.ctx.createOscillator();
-      const filt = this.ctx.createBiquadFilter();
-      const gain = this.ctx.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(bassFreq, now);
-      filt.type = 'lowpass';
-      filt.frequency.setValueAtTime(bossMode ? 760 : 580, now);
-      filt.frequency.exponentialRampToValueAtTime(bossMode ? 300 : 240, now + stepSec * 0.92);
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(bossMode ? 0.085 : 0.072, now + 0.018);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + stepSec * 0.96);
-      osc.connect(filt).connect(gain).connect(bus);
-      osc.start(now);
-      osc.stop(now + stepSec + 0.02);
-
-      // 2. Subtle sub-bass layer on downbeats for headphone depth
-      if (step % 2 === 0) {
-        const sub = this.ctx.createOscillator();
-        const sg = this.ctx.createGain();
-        sub.type = 'triangle';
-        sub.frequency.setValueAtTime(bassFreq * 0.5, now);
-        sg.gain.setValueAtTime(0.001, now);
-        sg.gain.linearRampToValueAtTime(bossMode ? 0.05 : 0.038, now + 0.02);
-        sg.gain.exponentialRampToValueAtTime(0.001, now + stepSec * 1.4);
-        sub.connect(sg).connect(bus);
-        sub.start(now);
-        sub.stop(now + stepSec * 1.45);
+      // 1. Dark bowed/industrial sub-drone pulse
+      if (bossMode || step % 2 === 0) {
+        const osc = this.ctx.createOscillator();
+        const filt = this.ctx.createBiquadFilter();
+        const gain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(bassFreq, now);
+        filt.type = 'lowpass';
+        filt.frequency.setValueAtTime(bossMode ? 360 : 230, now);
+        filt.frequency.exponentialRampToValueAtTime(bossMode ? 140 : 105, now + stepSec * 1.4);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(bossMode ? 0.068 : 0.048, now + 0.05);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + stepSec * 1.55);
+        osc.connect(filt).connect(gain).connect(bus);
+        osc.start(now);
+        osc.stop(now + stepSec * 1.6);
       }
 
-      // 3. Rhythmic combat lead synth (plays throughout normal waves & boss waves)
-      const playLead = bossMode ? step % 2 === 0 || step % 8 === 7 : step % 2 === 0 || step % 8 === 5;
-      if (playLead) {
+      // 2. Eerie dissonant horror string/metallic tension swell
+      const note = dreadNotes[(step >> 1) % dreadNotes.length];
+      if (note > 0 && (bossMode ? step % 2 === 0 : step % 4 === 0)) {
         const lead = this.ctx.createOscillator();
+        const detune = this.ctx.createOscillator();
         const lf = this.ctx.createBiquadFilter();
         const lg = this.ctx.createGain();
-        lead.type = bossMode ? 'square' : 'triangle';
-        const leadIdx = (step >> 1) % leadNotes.length;
-        const leadFreq = leadNotes[leadIdx] * (!bossMode && step % 8 === 5 ? 1.5 : 1);
-        lead.frequency.setValueAtTime(leadFreq, now);
-        lf.type = 'lowpass';
-        lf.frequency.setValueAtTime(bossMode ? 1750 : 1450, now);
+        lead.type = bossMode ? 'sawtooth' : 'triangle';
+        detune.type = 'sine';
+        lead.frequency.setValueAtTime(note, now);
+        detune.frequency.setValueAtTime(note * 1.012, now);
+        lf.type = 'bandpass';
+        lf.frequency.setValueAtTime(bossMode ? 680 : 520, now);
+        lf.Q.setValueAtTime(2.4, now);
         lg.gain.setValueAtTime(0.001, now);
-        lg.gain.linearRampToValueAtTime(bossMode ? 0.034 : 0.048, now + 0.022);
-        lg.gain.exponentialRampToValueAtTime(0.001, now + (bossMode ? 0.3 : 0.38));
-        lead.connect(lf).connect(lg).connect(bus);
+        lg.gain.linearRampToValueAtTime(bossMode ? 0.036 : 0.026, now + 0.08);
+        lg.gain.exponentialRampToValueAtTime(0.001, now + stepSec * 2.2);
+        lead.connect(lf);
+        detune.connect(lf);
+        lf.connect(lg).connect(bus);
         lead.start(now);
-        lead.stop(now + (bossMode ? 0.32 : 0.4));
+        detune.start(now);
+        lead.stop(now + stepSec * 2.3);
+        detune.stop(now + stepSec * 2.3);
       }
 
-      // 4. Atmospheric dark chord pad on bar starts
-      if (step % 8 === 0) {
-        const padFreq = padNotes[(step >> 3) % padNotes.length];
-        const pad = this.ctx.createOscillator();
-        const pf = this.ctx.createBiquadFilter();
-        const pg = this.ctx.createGain();
-        pad.type = 'sawtooth';
-        pad.frequency.setValueAtTime(padFreq, now);
-        pf.type = 'lowpass';
-        pf.frequency.setValueAtTime(bossMode ? 900 : 720, now);
-        pg.gain.setValueAtTime(0.001, now);
-        pg.gain.linearRampToValueAtTime(bossMode ? 0.022 : 0.024, now + 0.14);
-        pg.gain.exponentialRampToValueAtTime(0.001, now + stepSec * 4.5);
-        pad.connect(pf).connect(pg).connect(bus);
-        pad.start(now);
-        pad.stop(now + stepSec * 4.6);
-      }
-
-      // 5. Punchy tactical kick pulse
-      if (bossMode ? step % 2 === 0 : step % 4 === 0) {
+      // 3. Heavy ominous heartbeat / industrial corridor thump
+      if (bossMode ? step % 2 === 0 : step % 4 === 0 || step % 8 === 1) {
         const kick = this.ctx.createOscillator();
         const kg = this.ctx.createGain();
         kick.type = 'sine';
-        kick.frequency.setValueAtTime(bossMode ? 135 : 115, now);
-        kick.frequency.exponentialRampToValueAtTime(40, now + 0.11);
-        kg.gain.setValueAtTime(bossMode ? 0.088 : 0.068, now);
-        kg.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+        kick.frequency.setValueAtTime(bossMode ? 102 : 76, now);
+        kick.frequency.exponentialRampToValueAtTime(30, now + 0.16);
+        kg.gain.setValueAtTime(bossMode ? 0.084 : 0.056, now);
+        kg.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
         kick.connect(kg).connect(bus);
         kick.start(now);
-        kick.stop(now + 0.14);
+        kick.stop(now + 0.2);
       }
 
-      // 6. Subtle offbeat hi-hat pulse
-      if (step % 2 === 1) {
+      // 4. Subtle metallic scrape / static tick on boss offbeats
+      if (bossMode && step % 4 === 3) {
         const buf = this.getHatBuffer();
         if (buf) {
           const src = this.ctx.createBufferSource();
           src.buffer = buf;
           const hf = this.ctx.createBiquadFilter();
-          hf.type = 'highpass';
-          hf.frequency.setValueAtTime(6500, now);
+          hf.type = 'bandpass';
+          hf.frequency.setValueAtTime(2400, now);
           const hg = this.ctx.createGain();
-          hg.gain.setValueAtTime(bossMode ? 0.022 : 0.014, now);
-          hg.gain.exponentialRampToValueAtTime(0.001, now + 0.035);
+          hg.gain.setValueAtTime(0.018, now);
+          hg.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
           src.connect(hf).connect(hg).connect(bus);
           src.start(now);
         }
@@ -419,29 +379,34 @@ export class SoundEngine {
     switch (weaponId) {
       case 'shotgun':
       case 'autoshotgun':
-        this.playNoise(0.22, 650, 0.24 * boost, 'lowpass');
-        this.playTone(150, 38, 0.18, 0.22 * boost, 'triangle');
+        // Heavy booming corridor-reverberant 12-gauge blast
+        this.playNoise(0.32, 460, 0.27 * boost, 'lowpass');
+        this.playTone(124, 30, 0.24, 0.24 * boost, 'triangle');
         break;
       case 'sniper':
-        this.playNoise(0.25, 1600, 0.22 * boost, 'bandpass');
-        this.playTone(420, 65, 0.24, 0.2 * boost, 'sawtooth');
+        // Deep muffled bolt-action rifle crack & echoing tail
+        this.playNoise(0.34, 980, 0.24 * boost, 'lowpass');
+        this.playTone(310, 48, 0.28, 0.22 * boost, 'sawtooth');
         break;
       case 'rpg':
-        this.playNoise(0.32, 420, 0.28 * boost, 'lowpass');
-        this.playTone(120, 35, 0.3, 0.25 * boost, 'sawtooth');
+        this.playNoise(0.38, 360, 0.28 * boost, 'lowpass');
+        this.playTone(105, 28, 0.34, 0.26 * boost, 'sawtooth');
         break;
       case 'railgun':
-        this.playTone(980, 140, 0.32, 0.24 * boost, 'sawtooth');
-        this.playTone(1550, 310, 0.26, 0.16 * boost, 'sine');
-        this.playNoise(0.2, 2200, 0.18 * boost, 'highpass');
+        // Heavy industrial arc-welder discharge
+        this.playTone(640, 95, 0.34, 0.24 * boost, 'sawtooth');
+        this.playTone(1120, 220, 0.26, 0.14 * boost, 'sine');
+        this.playNoise(0.24, 1450, 0.18 * boost, 'bandpass');
         break;
       case 'deagle':
-        this.playNoise(0.16, 900, 0.22 * boost, 'lowpass');
-        this.playTone(220, 58, 0.14, 0.2 * boost, 'triangle');
+        // Heavy .50 cal booming indoor report
+        this.playNoise(0.24, 620, 0.24 * boost, 'lowpass');
+        this.playTone(175, 44, 0.19, 0.22 * boost, 'triangle');
         break;
       case 'smg':
-        this.playNoise(0.07, 1500, 0.12 * boost, 'bandpass');
-        this.playTone(290, 95, 0.06, 0.09 * boost, 'square');
+        // Muffled tight indoor submachine burst
+        this.playNoise(0.095, 920, 0.13 * boost, 'lowpass');
+        this.playTone(215, 72, 0.075, 0.095 * boost, 'triangle');
         break;
       case 'poopgun':
         this.playPoopCannonFire(boost);
@@ -456,8 +421,9 @@ export class SoundEngine {
         this.playJupiterFire(boost);
         break;
       default:
-        this.playNoise(0.11, 1150, 0.16 * boost, 'bandpass');
-        this.playTone(240, 75, 0.09, 0.13 * boost, 'triangle');
+        // Heavy muffled realistic service pistol / carbine report
+        this.playNoise(0.16, 760, 0.18 * boost, 'lowpass');
+        this.playTone(185, 56, 0.12, 0.15 * boost, 'triangle');
     }
   }
 
@@ -836,8 +802,211 @@ export class SoundEngine {
     setTimeout(() => this.playTone(880, 1180, 0.2, 0.2, 'sine'), 110);
   }
 
+  private ensureHorrorAmbienceNodes(): void {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    if (this.staticGainNode && this.dreadGainNode) return;
+
+    // Looping analog static noise buffer (2 seconds)
+    const sampleRate = this.ctx.sampleRate;
+    const buf = this.ctx.createBuffer(1, sampleRate * 2, sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < data.length; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+
+    const staticSrc = this.ctx.createBufferSource();
+    staticSrc.buffer = buf;
+    staticSrc.loop = true;
+    const staticFilter = this.ctx.createBiquadFilter();
+    staticFilter.type = 'bandpass';
+    staticFilter.frequency.setValueAtTime(1750, this.ctx.currentTime);
+    staticFilter.Q.setValueAtTime(1.1, this.ctx.currentTime);
+    const staticGain = this.ctx.createGain();
+    staticGain.gain.setValueAtTime(0.0001, this.ctx.currentTime);
+    staticSrc.connect(staticFilter).connect(staticGain).connect(this.ctx.destination);
+    staticSrc.start();
+
+    const dreadOsc = this.ctx.createOscillator();
+    dreadOsc.type = 'triangle';
+    dreadOsc.frequency.setValueAtTime(46, this.ctx.currentTime);
+    const dreadFilter = this.ctx.createBiquadFilter();
+    dreadFilter.type = 'lowpass';
+    dreadFilter.frequency.setValueAtTime(115, this.ctx.currentTime);
+    const dreadGain = this.ctx.createGain();
+    dreadGain.gain.setValueAtTime(0.0001, this.ctx.currentTime);
+    dreadOsc.connect(dreadFilter).connect(dreadGain).connect(this.ctx.destination);
+    dreadOsc.start();
+
+    this.staticNoiseNode = staticSrc;
+    this.staticGainNode = staticGain;
+    this.dreadOscNode = dreadOsc;
+    this.dreadGainNode = dreadGain;
+  }
+
+  public silenceHorrorAmbience(): void {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    if (this.staticGainNode) {
+      this.staticGainNode.gain.setTargetAtTime(0.0001, now, 0.08);
+    }
+    if (this.dreadGainNode) {
+      this.dreadGainNode.gain.setTargetAtTime(0.0001, now, 0.08);
+    }
+  }
+
+  private playHeartbeatPulse(intensity: number): void {
+    if (!this.ctx || this.ctx.state !== 'running' || !this.sfxEnabled) return;
+    const now = this.ctx.currentTime;
+    const vol = Math.min(0.22, 0.055 + intensity * 0.14);
+
+    // Lub
+    const lub = this.ctx.createOscillator();
+    const lg = this.ctx.createGain();
+    lub.type = 'sine';
+    lub.frequency.setValueAtTime(72, now);
+    lub.frequency.exponentialRampToValueAtTime(34, now + 0.12);
+    lg.gain.setValueAtTime(0.001, now);
+    lg.gain.linearRampToValueAtTime(vol, now + 0.015);
+    lg.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    lub.connect(lg).connect(this.ctx.destination);
+    lub.start(now);
+    lub.stop(now + 0.17);
+
+    // Dub (185ms later)
+    const dubAt = now + 0.185;
+    const dub = this.ctx.createOscillator();
+    const dg = this.ctx.createGain();
+    dub.type = 'sine';
+    dub.frequency.setValueAtTime(60, dubAt);
+    dub.frequency.exponentialRampToValueAtTime(29, dubAt + 0.13);
+    dg.gain.setValueAtTime(0.001, dubAt);
+    dg.gain.linearRampToValueAtTime(vol * 0.72, dubAt + 0.015);
+    dg.gain.exponentialRampToValueAtTime(0.001, dubAt + 0.16);
+    dub.connect(dg).connect(this.ctx.destination);
+    dub.start(dubAt);
+    dub.stop(dubAt + 0.18);
+  }
+
+  private playPanickedBreath(intensity: number): void {
+    if (!this.ctx || this.ctx.state !== 'running' || !this.sfxEnabled) return;
+    const now = this.ctx.currentTime;
+    const dur = 0.42;
+    const len = Math.max(1, Math.floor(this.ctx.sampleRate * dur));
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const t = i / len;
+      const env = Math.sin(t * Math.PI);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const filt = this.ctx.createBiquadFilter();
+    filt.type = 'bandpass';
+    filt.frequency.setValueAtTime(620, now);
+    filt.frequency.exponentialRampToValueAtTime(980, now + dur * 0.45);
+    filt.frequency.exponentialRampToValueAtTime(480, now + dur);
+    filt.Q.setValueAtTime(2.6, now);
+    const g = this.ctx.createGain();
+    const peak = Math.min(0.085, 0.02 + intensity * 0.06);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(peak, now + dur * 0.35);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    src.connect(filt).connect(g).connect(this.ctx.destination);
+    src.start(now);
+  }
+
+  private playDistantCreak(): void {
+    if (!this.ctx || this.ctx.state !== 'running' || !this.sfxEnabled) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const filt = this.ctx.createBiquadFilter();
+    const g = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    const startHz = 95 + Math.random() * 65;
+    osc.frequency.setValueAtTime(startHz, now);
+    osc.frequency.exponentialRampToValueAtTime(startHz * 0.58, now + 0.55);
+    filt.type = 'bandpass';
+    filt.frequency.setValueAtTime(340, now);
+    filt.Q.setValueAtTime(5.5, now);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.028, now + 0.14);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.62);
+    osc.connect(filt).connect(g).connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.65);
+  }
+
+  public updateHorrorAmbience(
+    dt: number,
+    state: { active: boolean; hpRatio: number; nearestEnemyDist: number }
+  ): void {
+    if (!state.active || !this.sfxEnabled || !this.ctx || this.ctx.state !== 'running') {
+      this.silenceHorrorAmbience();
+      return;
+    }
+
+    this.ensureHorrorAmbienceNodes();
+    const now = this.ctx.currentTime;
+
+    // 1. Proximity static hiss + sub-bass dread hum when undead/stalkers close in
+    const prox = computeProximityStaticIntensity(state.nearestEnemyDist);
+    if (this.staticGainNode) {
+      const targetStatic = prox > 0.01 ? 0.0005 + prox * 0.052 : 0.0001;
+      this.staticGainNode.gain.setTargetAtTime(targetStatic, now, 0.1);
+    }
+    if (this.dreadGainNode) {
+      const targetDread = prox > 0.01 ? 0.0005 + prox * 0.075 : 0.0001;
+      this.dreadGainNode.gain.setTargetAtTime(targetDread, now, 0.12);
+    }
+
+    // 2. Low-HP heartbeat & ragged panicked breathing
+    const panic = computeLowHpPanicMetrics(state.hpRatio * 100, 100);
+    if (panic.active && panic.intensity > 0.02) {
+      const beatPeriod = 60 / Math.max(55, panic.heartbeatBpm);
+      this.heartbeatAccum += dt;
+      if (this.heartbeatAccum >= beatPeriod) {
+        this.heartbeatAccum = 0;
+        this.playHeartbeatPulse(panic.intensity);
+      }
+      if (panic.breathVolume > 0.04) {
+        this.breathAccum += dt;
+        if (this.breathAccum >= Math.max(1.05, beatPeriod * 1.9)) {
+          this.breathAccum = 0;
+          this.playPanickedBreath(Math.min(1, panic.breathVolume * 3.2));
+        }
+      }
+    } else {
+      this.heartbeatAccum = 0;
+      this.breathAccum = 0;
+    }
+
+    // 3. Occasional eerie corridor floorboard/pipe creak
+    this.creakTimer -= dt;
+    if (this.creakTimer <= 0) {
+      this.creakTimer = 9 + Math.random() * 9;
+      this.playDistantCreak();
+    }
+  }
+
   public dispose(): void {
     this.stopAmbientMusic();
+    try {
+      this.staticNoiseNode?.stop();
+      this.staticNoiseNode?.disconnect();
+    } catch {
+      // ignore
+    }
+    try {
+      this.dreadOscNode?.stop();
+      this.dreadOscNode?.disconnect();
+    } catch {
+      // ignore
+    }
+    this.staticNoiseNode = null;
+    this.staticGainNode = null;
+    this.dreadOscNode = null;
+    this.dreadGainNode = null;
     this.hatBuffer = null;
     if (this.ctx) {
       this.ctx.close().catch(() => {});
