@@ -104,6 +104,8 @@ import {
   createTurretMesh,
   disposeObjectSafe,
   HealingTurretRig,
+  resetZombieRigForPool,
+  setZombieRigHitFlash,
   SquadMateRig,
   SwatPlayerRig,
   TurretRig,
@@ -711,6 +713,8 @@ export class DeadZoneEngine {
   // Entities
   private zombies: ZombieEntity[] = [];
   private dyingZombies: DyingZombie[] = [];
+  private zombieRigPool = new Map<string, ZombieRig[]>();
+  private zombieRigPoolTotal = 0;
   private projectiles: Projectile[] = [];
   private fxList: TransientFx[] = [];
   private pickups: PickupEntity[] = [];
@@ -4662,7 +4666,7 @@ export class DeadZoneEngine {
           this.spawnZombieDeathRagdoll(z, false, false);
         } else {
           this.scene.remove(z.rig.group);
-          disposeObjectSafe(z.rig.group);
+          this.releaseZombieRig(z.rig);
         }
       } else {
         byId.set(z.id, z);
@@ -4678,7 +4682,7 @@ export class DeadZoneEngine {
       let z = byId.get(zs.id);
       if (!z) {
         const cfg = ZOMBIE_TYPES[zs.t];
-        const rig = buildZombieMesh(zs.t, snap.mapStage);
+        const rig = this.acquireZombieRig(zs.t, snap.mapStage);
         rig.group.position.set(zs.x, zs.y, zs.z);
         rig.group.rotation.y = zs.ry;
         this.scene.add(rig.group);
@@ -4726,9 +4730,7 @@ export class DeadZoneEngine {
           }
           z.hitFlash = Math.max(z.hitFlash, 0.12);
           z.flinchTimer = Math.max(z.flinchTimer, 0.18);
-          for (let m = 0; m < z.rig.hitMaterials.length; m++) {
-            z.rig.hitMaterials[m].emissive.setHex(0x991b1b);
-          }
+          setZombieRigHitFlash(z.rig, 0x991b1b);
         }
         const dtSec = (nowMs - (z.clientNetMs ?? nowMs)) * 0.001;
         const dx = zs.x - z.lastPos.x;
@@ -7451,9 +7453,7 @@ export class DeadZoneEngine {
         // Immediate local hit flash & recoil flinch animation on client
         h.z.hitFlash = 0.12;
         h.z.flinchTimer = h.isHead ? 0.24 : 0.14;
-        for (let m = 0; m < h.z.rig.hitMaterials.length; m++) {
-          h.z.rig.hitMaterials[m].emissive.setHex(0x991b1b);
-        }
+        setZombieRigHitFlash(h.z.rig, 0x991b1b);
         this.net.send({
           type: 'combat:hit_zombie',
           zombieId: h.z.id,
@@ -8028,9 +8028,7 @@ export class DeadZoneEngine {
       if (this.isCoopClient()) {
         z.hitFlash = 0.12;
         z.flinchTimer = 0.22;
-        for (let m = 0; m < z.rig.hitMaterials.length; m++) {
-          z.rig.hitMaterials[m].emissive.setHex(0x991b1b);
-        }
+        setZombieRigHitFlash(z.rig, 0x991b1b);
         this.spawnBloodBurst(hitPt, 6, false);
         this.net.send({
           type: 'combat:hit_zombie',
@@ -8884,7 +8882,7 @@ export class DeadZoneEngine {
         const z = this.zombies[i];
         requeued.push(z.typeKey);
         this.scene.remove(z.rig.group);
-        disposeObjectSafe(z.rig.group);
+        this.releaseZombieRig(z.rig);
       }
       this.zombies = [];
       if (requeued.length > 0) {
@@ -8899,8 +8897,8 @@ export class DeadZoneEngine {
         const oldRotY = z.rig.group.rotation.y;
         const oldHpScale = z.rig.hpBarFill.scale.x;
         this.scene.remove(z.rig.group);
-        disposeObjectSafe(z.rig.group);
-        const newRig = buildZombieMesh(z.typeKey, stage);
+        this.releaseZombieRig(z.rig);
+        const newRig = this.acquireZombieRig(z.typeKey, stage);
         newRig.group.position.copy(oldPos);
         const cfg = ZOMBIE_TYPES[z.typeKey];
         const housePad = Math.max(3.5, 2.4 + cfg.scale * 1.5);
@@ -9252,9 +9250,43 @@ export class DeadZoneEngine {
     return true;
   }
 
+  private acquireZombieRig(typeKey: ZombieTypeKey, mapStage: MapStage): ZombieRig {
+    const stageFlag = mapStage === 5 ? 5 : 0;
+    const key = `${typeKey}:${stageFlag}`;
+    const bucket = this.zombieRigPool.get(key);
+    if (bucket && bucket.length > 0) {
+      const rig = bucket.pop()!;
+      this.zombieRigPoolTotal = Math.max(0, this.zombieRigPoolTotal - 1);
+      resetZombieRigForPool(rig);
+      return rig;
+    }
+    return buildZombieMesh(typeKey, mapStage);
+  }
+
+  private releaseZombieRig(rig: ZombieRig): void {
+    if (this.disposed || !rig.typeKey) {
+      disposeObjectSafe(rig.group);
+      return;
+    }
+    const stageFlag = rig.poolStageKey ?? 0;
+    const key = `${rig.typeKey}:${stageFlag}`;
+    let bucket = this.zombieRigPool.get(key);
+    if (!bucket) {
+      bucket = [];
+      this.zombieRigPool.set(key, bucket);
+    }
+    if (bucket.length >= 16 || this.zombieRigPoolTotal >= 80) {
+      disposeObjectSafe(rig.group);
+      return;
+    }
+    resetZombieRigForPool(rig);
+    bucket.push(rig);
+    this.zombieRigPoolTotal++;
+  }
+
   private spawnZombie(typeKey: ZombieTypeKey): void {
     const cfg = ZOMBIE_TYPES[typeKey];
-    const rig = buildZombieMesh(typeKey, this.mapStage);
+    const rig = this.acquireZombieRig(typeKey, this.mapStage);
     const pPos = this.playerPivot.position;
 
     // Guaranteed outdoor spawn well clear of every house footprint, porch, and solid obstacle
@@ -9399,6 +9431,7 @@ export class DeadZoneEngine {
     z.hp -= dmg;
     z.hitFlash = 0.12;
     z.flinchTimer = isHeadshot ? 0.24 : 0.14;
+    setZombieRigHitFlash(z.rig, 0x991b1b);
 
     if (isPlayerCredit) {
       this.hitMarkerTimer = 0.12;
@@ -9439,16 +9472,15 @@ export class DeadZoneEngine {
     const py = pos.y;
     const pz = pos.z;
     z.rig.hpBarBg.visible = false;
-    for (let i = 0; i < z.rig.hitMaterials.length; i++) {
-      z.rig.hitMaterials[i].emissive.setHex(0x000000);
-    }
+    setZombieRigHitFlash(z.rig, 0);
 
     // Animate corpse collapse / ragdoll knockback instead of popping out instantly
     if (this.dyingZombies.length >= 20) {
       const oldest = this.dyingZombies.shift();
       if (oldest) {
         this.scene.remove(oldest.group);
-        disposeObjectSafe(oldest.group);
+        if (oldest.rig) this.releaseZombieRig(oldest.rig);
+        else disposeObjectSafe(oldest.group);
       }
     }
     const origin = awayFromPos ?? this.playerPivot.position;
@@ -9985,9 +10017,7 @@ export class DeadZoneEngine {
       // Tint surviving hit specters stinky brown-green briefly
       if (z.hp > 0) {
         z.hitFlash = 0.25;
-        for (let m = 0; m < z.rig.hitMaterials.length; m++) {
-          z.rig.hitMaterials[m].emissive.setHex(POOP_GUN_VFX.stinkFogHex);
-        }
+        setZombieRigHitFlash(z.rig, POOP_GUN_VFX.stinkFogHex);
       }
     }
 
@@ -10100,9 +10130,7 @@ export class DeadZoneEngine {
       if (wasAlive && z.hp <= 0) kills++;
       if (z.hp > 0) {
         z.hitFlash = 0.25;
-        for (let m = 0; m < z.rig.hitMaterials.length; m++) {
-          z.rig.hitMaterials[m].emissive.setHex(MEME_WEAPONS_VFX.chickenYellowHex);
-        }
+        setZombieRigHitFlash(z.rig, MEME_WEAPONS_VFX.chickenYellowHex);
       }
     }
 
@@ -10250,9 +10278,7 @@ export class DeadZoneEngine {
       const yeetZ = dir.z * 18;
       if (this.isCoopClient()) {
         h.z.flinchTimer = Math.max(h.z.flinchTimer, 0.55);
-        for (let m = 0; m < h.z.rig.hitMaterials.length; m++) {
-          h.z.rig.hitMaterials[m].emissive.setHex(0x991b1b);
-        }
+        setZombieRigHitFlash(h.z.rig, 0x991b1b);
         this.spawnParticles(h.pt, h.isHead ? 0xfbbf24 : 0xa855f7, 6);
         this.spawnImpactRing(h.pt, h.isHead ? 0xfbbf24 : 0xa855f7, h.isHead ? 0.65 : 0.45);
         this.net.send({
@@ -10443,9 +10469,7 @@ export class DeadZoneEngine {
       if (wasAlive && z.hp <= 0) kills++;
       if (z.hp > 0) {
         z.hitFlash = 0.28;
-        for (let m = 0; m < z.rig.hitMaterials.length; m++) {
-          z.rig.hitMaterials[m].emissive.setHex(MEME_WEAPONS_VFX.jupiterRedSpotHex);
-        }
+        setZombieRigHitFlash(z.rig, MEME_WEAPONS_VFX.jupiterRedSpotHex);
       }
     }
 
@@ -12478,9 +12502,7 @@ export class DeadZoneEngine {
       if (z.rig.group.position.distanceToSquared(center) > rSq) continue;
       z.hitFlash = Math.max(z.hitFlash, 0.14);
       z.flinchTimer = Math.max(z.flinchTimer, 0.24);
-      for (let m = 0; m < z.rig.hitMaterials.length; m++) {
-        z.rig.hitMaterials[m].emissive.setHex(0x991b1b);
-      }
+      setZombieRigHitFlash(z.rig, 0x991b1b);
     }
   }
 
@@ -12509,22 +12531,26 @@ export class DeadZoneEngine {
   }
 
   private updateClientZombiesVisuals(dt: number, timeFrozen = false): void {
+    this.simTick++;
     const camPos = this.camera.getWorldPosition(this.tmpV3);
     const nowMs = performance.now();
     const posAlpha = 1 - Math.exp(-24 * dt);
     const yawAlpha = 1 - Math.exp(-22 * dt);
     for (const z of this.zombies) {
       const zPos = z.rig.group.position;
-      z.rig.hpBarBg.lookAt(camPos);
-      z.rig.hpBarBg.visible = z.hp < z.maxHp || z.isBoss;
+      const dxCam = zPos.x - camPos.x;
+      const dzCam = zPos.z - camPos.z;
+      const camDistSq = dxCam * dxCam + dzCam * dzCam;
+      const showHpBar = z.hp < z.maxHp || z.isBoss;
+      z.rig.hpBarBg.visible = showHpBar;
+      if (showHpBar && (camDistSq <= 1296 || ((z.id + this.simTick) & 3) === 0)) {
+        z.rig.hpBarBg.lookAt(camPos);
+      }
 
-      // Hit flash recovery (identical to host)
+      // Hit flash recovery (cached O(1) material variant swap)
       if (z.hitFlash > 0) {
         z.hitFlash -= dt;
-        const em = z.hitFlash > 0 ? 0x991b1b : 0x000000;
-        for (let m = 0; m < z.rig.hitMaterials.length; m++) {
-          z.rig.hitMaterials[m].emissive.setHex(em);
-        }
+        setZombieRigHitFlash(z.rig, z.hitFlash > 0 ? 0x991b1b : 0);
       }
 
       // Burn ember particles on burning zombies
@@ -12569,22 +12595,33 @@ export class DeadZoneEngine {
         continue;
       }
 
-      // Articulated horror undead animations: torso hunch/twist, snapping jaw, claw curls, limp/sprint knees, head twitch
+      // Articulated horror undead animations with distance-based LOD beyond 22m
       const spd = z.slowTimer > 0 ? z.speed * 0.45 : z.speed;
       z.walkPhase += dt * spd * (z.typeKey === 'sprinter' || z.typeKey === 'leaper' ? 2.65 : 2.15);
-      computeZombieHorrorPose(z.typeKey, z.walkPhase, z.attackAnim, z.flinchTimer, z.id, z.isBoss, this.zombiePoseScratch);
       if (z.screamTimer && z.screamTimer > 0) {
         z.screamTimer = Math.max(0, z.screamTimer - dt);
-        const sc = Math.sin(Math.min(1, z.screamTimer / 1.15) * Math.PI);
-        this.zombiePoseScratch.headPitch -= sc * 0.44;
-        this.zombiePoseScratch.headYaw += Math.sin(z.screamTimer * 44) * sc * 0.16;
-        this.zombiePoseScratch.jawAngle += sc * 0.62;
-        this.zombiePoseScratch.leftArmPitch -= sc * 0.42;
-        this.zombiePoseScratch.rightArmPitch -= sc * 0.42;
       }
-      this.applyZombiePoseToRig(z.rig, this.zombiePoseScratch);
+      const shouldUpdatePose =
+        camDistSq <= 484 ||
+        z.isBoss ||
+        z.attackAnim > 0 ||
+        z.flinchTimer > 0 ||
+        (z.screamTimer !== undefined && z.screamTimer > 0) ||
+        (camDistSq <= 1600 ? ((z.id + this.simTick) & 1) === 0 : ((z.id + this.simTick) & 3) === 0);
+      if (shouldUpdatePose) {
+        computeZombieHorrorPose(z.typeKey, z.walkPhase, z.attackAnim, z.flinchTimer, z.id, z.isBoss, this.zombiePoseScratch);
+        if (z.screamTimer && z.screamTimer > 0) {
+          const sc = Math.sin(Math.min(1, z.screamTimer / 1.15) * Math.PI);
+          this.zombiePoseScratch.headPitch -= sc * 0.44;
+          this.zombiePoseScratch.headYaw += Math.sin(z.screamTimer * 44) * sc * 0.16;
+          this.zombiePoseScratch.jawAngle += sc * 0.62;
+          this.zombiePoseScratch.leftArmPitch -= sc * 0.42;
+          this.zombiePoseScratch.rightArmPitch -= sc * 0.42;
+        }
+        this.applyZombiePoseToRig(z.rig, this.zombiePoseScratch);
+      }
 
-      if (z.rig.glowSacs.length > 0) {
+      if (z.rig.glowSacs.length > 0 && (camDistSq <= 900 || z.isBoss)) {
         if (z.typeKey === 'healer') {
           z.rig.glowSacs[0].rotation.y += dt * 2.4;
         } else if (z.typeKey === 'boss_necromancer') {
@@ -12712,6 +12749,7 @@ export class DeadZoneEngine {
     const pPos = this.playerPivot.position;
     const camPos = this.camera.getWorldPosition(this.tmpV3);
     const nowMs = performance.now();
+    const hasWalkableSurfaces = this.world.walkableSurfaces[this.mapStage].length > 0;
 
     for (let i = this.zombies.length - 1; i >= 0; i--) {
       const z = this.zombies[i];
@@ -12721,21 +12759,21 @@ export class DeadZoneEngine {
       }
 
       const zPos = z.rig.group.position;
+      const dxCam = zPos.x - camPos.x;
+      const dzCam = zPos.z - camPos.z;
+      const camDistSq = dxCam * dxCam + dzCam * dzCam;
 
-      // Billboarding HP bar (skip lookAt matrix math when hidden!)
+      // Billboarding HP bar (skip lookAt matrix math when hidden, stagger far > 36m)
       const showHpBar = z.hp < z.maxHp || z.isBoss;
       z.rig.hpBarBg.visible = showHpBar;
-      if (showHpBar) {
+      if (showHpBar && (camDistSq <= 1296 || ((z.id + this.simTick) & 3) === 0)) {
         z.rig.hpBarBg.lookAt(camPos);
       }
 
-      // Hit flash recovery
+      // Hit flash recovery (cached O(1) material variant swap)
       if (z.hitFlash > 0) {
         z.hitFlash -= dt;
-        const em = z.hitFlash > 0 ? 0x991b1b : 0x000000;
-        for (let m = 0; m < z.rig.hitMaterials.length; m++) {
-          z.rig.hitMaterials[m].emissive.setHex(em);
-        }
+        setZombieRigHitFlash(z.rig, z.hitFlash > 0 ? 0x991b1b : 0);
       }
 
       // Elemental burn DoT + rising fire embers
@@ -12781,7 +12819,9 @@ export class DeadZoneEngine {
         this.resolveCollision(zPos, 0.55 * ZOMBIE_TYPES[z.typeKey].scale);
       }
 
-      const zGroundY = this.world.getGroundHeight(this.mapStage, zPos.x, zPos.z, zPos.y, 0.95);
+      const zGroundY = hasWalkableSurfaces
+        ? this.world.getGroundHeight(this.mapStage, zPos.x, zPos.z, zPos.y, 0.95)
+        : 0;
       // 3D Parabolic jump arc for Leapers & Boss Shockwave Slam
       if (z.leapDur > 0) {
         z.leapTime += dt;
@@ -12882,7 +12922,7 @@ export class DeadZoneEngine {
       const dist = Math.hypot(dx, dz) || 0.001;
       const dyTarget = Math.abs(targetVec.y - zPos.y);
       const dyGround = Math.abs(targetVec.y - zGroundY);
-      // Stagger LOS checks for distant zombies (> 9m) every 3 frames while keeping close-range LOS 100% live every frame
+      // Stagger LOS checks for distant zombies (> 4.5m) every 3 frames while keeping close-range LOS 100% live every frame
       const losKey = targetingHealingTurret
         ? (targetingHealingTurret.losKey ?? (targetingHealingTurret.losKey = `ht:${targetingHealingTurret.id}`))
         : targetingNpc
@@ -12891,11 +12931,11 @@ export class DeadZoneEngine {
             ? 'trap'
             : targetRemoteId ?? 'p';
       let hasLOS: boolean;
-      if (dist >= 24) {
+      if (dist >= 22) {
         hasLOS = false;
         z.cachedHasLOS = false;
         z.losTargetKey = losKey;
-      } else if (dist <= 9 || z.losTargetKey !== losKey || z.cachedHasLOS === undefined || (z.id + this.simTick) % 3 === 0) {
+      } else if (dist <= 4.5 || z.losTargetKey !== losKey || z.cachedHasLOS === undefined || (z.id + this.simTick) % 3 === 0) {
         hasLOS = this.hasLineOfSight(zPos, targetVec, 0, true);
         z.cachedHasLOS = hasLOS;
         z.losTargetKey = losKey;
@@ -13051,7 +13091,7 @@ export class DeadZoneEngine {
         zPos.x += stepX;
         zPos.z += stepZ;
         // Pre-step zombie elevation before horizontal collision so Specters climb smoothly onto rooftops without snagging
-        if (z.leapDur <= 0) {
+        if (z.leapDur <= 0 && hasWalkableSurfaces && stepX * stepX + stepZ * stepZ > 0.0004) {
           const preZGroundY = this.world.getGroundHeight(this.mapStage, zPos.x, zPos.z, zPos.y, 1.05);
           if (preZGroundY > zPos.y) zPos.y = preZGroundY;
         }
@@ -13120,21 +13160,32 @@ export class DeadZoneEngine {
       while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
       z.rig.group.rotation.y += yawDiff * Math.min(1, dt * 11);
 
-      // Articulated horror undead animations: torso hunch/twist, snapping jaw, claw curls, limp/sprint knees, head twitch
+      // Articulated horror undead animations with distance-based LOD beyond 22m
       z.walkPhase += dt * spd * (z.typeKey === 'sprinter' || z.typeKey === 'leaper' ? 2.65 : 2.15);
-      computeZombieHorrorPose(z.typeKey, z.walkPhase, z.attackAnim, z.flinchTimer, z.id, z.isBoss, this.zombiePoseScratch);
       if (z.screamTimer && z.screamTimer > 0) {
         z.screamTimer = Math.max(0, z.screamTimer - dt);
-        const sc = Math.sin(Math.min(1, z.screamTimer / 1.15) * Math.PI);
-        this.zombiePoseScratch.headPitch -= sc * 0.44;
-        this.zombiePoseScratch.headYaw += Math.sin(z.screamTimer * 44) * sc * 0.16;
-        this.zombiePoseScratch.jawAngle += sc * 0.62;
-        this.zombiePoseScratch.leftArmPitch -= sc * 0.42;
-        this.zombiePoseScratch.rightArmPitch -= sc * 0.42;
       }
-      this.applyZombiePoseToRig(z.rig, this.zombiePoseScratch);
+      const shouldUpdatePose =
+        camDistSq <= 484 ||
+        z.isBoss ||
+        z.attackAnim > 0 ||
+        z.flinchTimer > 0 ||
+        (z.screamTimer !== undefined && z.screamTimer > 0) ||
+        (camDistSq <= 1600 ? ((z.id + this.simTick) & 1) === 0 : ((z.id + this.simTick) & 3) === 0);
+      if (shouldUpdatePose) {
+        computeZombieHorrorPose(z.typeKey, z.walkPhase, z.attackAnim, z.flinchTimer, z.id, z.isBoss, this.zombiePoseScratch);
+        if (z.screamTimer && z.screamTimer > 0) {
+          const sc = Math.sin(Math.min(1, z.screamTimer / 1.15) * Math.PI);
+          this.zombiePoseScratch.headPitch -= sc * 0.44;
+          this.zombiePoseScratch.headYaw += Math.sin(z.screamTimer * 44) * sc * 0.16;
+          this.zombiePoseScratch.jawAngle += sc * 0.62;
+          this.zombiePoseScratch.leftArmPitch -= sc * 0.42;
+          this.zombiePoseScratch.rightArmPitch -= sc * 0.42;
+        }
+        this.applyZombiePoseToRig(z.rig, this.zombiePoseScratch);
+      }
 
-      if (z.rig.glowSacs.length > 0) {
+      if (z.rig.glowSacs.length > 0 && (camDistSq <= 900 || z.isBoss)) {
         if (z.typeKey === 'healer') {
           z.rig.glowSacs[0].rotation.y += dt * 2.4;
         } else if (z.typeKey === 'boss_necromancer') {
@@ -13324,7 +13375,8 @@ export class DeadZoneEngine {
 
       if (dz.life <= 0) {
         this.scene.remove(dz.group);
-        disposeObjectSafe(dz.group);
+        if (dz.rig) this.releaseZombieRig(dz.rig);
+        else disposeObjectSafe(dz.group);
         this.dyingZombies.splice(i, 1);
       }
     }
@@ -15783,12 +15835,14 @@ export class DeadZoneEngine {
   private clearZombies(): void {
     for (let i = 0; i < this.zombies.length; i++) {
       this.scene.remove(this.zombies[i].rig.group);
-      disposeObjectSafe(this.zombies[i].rig.group);
+      this.releaseZombieRig(this.zombies[i].rig);
     }
     this.zombies = [];
     for (let i = 0; i < this.dyingZombies.length; i++) {
-      this.scene.remove(this.dyingZombies[i].group);
-      disposeObjectSafe(this.dyingZombies[i].group);
+      const dz = this.dyingZombies[i];
+      this.scene.remove(dz.group);
+      if (dz.rig) this.releaseZombieRig(dz.rig);
+      else disposeObjectSafe(dz.group);
     }
     this.dyingZombies = [];
     this.spawnQueue = [];
@@ -16260,6 +16314,13 @@ export class DeadZoneEngine {
     window.removeEventListener('blur', this.onWindowBlur);
     document.removeEventListener('pointerlockchange', this.onPointerLockChange);
     this.clearEntities();
+    for (const bucket of this.zombieRigPool.values()) {
+      for (let i = 0; i < bucket.length; i++) {
+        disposeObjectSafe(bucket[i].group);
+      }
+    }
+    this.zombieRigPool.clear();
+    this.zombieRigPoolTotal = 0;
     this.cancelDeployPreview();
     this.weaponRig?.dispose?.();
     this.npcWeaponRig?.dispose?.();

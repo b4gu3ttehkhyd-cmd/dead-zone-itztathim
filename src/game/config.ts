@@ -1,9 +1,9 @@
 import type { CoopChatMessage, MultiplayerLobbyState } from './multiplayerTypes';
 
-export const GAME_UPDATE_NUMBER = 76;
+export const GAME_UPDATE_NUMBER = 77;
 export const GAME_VERSION_LABEL = `v.${GAME_UPDATE_NUMBER}`;
 export const GAME_UPDATE_TITLE =
-  'Update #76: Performance & Healbot FPS Overhaul, Hold-K Auto-Rush & Audio Volume Mixer';
+  'Update #77: Monster Crowd FPS, Draw-Call Batching & Rig Pooling Overhaul';
 
 export type VersionMismatchSource = 'cloud' | 'server' | 'coop_host' | 'coop_guest' | 'admin_preview';
 

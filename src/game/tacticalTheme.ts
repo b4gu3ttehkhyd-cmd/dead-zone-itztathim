@@ -492,6 +492,11 @@ function surfacesConnect3D(a: WalkableSurfaceSpec, b: WalkableSurfaceSpec): bool
   return false;
 }
 
+const connectedRampGoalsCache = new WeakMap<
+  readonly WalkableSurfaceSpec[],
+  { len: number; entries: Map<string, RampFlowGoal[]> }
+>();
+
 /**
  * Flood-fills the elevated walkable deck/ramp graph starting from the surface under
  * `(targetX, targetZ, targetY)` and returns all ramps that actually lead up to the
@@ -504,6 +509,19 @@ export function getConnectedRampGoals(
   targetY: number
 ): RampFlowGoal[] {
   if (targetY <= 1.15 || surfaces.length === 0) return [];
+
+  const qx = Math.round(targetX * 2);
+  const qy = Math.round(targetY * 2);
+  const qz = Math.round(targetZ * 2);
+  const cacheKey = `${qx},${qy},${qz}`;
+  let table = connectedRampGoalsCache.get(surfaces);
+  if (!table || table.len !== surfaces.length) {
+    table = { len: surfaces.length, entries: new Map() };
+    connectedRampGoalsCache.set(surfaces, table);
+  } else {
+    const cached = table.entries.get(cacheKey);
+    if (cached) return cached;
+  }
 
   // 1) Find seed surface(s) containing or closest to the elevated target
   const visited = new Uint8Array(surfaces.length);
@@ -601,6 +619,10 @@ export function getConnectedRampGoals(
   }
 
   goals.sort((a, b) => a.cost - b.cost);
+  if (table.entries.size >= 24) {
+    table.entries.clear();
+  }
+  table.entries.set(cacheKey, goals);
   return goals;
 }
 
