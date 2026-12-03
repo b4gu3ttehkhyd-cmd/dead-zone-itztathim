@@ -3288,17 +3288,17 @@ export function buildZombieMesh(typeKey: ZombieTypeKey, mapStage: MapStage = 1):
   const stainedBoneMat = getSharedMat('hor:stainedBone', () =>
     new THREE.MeshStandardMaterial({ color: 0xc9beaa, roughness: 0.52, metalness: 0.06 })
   );
-  // Haunting per-archetype bioluminescent eye & body-part glow palettes (pierces pitch-dark horror maps!)
+  // Haunting per-archetype bioluminescent eye & body-part glow palettes (restrained eerie glow in pitch-dark horror maps)
   const ZOMBIE_GLOW_PALETTES: Record<ZombieTypeKey, { eye: number; eyeHalo: number; body: number }> = {
-    shambler: { eye: 0xff2c24, eyeHalo: 0xff1a1a, body: 0xe61c22 },
-    sprinter: { eye: 0xff5a1f, eyeHalo: 0xff3b14, body: 0xff3a14 },
-    spitter: { eye: 0xb6ff33, eyeHalo: 0x7eff1a, body: 0x8cf722 },
-    healer: { eye: 0x6bffc2, eyeHalo: 0x36f0a2, body: 0x3ce89e },
-    leaper: { eye: 0xe8fcff, eyeHalo: 0x4ae0ff, body: 0x45d8ff },
-    tank: { eye: 0xff1e24, eyeHalo: 0xff1418, body: 0xef1e24 },
-    boss_overlord: { eye: 0xff2218, eyeHalo: 0xff1410, body: 0xff341c },
-    boss_necromancer: { eye: 0x78ffae, eyeHalo: 0x3cf588, body: 0x42ee8a },
-    boss_executioner: { eye: 0xff2028, eyeHalo: 0xff121c, body: 0xeb1c26 },
+    shambler: { eye: 0xc9221e, eyeHalo: 0x9c1414, body: 0x8c1216 },
+    sprinter: { eye: 0xd14218, eyeHalo: 0x9e280e, body: 0x99240e },
+    spitter: { eye: 0x7cb824, eyeHalo: 0x4f8a14, body: 0x5c9618 },
+    healer: { eye: 0x46b888, eyeHalo: 0x268a60, body: 0x2a8f64 },
+    leaper: { eye: 0xd42222, eyeHalo: 0xa11214, body: 0x941216 },
+    tank: { eye: 0xc91a20, eyeHalo: 0x991014, body: 0x961218 },
+    boss_overlord: { eye: 0xd41e18, eyeHalo: 0xa6120e, body: 0xa62012 },
+    boss_necromancer: { eye: 0x52bd7a, eyeHalo: 0x2b8f54, body: 0x2f9458 },
+    boss_executioner: { eye: 0xd11c22, eyeHalo: 0xa11016, body: 0x991218 },
   };
   const glowPal = ZOMBIE_GLOW_PALETTES[typeKey];
 
@@ -3309,7 +3309,7 @@ export function buildZombieMesh(typeKey: ZombieTypeKey, mapStage: MapStage = 1):
     new THREE.MeshBasicMaterial({
       color: glowPal.eyeHalo,
       transparent: true,
-      opacity: 0.44,
+      opacity: 0.24,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       toneMapped: false,
@@ -3322,7 +3322,7 @@ export function buildZombieMesh(typeKey: ZombieTypeKey, mapStage: MapStage = 1):
     new THREE.MeshBasicMaterial({
       color: glowPal.body,
       transparent: true,
-      opacity: 0.28,
+      opacity: 0.14,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       toneMapped: false,
@@ -3330,16 +3330,16 @@ export function buildZombieMesh(typeKey: ZombieTypeKey, mapStage: MapStage = 1):
   );
   const bileMat = getSharedMat('hor:bileGlow', () =>
     new THREE.MeshStandardMaterial({
-      color: 0xa4ff36,
-      emissive: 0x62f218,
-      emissiveIntensity: 1.9,
-      roughness: 0.2,
+      color: 0x6ca826,
+      emissive: 0x3b8510,
+      emissiveIntensity: 1.05,
+      roughness: 0.22,
       metalness: 0.05,
       toneMapped: false,
     })
   );
   const spectralSageMat = getSharedMat('hor:sageWisp', () =>
-    new THREE.MeshBasicMaterial({ color: 0x78ffb8, transparent: true, opacity: 0.82, toneMapped: false })
+    new THREE.MeshBasicMaterial({ color: 0x58bf8a, transparent: true, opacity: 0.68, toneMapped: false })
   );
 
   // Archetype proportions (unsettling, immediately distinct horror silhouettes)
@@ -3546,12 +3546,12 @@ export function buildZombieMesh(typeKey: ZombieTypeKey, mapStage: MapStage = 1):
     socket.position.set(side * headR * 0.36, headR * 0.08, headR * 0.83);
     socket.userData.isHead = true;
 
-    const pupilR = headR * (cfg.isBoss ? 0.138 : 0.106);
+    const pupilR = headR * (cfg.isBoss ? 0.125 : 0.095);
     const pupil = new THREE.Mesh(geoSphere(pupilR, 7, 6), eyeGlintMat);
     pupil.position.set(side * headR * 0.36, headR * 0.08, headR * 0.93);
     pupil.userData.isHead = true;
-    const eyeHalo = new THREE.Mesh(geoSphere(pupilR * 1.9, 7, 6), eyeHaloMat);
-    eyeHalo.scale.set(1.12, 0.92, 0.55);
+    const eyeHalo = new THREE.Mesh(geoSphere(pupilR * 1.55, 7, 6), eyeHaloMat);
+    eyeHalo.scale.set(1.1, 0.9, 0.5);
     eyeHalo.position.set(side * headR * 0.36, headR * 0.08, headR * 0.95);
     eyeHalo.userData.isHead = true;
     head.add(bruisedRim, socket, pupil, eyeHalo);

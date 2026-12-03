@@ -523,9 +523,11 @@ export class DeadZoneEngine {
   private lastRandomEventId: RandomEventId | null = null;
   private flashlightOn = true;
   private nearestEnemyDist = Infinity;
+  private deterrentMusicActive = false;
+  private deterrentMusicHold = 0;
   private horrorFlicker = 1;
-  private readonly flashlightBaseIntensity = 94;
-  private readonly flashlightFillBaseIntensity = 0.62;
+  private readonly flashlightBaseIntensity = 158;
+  private readonly flashlightFillBaseIntensity = 0.95;
   private flashlightFlickerTimer = 0;
   private flashlightFlickerDur = 0;
   private flashlightFlickerSeed = 1.3;
@@ -1113,23 +1115,23 @@ export class DeadZoneEngine {
     this.muzzleFlashGroup.visible = false;
     this.weaponHolder.add(this.muzzleFlashGroup);
 
-    // Weapon-mounted high-lumen survival-horror tactical flashlight: swings 1:1 with the gun and cuts a wide beam through pitch darkness
+    // Weapon-mounted high-lumen survival-horror tactical flashlight: swings 1:1 with the gun and cuts a bright, wide, long-reach beam through pitch darkness
     this.flashlightRig.position.copy(this.weaponHolder.position);
-    this.flashlight = new THREE.SpotLight(0xeef6ff, this.flashlightBaseIntensity, 80, Math.PI / 3.85, 0.62, 1.16);
+    this.flashlight = new THREE.SpotLight(0xf2f8ff, this.flashlightBaseIntensity, 118, Math.PI / 3.1, 0.65, 0.94);
     this.flashlight.position.set(0.035, -0.015, -0.24);
-    this.flashlightTarget.position.set(0, -0.02, -26);
-    this.flashlightFill = new THREE.PointLight(0xd6e6f2, this.flashlightFillBaseIntensity, 6.2, 1.85);
-    this.flashlightFill.position.set(0.02, 0.01, -0.62);
+    this.flashlightTarget.position.set(0, -0.02, -32);
+    this.flashlightFill = new THREE.PointLight(0xdceaf5, this.flashlightFillBaseIntensity, 8.2, 1.6);
+    this.flashlightFill.position.set(0.02, 0.01, -0.68);
     this.flashlightBeamMat = new THREE.MeshBasicMaterial({
-      color: 0xdcecf8,
+      color: 0xe2f0fa,
       transparent: true,
-      opacity: 0.052,
+      opacity: 0.062,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
-    const beamGeo = new THREE.ConeGeometry(2.35, 11.4, 18, 1, true);
-    beamGeo.translate(0, -5.7, 0);
+    const beamGeo = new THREE.ConeGeometry(3.25, 14.8, 20, 1, true);
+    beamGeo.translate(0, -7.4, 0);
     beamGeo.rotateX(Math.PI / 2);
     this.flashlightBeamMesh = new THREE.Mesh(beamGeo, this.flashlightBeamMat);
     this.flashlightBeamMesh.position.set(0.035, -0.015, -0.32);
@@ -2977,7 +2979,7 @@ export class DeadZoneEngine {
   public continueSavedRun(saved: SavedRunSnapshot): void {
     const targetWave = this.applySavedRunState(saved, false);
     this.screen = 'playing';
-    this.sfx.startAmbientMusic(false);
+    this.syncCombatMusic();
     this.startWave(targetWave, true);
     if (this.renderer.shadowMap.enabled) this.renderer.shadowMap.needsUpdate = true;
     if (!this.isMobile) this.requestPointerLock();
@@ -3028,14 +3030,22 @@ export class DeadZoneEngine {
       return;
     }
     if (this.screen === 'menu') {
-      this.sfx.startMusic('menu');
+      this.sfx.startMusic('menu', this.mapStage);
       return;
     }
     if (this.screen === 'gameover') {
       this.sfx.stopAmbientMusic();
       return;
     }
-    this.sfx.startMusic(this.hasAliveBoss() ? 'boss' : 'combat');
+    if (this.hasAliveBoss()) {
+      this.sfx.startMusic('boss', this.mapStage);
+      return;
+    }
+    if (this.deterrentMusicActive || this.mapPrepTimer > 0) {
+      this.sfx.startMusic('deterrent', this.mapStage);
+      return;
+    }
+    this.sfx.startMusic('combat', this.mapStage);
   }
 
   public resumeGame(): void {
@@ -11056,7 +11066,21 @@ export class DeadZoneEngine {
           this.onGround = false;
         }
         this.velY -= (lowGrav ? 7.6 : 20) * dt;
+        const prevPlayerY = this.playerPivot.position.y;
         this.playerPivot.position.y += this.velY * dt;
+        // Overhead ramp/roof ceiling bonk guard so jumping underneath a ramp never clips through its underside
+        if (!devNoclip && this.velY > 0) {
+          const ceilY = this.getOverheadCeilingY(
+            this.playerPivot.position.x,
+            this.playerPivot.position.z,
+            prevPlayerY,
+            0.42
+          );
+          if (ceilY !== null && this.playerPivot.position.y + 1.72 > ceilY) {
+            this.playerPivot.position.y = Math.max(prevPlayerY, ceilY - 1.72);
+            this.velY = 0;
+          }
+        }
         const landY = this.world.getGroundHeight(
           this.mapStage,
           this.playerPivot.position.x,
@@ -11639,6 +11663,31 @@ export class DeadZoneEngine {
     this.nearestEnemyDist = nearestDist;
     const hpRatio = this.maxHp > 0 ? this.hp / this.maxHp : 1;
 
+    // Live horror deterrent soundtrack director (triggers smoothly during breach countdown, low HP panic, or tight horde pressure)
+    if (this.screen === 'playing' && !hasBoss) {
+      let aliveCount = 0;
+      for (let i = 0; i < this.zombies.length; i++) {
+        if (this.zombies[i].hp > 0) aliveCount++;
+      }
+      const wantsDeterrent =
+        this.mapPrepTimer > 0 ||
+        hpRatio <= 0.42 ||
+        (nearestDist < 12.5 && aliveCount >= 3);
+      if (wantsDeterrent) {
+        this.deterrentMusicHold = 4.0;
+        if (!this.deterrentMusicActive) {
+          this.deterrentMusicActive = true;
+          this.syncCombatMusic();
+        }
+      } else if (this.deterrentMusicActive) {
+        this.deterrentMusicHold -= dt;
+        if (this.deterrentMusicHold <= 0) {
+          this.deterrentMusicActive = false;
+          this.syncCombatMusic();
+        }
+      }
+    }
+
     // Periodic & proximity-triggered survival-horror flashlight sputter/flicker bursts
     if (this.screen === 'playing' && !timeFrozen && this.flashlightOn) {
       if (this.flashlightFlickerTimer > 0) {
@@ -11666,7 +11715,7 @@ export class DeadZoneEngine {
       this.flashlight.intensity = this.flashlightBaseIntensity * this.horrorFlicker;
       this.flashlightFill.intensity = this.flashlightFillBaseIntensity * (0.2 + 0.8 * this.horrorFlicker);
       this.flashlightBeamMesh.visible = !showLocalSwat && this.screen === 'playing';
-      this.flashlightBeamMat.opacity = 0.052 * this.horrorFlicker;
+      this.flashlightBeamMat.opacity = 0.062 * this.horrorFlicker;
     } else {
       this.flashlightBeamMesh.visible = false;
     }
@@ -14124,6 +14173,22 @@ export class DeadZoneEngine {
       }
     });
     return touchedDoor;
+  }
+
+  private getOverheadCeilingY(x: number, z: number, footBaseY: number, radius: number): number | null {
+    const grid = this.world.stageObstacleGrids[this.mapStage];
+    const headNow = footBaseY + 1.25;
+    let lowestCeil: number | null = null;
+    grid.queryAABB(x - radius, x + radius, z - radius, z + radius, (ob) => {
+      if (ob.isDoor && ob.doorRef && (ob.doorRef.isOpen || ob.doorRef.isBroken)) return;
+      if (ob.minY < headNow) return;
+      if (x + radius > ob.minX && x - radius < ob.maxX && z + radius > ob.minZ && z - radius < ob.maxZ) {
+        if (lowestCeil === null || ob.minY < lowestCeil) {
+          lowestCeil = ob.minY;
+        }
+      }
+    });
+    return lowestCeil;
   }
 
   private isPointBlocked(x: number, z: number, radius: number, y = 0): boolean {

@@ -503,25 +503,46 @@ export class FlowFieldNav {
       }
     }
 
-    // Block ramp bodies in FlowField and carve ONLY the open front approach apron directly in front of each ramp's low mouth
-    // so ground hostiles NEVER cut through the side/middle of a ramp and always walk ~1.35m in front of the ramp first!
+    // Block ONLY the low-clearance wedge of each ramp (0.95m..1.92m deck height) in FlowField so ground
+    // actors cannot clip sideways into the low wedge, while leaving the elevated upper undercroft (>=1.92m)
+    // completely open to walk underneath and carving the open front entry apron!
     if (walkableSurfaces) {
       for (const s of walkableSurfaces) {
         if (s.kind !== 'ramp' || !s.slopeDir || s.yLow > 0.75) continue;
-        // 1) Keep the middle & upper body of the ramp (past the first 1.1m from low mouth) blocked on the ground grid
-        const lowCut = 1.05;
-        const blkMinX = s.slopeDir === 'E' ? s.minX + lowCut : s.minX - 0.35;
-        const blkMaxX = s.slopeDir === 'W' ? s.maxX - lowCut : s.maxX + 0.35;
-        const blkMinZ = s.slopeDir === 'S' ? s.minZ + lowCut : s.minZ - 0.35;
-        const blkMaxZ = s.slopeDir === 'N' ? s.maxZ - lowCut : s.maxZ + 0.35;
-        if (blkMinX < blkMaxX && blkMinZ < blkMaxZ) {
-          const bgx0 = this.toGrid(blkMinX);
-          const bgx1 = this.toGrid(blkMaxX);
-          const bgz0 = this.toGrid(blkMinZ);
-          const bgz1 = this.toGrid(blkMaxZ);
-          for (let gz = bgz0; gz <= bgz1; gz++) {
-            for (let gx = bgx0; gx <= bgx1; gx++) {
-              this.blocked[gz * this.gridW + gx] = 1;
+        const rise = s.yHigh - s.yLow;
+        if (rise > 1.05) {
+          const spanX = s.maxX - s.minX;
+          const spanZ = s.maxZ - s.minZ;
+          const tStart = Math.min(0.85, Math.max(0.18, 0.96 / rise));
+          const tEnd = Math.min(0.95, Math.max(tStart, 1.92 / rise));
+          if (tEnd > tStart + 0.04) {
+            let blkMinX = s.minX - 0.25;
+            let blkMaxX = s.maxX + 0.25;
+            let blkMinZ = s.minZ - 0.25;
+            let blkMaxZ = s.maxZ + 0.25;
+            if (s.slopeDir === 'E') {
+              blkMinX = s.minX + spanX * tStart;
+              blkMaxX = s.minX + spanX * tEnd;
+            } else if (s.slopeDir === 'W') {
+              blkMinX = s.maxX - spanX * tEnd;
+              blkMaxX = s.maxX - spanX * tStart;
+            } else if (s.slopeDir === 'S') {
+              blkMinZ = s.minZ + spanZ * tStart;
+              blkMaxZ = s.minZ + spanZ * tEnd;
+            } else {
+              blkMinZ = s.maxZ - spanZ * tEnd;
+              blkMaxZ = s.maxZ - spanZ * tStart;
+            }
+            if (blkMinX < blkMaxX && blkMinZ < blkMaxZ) {
+              const bgx0 = this.toGrid(blkMinX);
+              const bgx1 = this.toGrid(blkMaxX);
+              const bgz0 = this.toGrid(blkMinZ);
+              const bgz1 = this.toGrid(blkMaxZ);
+              for (let gz = bgz0; gz <= bgz1; gz++) {
+                for (let gx = bgx0; gx <= bgx1; gx++) {
+                  this.blocked[gz * this.gridW + gx] = 1;
+                }
+              }
             }
           }
         }
@@ -1202,6 +1223,33 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     }
   };
 
+  interface SolidWallPanel {
+    x: number;
+    y: number;
+    z: number;
+    w: number;
+    h: number;
+    d: number;
+  }
+  const solidWallPanels: Record<MapStage, SolidWallPanel[]> = {
+    1: [],
+    2: [],
+    3: [],
+    4: [],
+    5: [],
+    6: [],
+    7: [],
+  };
+  const perimeterPosts: Record<MapStage, Array<{ x: number; z: number; h: number; inX: number; inZ: number }>> = {
+    1: [],
+    2: [],
+    3: [],
+    4: [],
+    5: [],
+    6: [],
+    7: [],
+  };
+
   // Core architectural primitive: solid weathered structure block (wireframe edge lines removed for realism & 2x FPS)
   const addSimBlock = (
     stage: MapStage,
@@ -1234,6 +1282,11 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
         mapStage: stage,
         isDeckSlab: isDeckSlab || undefined,
       });
+      // Record real ground-level solid wall segments so blood decals sit flush on actual walls (never over windows/doors/air!)
+      const bottomY = y - h / 2;
+      if (!isDeckSlab && bottomY <= 0.35 && h >= 2.2 && Math.max(w, d) >= 1.65 && Math.min(w, d) <= 1.25) {
+        solidWallPanels[stage].push({ x, y, z, w, h, d });
+      }
     }
     return mesh;
   };
@@ -1748,16 +1801,23 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       });
     }
 
-    // Stepped solid under-ramp structural colliders beneath the middle & upper slope so ground actors
-    // CANNOT walk through or get stuck underneath the middle of any ramp, while actors walking ON TOP clear them easily!
+    // Walkable under-ramp colliders:
+    // - Low mouth (deck <= yLow + 0.94): open so players step up onto the ramp smoothly.
+    // - Low-clearance wedge (deck between 0.94m and 2.02m): thin angled wedge stop so ground actors don't clip
+    //   their head sideways through the low concrete slab, while actors ON TOP clear it effortlessly.
+    // - Elevated undercroft (underside >= yLow + 1.74m): COMPLETELY OPEN below head height so players and
+    //   zombies can freely walk underneath the ramp, with only a thin sloped overhead slab collider (`isDeckSlab`)!
     if (rise > 1.0) {
-      const startFrac = Math.min(0.65, Math.max(0.18, 0.9 / rise));
-      const slices = 5;
+      const startFrac = Math.min(0.65, Math.max(0.18, 0.94 / rise));
+      const slices = 7;
       for (let k = 0; k < slices; k++) {
         const t0 = startFrac + ((1 - startFrac) * k) / slices;
         const t1 = startFrac + ((1 - startFrac) * (k + 1)) / slices;
-        const sliceMaxY = yLow + rise * t0 - 0.12;
-        if (sliceMaxY <= yLow + 0.78) continue;
+        const tMid = (t0 + t1) * 0.5;
+        const sliceTopY = yLow + rise * t0 - 0.1;
+        const sliceBottomY = yLow + rise * tMid - 0.30;
+        if (sliceTopY <= yLow + 0.82) continue;
+
         let sMinX = minX + 0.04;
         let sMaxX = maxX - 0.04;
         let sMinZ = minZ + 0.04;
@@ -1775,15 +1835,31 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
           sMinZ = maxZ - spanZ * t1;
           sMaxZ = maxZ - spanZ * t0;
         }
-        obstacles.push({
-          minX: sMinX,
-          maxX: sMaxX,
-          minZ: sMinZ,
-          maxZ: sMaxZ,
-          minY: yLow,
-          maxY: sliceMaxY,
-          mapStage: stage,
-        });
+
+        if (sliceBottomY >= yLow + 1.74) {
+          // Elevated overhead ramp slab only — leaves ground clearance >= 1.74m completely walkable underneath!
+          obstacles.push({
+            minX: sMinX,
+            maxX: sMaxX,
+            minZ: sMinZ,
+            maxZ: sMaxZ,
+            minY: sliceBottomY,
+            maxY: Math.max(sliceBottomY + 0.24, sliceTopY),
+            mapStage: stage,
+            isDeckSlab: true,
+          });
+        } else {
+          // Low-clearance middle wedge (too tall to step up from side, too low to fit upright beneath)
+          obstacles.push({
+            minX: sMinX,
+            maxX: sMaxX,
+            minZ: sMinZ,
+            maxZ: sMaxZ,
+            minY: Math.max(yLow, sliceBottomY - 0.32),
+            maxY: sliceTopY,
+            mapStage: stage,
+          });
+        }
       }
     }
 
@@ -2030,6 +2106,10 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       const ph = isCorner ? 6.2 : 3.9;
       addSimBlock(stage, p, ph / 2, -bound, 0.9, ph, 0.9, obsidianTrimMat, false, undefined, 0, false);
       addSimBlock(stage, p, ph / 2, bound, 0.9, ph, 0.9, obsidianTrimMat, false, undefined, 0, false);
+      if (!isCorner) {
+        perimeterPosts[stage].push({ x: p, z: -bound, h: ph, inX: 0, inZ: 1 });
+        perimeterPosts[stage].push({ x: p, z: bound, h: ph, inX: 0, inZ: -1 });
+      }
       if (postIdx % 2 === 1 && !isCorner) {
         mountWallSconce(stage, p, 3.1, -bound, 0, 1, true);
         mountWallSconce(stage, p, 3.1, bound, 0, -1, false);
@@ -2037,6 +2117,8 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       if (!isCorner) {
         addSimBlock(stage, -bound, ph / 2, p, 0.9, ph, 0.9, obsidianTrimMat, false, undefined, 0, false);
         addSimBlock(stage, bound, ph / 2, p, 0.9, ph, 0.9, obsidianTrimMat, false, undefined, 0, false);
+        perimeterPosts[stage].push({ x: -bound, z: p, h: ph, inX: 1, inZ: 0 });
+        perimeterPosts[stage].push({ x: bound, z: p, h: ph, inX: -1, inZ: 0 });
       }
       postIdx++;
     }
@@ -4814,8 +4896,6 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
   const bloodHandprintDecalMat = makeBloodDecalMat('handprint');
   const bloodDecalMats = [bloodPoolDecalMat, bloodSplatterDecalMat, bloodDragDecalMat];
   const bloodPlaneGeo = new THREE.PlaneGeometry(1, 1);
-  const scaryIronBarMat = new THREE.MeshStandardMaterial({ color: 0x1a1516, roughness: 0.68, metalness: 0.72 });
-  const scaryStrobeRedMat = new THREE.MeshBasicMaterial({ color: 0xbe121b });
 
   const scatterHorrorBloodAndProps = (stage: MapStage) => {
     const grp = mapGroups[stage];
@@ -4915,76 +4995,6 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
         addFloorBlood(rx, b.h + 0.22, rz, 1.8 + rand() * 2.1, 1.8 + rand() * 2.3, rand() * Math.PI * 2, bloodDecalMats[(k + 1) % 3]);
       }
 
-      // Doorway threshold drag trail + hanging rusted chains + crimson warning light
-      let dx = b.cx;
-      let dz = b.cz;
-      let dRot = 0;
-      let outX = 0;
-      let outZ = 0;
-      if (b.doorSide === 'N') {
-        dz = b.cz - hd;
-        outZ = -1;
-        dRot = Math.PI;
-      } else if (b.doorSide === 'S') {
-        dz = b.cz + hd;
-        outZ = 1;
-        dRot = 0;
-      } else if (b.doorSide === 'E') {
-        dx = b.cx + hw;
-        outX = 1;
-        dRot = Math.PI / 2;
-      } else {
-        dx = b.cx - hw;
-        outX = -1;
-        dRot = -Math.PI / 2;
-      }
-      addFloorBlood(dx + outX * 1.6, 0, dz + outZ * 1.6, 1.7, 3.6, dRot, bloodDragDecalMat);
-      addFloorBlood(dx - outX * 1.2, 0, dz - outZ * 1.2, 2.2, 2.2, rand() * Math.PI, bloodPoolDecalMat);
-
-      // Desperate bloody handprints & arterial splatters right beside doorway exterior walls
-      const sideX = outZ !== 0 ? 1 : 0;
-      const sideZ = outX !== 0 ? 1 : 0;
-      addWallBlood(
-        dx + outX * 0.34 + sideX * 2.1,
-        1.55,
-        dz + outZ * 0.34 + sideZ * 2.1,
-        dRot,
-        1.45,
-        1.65,
-        bloodHandprintDecalMat
-      );
-      addWallBlood(
-        dx + outX * 0.34 - sideX * 2.1,
-        1.7,
-        dz + outZ * 0.34 - sideZ * 2.1,
-        dRot,
-        1.7,
-        1.5,
-        bloodSplatterDecalMat
-      );
-
-      // Blood smears on opposite exterior flank walls
-      addWallBlood(b.cx + (rand() - 0.5) * (b.w * 0.5), 1.65, b.cz - hd - 0.32, Math.PI, 1.9, 1.6, bloodSplatterDecalMat);
-      addWallBlood(b.cx + (rand() - 0.5) * (b.w * 0.5), 1.5, b.cz + hd + 0.32, 0, 1.6, 1.8, bloodHandprintDecalMat);
-      addWallBlood(b.cx + hw + 0.32, 1.6, b.cz + (rand() - 0.5) * (b.d * 0.5), Math.PI / 2, 1.8, 1.6, bloodSplatterDecalMat);
-      addWallBlood(b.cx - hw - 0.32, 1.55, b.cz + (rand() - 0.5) * (b.d * 0.5), -Math.PI / 2, 1.6, 1.7, bloodHandprintDecalMat);
-
-      // Scary rusted iron barricade stakes & warning beacon beside bunker doorway (non-blocking)
-      for (const sgn of [-1, 1]) {
-        const px = dx + outX * 0.55 + sideX * sgn * 2.05;
-        const pz = dz + outZ * 0.55 + sideZ * sgn * 2.05;
-        const post = new THREE.Mesh(getBoxGeo(0.11, 2.7, 0.11), scaryIronBarMat);
-        post.position.set(px, 1.35, pz);
-        grp.add(post);
-      }
-      // Red bulkhead strobe bar above door lintel
-      const strobeBar = new THREE.Mesh(
-        getBoxGeo(outZ !== 0 ? 0.64 : 0.12, 0.14, outX !== 0 ? 0.64 : 0.12),
-        scaryStrobeRedMat
-      );
-      strobeBar.position.set(dx + outX * 0.36, 3.05, dz + outZ * 0.36);
-      grp.add(strobeBar);
-
       // Toppled rusted iron drum leaking a dark blood pool near a bunker corner
       const cxCorner = b.cx + (bIdx % 2 === 0 ? hw + 1.15 : -hw - 1.15);
       const czCorner = b.cz + (bIdx % 2 === 0 ? hd - 1.2 : -hd + 1.2);
@@ -4993,6 +5003,127 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       fallenDrum.position.set(cxCorner, 0.42, czCorner);
       grp.add(fallenDrum);
       addFloorBlood(cxCorner, 0, czCorner, 2.6, 2.4, bIdx * 1.1, bloodPoolDecalMat);
+    }
+
+    // 3B) Interactive Doors: attach bloody handprints & arterial splatters DIRECTLY to each dynamic door.panel
+    // so every blood stain & handprint swings and opens WITH the door (never left floating in mid-air!)
+    const stageDoorList = doors.filter((d) => d.mapStage === stage);
+    for (let di = 0; di < stageDoorList.length; di++) {
+      const d = stageDoorList[di];
+      const doorHalfThick = 0.11; // panel thickness is 0.22
+      const faceEps = doorHalfThick + 0.014;
+      const decalW = Math.min(1.18, d.doorW * 0.46);
+      const decalH = Math.min(1.28, d.doorH * 0.44);
+
+      // Front & back face bloody handprints / splatters parented directly to d.panel
+      for (const sideSign of [1, -1]) {
+        const decalMat =
+          (di + (sideSign > 0 ? 0 : 1)) % 2 === 0 ? bloodHandprintDecalMat : bloodSplatterDecalMat;
+        const doorDecal = new THREE.Mesh(bloodPlaneGeo, decalMat);
+        const alongOff = (rand() - 0.5) * Math.max(0.2, d.doorW - decalW - 0.55);
+        const vertOff = -d.doorH * 0.06 + (rand() - 0.5) * 0.34;
+        if (d.isNS) {
+          doorDecal.position.set(alongOff, vertOff, sideSign * faceEps);
+          doorDecal.rotation.y = sideSign > 0 ? 0 : Math.PI;
+        } else {
+          doorDecal.position.set(sideSign * faceEps, vertOff, alongOff);
+          doorDecal.rotation.y = sideSign > 0 ? Math.PI / 2 : -Math.PI / 2;
+        }
+        doorDecal.scale.set(decalW, decalH, 1);
+        doorDecal.renderOrder = 1;
+        d.panel.add(doorDecal);
+
+        // Secondary smaller bloody smear near door handle edge
+        const smear = new THREE.Mesh(bloodPlaneGeo, bloodSplatterDecalMat);
+        const handleAlong = d.doorW * 0.24 * (sideSign > 0 ? 1 : -0.65);
+        const smearW = Math.min(0.72, d.doorW * 0.26);
+        const smearH = Math.min(0.78, d.doorH * 0.26);
+        if (d.isNS) {
+          smear.position.set(handleAlong, -0.18, sideSign * (faceEps + 0.002));
+          smear.rotation.y = sideSign > 0 ? 0 : Math.PI;
+        } else {
+          smear.position.set(sideSign * (faceEps + 0.002), -0.18, handleAlong);
+          smear.rotation.y = sideSign > 0 ? Math.PI / 2 : -Math.PI / 2;
+        }
+        smear.scale.set(smearW, smearH, 1);
+        smear.renderOrder = 1;
+        d.panel.add(smear);
+      }
+
+      // Grounded threshold blood drag trails right on the floor in front of & behind every real door
+      const dRot = d.isNS ? 0 : Math.PI / 2;
+      addFloorBlood(
+        d.cx + (d.isNS ? 0 : 1.45),
+        0,
+        d.cz + (d.isNS ? 1.45 : 0),
+        1.65,
+        3.1,
+        dRot,
+        bloodDragDecalMat
+      );
+      addFloorBlood(
+        d.cx - (d.isNS ? 0 : 1.35),
+        0,
+        d.cz - (d.isNS ? 1.35 : 0),
+        1.95,
+        2.05,
+        rand() * Math.PI,
+        bloodPoolDecalMat
+      );
+    }
+
+    // 3C) Verified Solid Wall Blood Decals: placed ONLY flush (0.018m proud) on real recorded solid wall faces,
+    // strictly clamped inside each solid wall's bounds so ZERO blood ever floats over windows, doorways, or open air!
+    const walls = solidWallPanels[stage];
+    for (let wi = 0; wi < walls.length; wi++) {
+      const wp = walls[wi];
+      // Place blood on ~65% of solid wall panels so maps feel blood-drenched without clutter
+      if (rand() > 0.68) continue;
+      const isNS = wp.w >= wp.d;
+      const span = isNS ? wp.w : wp.d;
+      const thick = isNS ? wp.d : wp.w;
+      const safeSpan = span - 0.45;
+      const safeHeight = wp.h - 0.65;
+      if (safeSpan < 0.85 || safeHeight < 0.85) continue;
+
+      const decalW = Math.min(1.55, safeSpan * (0.55 + rand() * 0.25));
+      const decalH = Math.min(1.62, safeHeight * (0.48 + rand() * 0.22));
+      const maxAlong = Math.max(0, (safeSpan - decalW) * 0.5);
+      const along = (rand() * 2 - 1) * maxAlong;
+      const wallBottom = wp.y - wp.h * 0.5;
+      const minY = wallBottom + decalH * 0.5 + 0.22;
+      const maxY = Math.min(wallBottom + wp.h - decalH * 0.5 - 0.22, 2.15);
+      const decalY = minY >= maxY ? wallBottom + wp.h * 0.46 : minY + rand() * (maxY - minY);
+      const faceOff = thick * 0.5 + 0.018;
+
+      // Apply to one or both exposed faces of this verified solid concrete wall
+      const faceCount = rand() < 0.52 ? 2 : 1;
+      const startSign = rand() < 0.5 ? 1 : -1;
+      for (let f = 0; f < faceCount; f++) {
+        const sgn = f === 0 ? startSign : -startSign;
+        const mat = (wi + f) % 2 === 0 ? bloodSplatterDecalMat : bloodHandprintDecalMat;
+        if (isNS) {
+          addWallBlood(
+            wp.x + along,
+            decalY,
+            wp.z + sgn * faceOff,
+            sgn > 0 ? 0 : Math.PI,
+            decalW,
+            decalH,
+            mat
+          );
+        } else {
+          addWallBlood(
+            wp.x + sgn * faceOff,
+            decalY,
+            wp.z + along,
+            sgn > 0 ? Math.PI / 2 : -Math.PI / 2,
+            decalW,
+            decalH,
+            mat
+          );
+        }
+      }
     }
 
     // 4) Blood pools beneath explosive barrels & around world traps
@@ -5008,16 +5139,33 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       addFloorBlood(tr.x - 2.1, 0, tr.z - 1.9, 1.8, 3.2, rand() * Math.PI * 2, bloodDragDecalMat);
     }
 
-    // 5) Sinister barbed-iron perimeter fence posts with dried blood along outer boundary walls
-    const fenceStep = stage === 7 ? 24 : 18;
-    const fenceWall = stage === 7 ? 111.5 : 51.6;
-    for (let pos = -fenceWall + 10; pos <= fenceWall - 10; pos += fenceStep) {
-      // North & South walls blood handprints/smears
-      addWallBlood(pos, 1.8, -fenceWall + 0.12, 0, 2.2, 2.1, bloodSplatterDecalMat);
-      addWallBlood(pos + 5, 1.7, fenceWall - 0.12, Math.PI, 2.0, 2.0, bloodHandprintDecalMat);
-      // East & West walls
-      addWallBlood(-fenceWall + 0.12, 1.75, pos, Math.PI / 2, 2.1, 2.1, bloodHandprintDecalMat);
-      addWallBlood(fenceWall - 0.12, 1.8, pos - 4, -Math.PI / 2, 2.2, 2.0, bloodSplatterDecalMat);
+    // 5) Grounded outer perimeter blood: flush narrow smears strictly on the real 0.9m concrete perimeter posts
+    // + blood pools on the ground along the fence (ZERO floating decals on invisible boundary walls!)
+    const posts = perimeterPosts[stage];
+    for (let pi = 0; pi < posts.length; pi++) {
+      if (pi % 2 !== 0) continue;
+      const post = posts[pi];
+      const postFaceOff = 0.45 + 0.018; // post is 0.9m wide -> half-width 0.45m
+      const rotY =
+        post.inZ > 0 ? 0 : post.inZ < 0 ? Math.PI : post.inX > 0 ? Math.PI / 2 : -Math.PI / 2;
+      addWallBlood(
+        post.x + post.inX * postFaceOff,
+        1.35 + (pi % 3) * 0.25,
+        post.z + post.inZ * postFaceOff,
+        rotY,
+        0.72,
+        1.15,
+        pi % 4 === 0 ? bloodHandprintDecalMat : bloodSplatterDecalMat
+      );
+      addFloorBlood(
+        post.x + post.inX * 1.45,
+        0,
+        post.z + post.inZ * 1.45,
+        1.8 + rand() * 1.4,
+        1.7 + rand() * 1.5,
+        rand() * Math.PI * 2,
+        pi % 4 === 0 ? bloodPoolDecalMat : bloodDragDecalMat
+      );
     }
   };
 
