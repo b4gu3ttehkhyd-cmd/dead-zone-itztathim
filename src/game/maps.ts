@@ -953,10 +953,10 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
 
   const flowField = new FlowFieldNav();
 
-  // High-contrast survival-horror lighting rig (fast 512px soft shadows + localized flickering sconces)
-  const ambientLight = new THREE.AmbientLight(0x1f2a30, 0.12);
-  const hemiLight = new THREE.HemisphereLight(0x3a4a54, 0x06080a, 0.18);
-  const dirLight = new THREE.DirectionalLight(0x8ba0ad, 0.48);
+  // Pitch-dark survival-horror lighting rig (minimal ambient so the weapon-mounted flashlight leads visibility)
+  const ambientLight = new THREE.AmbientLight(0x141b20, 0.024);
+  const hemiLight = new THREE.HemisphereLight(0x222c34, 0x030406, 0.036);
+  const dirLight = new THREE.DirectionalLight(0x5a6b75, 0.08);
   dirLight.position.set(26, 48, 22);
   dirLight.castShadow = true;
   dirLight.shadow.mapSize.set(512, 512);
@@ -4258,190 +4258,190 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     skyTint: number;
   }
 
-  // Oppressive dark survival-horror atmospheres across all 7 maps: zero yellow/warm sunshine, cold abyssal darkness & crimson-ash creeping fog
+  // Pitch-dark survival-horror atmospheres across all 7 maps: oppressive blackness & creeping fog where the flashlight is essential
   const MAP_LIGHTING_PALETTES: Record<MapStage, MapDayNightPalette> = {
     1: {
-      dayBg: 0x070a0c,
-      duskBg: 0x050709,
-      nightBg: 0x030506,
-      dayFog: 0.026,
-      duskFog: 0.03,
-      nightFog: 0.035,
-      dayDir: 0x7b898e,
-      duskDir: 0x627075,
-      nightDir: 0x4d5a60,
-      dayAmb: 0x454f52,
-      duskAmb: 0x363f42,
-      nightAmb: 0x283033,
-      dayHemiSky: 0x566468,
-      duskHemiSky: 0x414d52,
-      nightHemiSky: 0x2d373b,
-      dayHemiGround: 0x090b0d,
-      nightHemiGround: 0x040607,
-      daySpore: 0xa6aeb0,
-      nightSpore: 0x8a9294,
-      sunColor: 0x8f2428,
-      moonColor: 0xbcc8cc,
-      skyTint: 0x5c686e,
+      dayBg: 0x030406,
+      duskBg: 0x020304,
+      nightBg: 0x010102,
+      dayFog: 0.036,
+      duskFog: 0.041,
+      nightFog: 0.046,
+      dayDir: 0x4b585e,
+      duskDir: 0x384247,
+      nightDir: 0x262f33,
+      dayAmb: 0x252c2f,
+      duskAmb: 0x1a2023,
+      nightAmb: 0x121618,
+      dayHemiSky: 0x313b3f,
+      duskHemiSky: 0x222a2e,
+      nightHemiSky: 0x151b1e,
+      dayHemiGround: 0x040507,
+      nightHemiGround: 0x020304,
+      daySpore: 0x6c7578,
+      nightSpore: 0x4f575a,
+      sunColor: 0x6b1418,
+      moonColor: 0x7c8a90,
+      skyTint: 0x262d32,
     },
     2: {
-      dayBg: 0x080709,
-      duskBg: 0x060507,
-      nightBg: 0x040304,
-      dayFog: 0.027,
-      duskFog: 0.031,
-      nightFog: 0.036,
-      dayDir: 0x7a7e86,
-      duskDir: 0x60646c,
-      nightDir: 0x4a4d54,
-      dayAmb: 0x44474e,
-      duskAmb: 0x34363c,
-      nightAmb: 0x27282e,
-      dayHemiSky: 0x555961,
-      duskHemiSky: 0x3f424a,
-      nightHemiSky: 0x2b2d33,
-      dayHemiGround: 0x0a090b,
-      nightHemiGround: 0x050406,
-      daySpore: 0x9ca0a8,
-      nightSpore: 0x7d8088,
-      sunColor: 0x8c1e24,
-      moonColor: 0xb2b8c2,
-      skyTint: 0x565a62,
+      dayBg: 0x030305,
+      duskBg: 0x020203,
+      nightBg: 0x010102,
+      dayFog: 0.037,
+      duskFog: 0.042,
+      nightFog: 0.047,
+      dayDir: 0x4a4e56,
+      duskDir: 0x373a40,
+      nightDir: 0x26282e,
+      dayAmb: 0x24262b,
+      duskAmb: 0x1a1c20,
+      nightAmb: 0x121317,
+      dayHemiSky: 0x30333a,
+      duskHemiSky: 0x212329,
+      nightHemiSky: 0x15161b,
+      dayHemiGround: 0x040406,
+      nightHemiGround: 0x020203,
+      daySpore: 0x666a72,
+      nightSpore: 0x4a4d54,
+      sunColor: 0x6a1419,
+      moonColor: 0x787e88,
+      skyTint: 0x25282e,
     },
     3: {
-      dayBg: 0x060b0d,
-      duskBg: 0x04080a,
-      nightBg: 0x030607,
-      dayFog: 0.027,
-      duskFog: 0.031,
-      nightFog: 0.035,
-      dayDir: 0x728784,
-      duskDir: 0x596d6b,
-      nightDir: 0x445654,
-      dayAmb: 0x3d4d4c,
-      duskAmb: 0x2f3d3c,
-      nightAmb: 0x232e2e,
-      dayHemiSky: 0x4d615e,
-      duskHemiSky: 0x384947,
-      nightHemiSky: 0x263534,
-      dayHemiGround: 0x080d0e,
-      nightHemiGround: 0x040708,
-      daySpore: 0x9db0ac,
-      nightSpore: 0x778a87,
-      sunColor: 0x8a1e24,
-      moonColor: 0xb0c4c0,
-      skyTint: 0x506462,
+      dayBg: 0x020506,
+      duskBg: 0x010304,
+      nightBg: 0x010202,
+      dayFog: 0.037,
+      duskFog: 0.042,
+      nightFog: 0.046,
+      dayDir: 0x445452,
+      duskDir: 0x313e3d,
+      nightDir: 0x222c2b,
+      dayAmb: 0x202b2a,
+      duskAmb: 0x171f1f,
+      nightAmb: 0x101616,
+      dayHemiSky: 0x2b3836,
+      duskHemiSky: 0x1d2726,
+      nightHemiSky: 0x121a19,
+      dayHemiGround: 0x030607,
+      nightHemiGround: 0x020304,
+      daySpore: 0x627370,
+      nightSpore: 0x465452,
+      sunColor: 0x681419,
+      moonColor: 0x748582,
+      skyTint: 0x202b2a,
     },
     4: {
-      dayBg: 0x0b0607,
-      duskBg: 0x080405,
-      nightBg: 0x050203,
-      dayFog: 0.027,
-      duskFog: 0.031,
-      nightFog: 0.036,
-      dayDir: 0x8a6468,
-      duskDir: 0x704c50,
-      nightDir: 0x56383c,
-      dayAmb: 0x4d373a,
-      duskAmb: 0x3b282b,
-      nightAmb: 0x2b1c1f,
-      dayHemiSky: 0x614448,
-      duskHemiSky: 0x4a3135,
-      nightHemiSky: 0x352124,
-      dayHemiGround: 0x0e0708,
-      nightHemiGround: 0x070304,
-      daySpore: 0xb08488,
-      nightSpore: 0x8c5e62,
-      sunColor: 0x99161b,
-      moonColor: 0xc2a8ab,
-      skyTint: 0x69484c,
+      dayBg: 0x050203,
+      duskBg: 0x030102,
+      nightBg: 0x020101,
+      dayFog: 0.037,
+      duskFog: 0.042,
+      nightFog: 0.047,
+      dayDir: 0x573b3e,
+      duskDir: 0x422a2d,
+      nightDir: 0x2e1c1f,
+      dayAmb: 0x2a1c1e,
+      duskAmb: 0x1f1416,
+      nightAmb: 0x150d0f,
+      dayHemiSky: 0x382427,
+      duskHemiSky: 0x27181a,
+      nightHemiSky: 0x1a0f11,
+      dayHemiGround: 0x060304,
+      nightHemiGround: 0x030102,
+      daySpore: 0x735256,
+      nightSpore: 0x54363a,
+      sunColor: 0x731015,
+      moonColor: 0x856d70,
+      skyTint: 0x2e1c1f,
     },
     5: {
-      dayBg: 0x060a0f,
-      duskBg: 0x04070c,
-      nightBg: 0x020508,
+      dayBg: 0x020407,
+      duskBg: 0x010305,
+      nightBg: 0x010203,
+      dayFog: 0.035,
+      duskFog: 0.04,
+      nightFog: 0.045,
+      dayDir: 0x445460,
+      duskDir: 0x323f49,
+      nightDir: 0x222c34,
+      dayAmb: 0x202a32,
+      duskAmb: 0x171f25,
+      nightAmb: 0x10161b,
+      dayHemiSky: 0x2c3842,
+      duskHemiSky: 0x1e272f,
+      nightHemiSky: 0x131a20,
+      dayHemiGround: 0x030508,
+      nightHemiGround: 0x010305,
+      daySpore: 0x657480,
+      nightSpore: 0x485662,
+      sunColor: 0x6a1419,
+      moonColor: 0x798a96,
+      skyTint: 0x212c34,
+    },
+    6: {
+      dayBg: 0x040305,
+      duskBg: 0x020204,
+      nightBg: 0x010102,
+      dayFog: 0.037,
+      duskFog: 0.042,
+      nightFog: 0.047,
+      dayDir: 0x4c4952,
+      duskDir: 0x38353d,
+      nightDir: 0x26242a,
+      dayAmb: 0x252328,
+      duskAmb: 0x1b1a1e,
+      nightAmb: 0x121115,
+      dayHemiSky: 0x312f36,
+      duskHemiSky: 0x222026,
+      nightHemiSky: 0x16141a,
+      dayHemiGround: 0x050406,
+      nightHemiGround: 0x020203,
+      daySpore: 0x68656e,
+      nightSpore: 0x4c4952,
+      sunColor: 0x6b1218,
+      moonColor: 0x7d7a86,
+      skyTint: 0x26242c,
+    },
+    7: {
+      dayBg: 0x020305,
+      duskBg: 0x010203,
+      nightBg: 0x010102,
       dayFog: 0.025,
       duskFog: 0.029,
       nightFog: 0.034,
-      dayDir: 0x748896,
-      duskDir: 0x5b6e7c,
-      nightDir: 0x455663,
-      dayAmb: 0x3f4d57,
-      duskAmb: 0x313d46,
-      nightAmb: 0x242e36,
-      dayHemiSky: 0x516472,
-      duskHemiSky: 0x3c4c59,
-      nightHemiSky: 0x293640,
-      dayHemiGround: 0x080c12,
-      nightHemiGround: 0x04070a,
-      daySpore: 0xa2b4c2,
-      nightSpore: 0x7b8f9e,
-      sunColor: 0x8f2026,
-      moonColor: 0xb6c8d6,
-      skyTint: 0x526472,
-    },
-    6: {
-      dayBg: 0x08070a,
-      duskBg: 0x060508,
-      nightBg: 0x040305,
-      dayFog: 0.027,
-      duskFog: 0.031,
-      nightFog: 0.036,
-      dayDir: 0x7c7882,
-      duskDir: 0x625e69,
-      nightDir: 0x4c4852,
-      dayAmb: 0x46434a,
-      duskAmb: 0x36343a,
-      nightAmb: 0x28262c,
-      dayHemiSky: 0x57545e,
-      duskHemiSky: 0x423f48,
-      nightHemiSky: 0x2e2c33,
-      dayHemiGround: 0x0a090c,
-      nightHemiGround: 0x050406,
-      daySpore: 0xa29ea8,
-      nightSpore: 0x7f7b86,
-      sunColor: 0x8f1a22,
-      moonColor: 0xb8b4c2,
-      skyTint: 0x585460,
-    },
-    7: {
-      dayBg: 0x06090b,
-      duskBg: 0x040608,
-      nightBg: 0x020405,
-      dayFog: 0.017,
-      duskFog: 0.021,
-      nightFog: 0.025,
-      dayDir: 0x798489,
-      duskDir: 0x606a6f,
-      nightDir: 0x495358,
-      dayAmb: 0x434c50,
-      duskAmb: 0x343c3f,
-      nightAmb: 0x262d30,
-      dayHemiSky: 0x535e63,
-      duskHemiSky: 0x3e484c,
-      nightHemiSky: 0x2b3337,
-      dayHemiGround: 0x090b0d,
-      nightHemiGround: 0x040607,
-      daySpore: 0xa4acb0,
-      nightSpore: 0x7e878b,
-      sunColor: 0x99161b,
-      moonColor: 0xb8c2c6,
-      skyTint: 0x566066,
+      dayDir: 0x495257,
+      duskDir: 0x363d41,
+      nightDir: 0x252b2e,
+      dayAmb: 0x23292c,
+      duskAmb: 0x191e21,
+      nightAmb: 0x111517,
+      dayHemiSky: 0x2e363a,
+      duskHemiSky: 0x20262a,
+      nightHemiSky: 0x14181b,
+      dayHemiGround: 0x040507,
+      nightHemiGround: 0x020304,
+      daySpore: 0x687075,
+      nightSpore: 0x4c5357,
+      sunColor: 0x6d1116,
+      moonColor: 0x7c868c,
+      skyTint: 0x242a2e,
     },
   };
 
-  const scratchBg = new THREE.Color(0x070a0c);
-  const scratchDir = new THREE.Color(0x9aa8ad);
-  const scratchAmb = new THREE.Color(0x525e61);
-  const scratchHemiSky = new THREE.Color(0x667478);
-  const scratchHemiGround = new THREE.Color(0x0b0f11);
-  const scratchSpore = new THREE.Color(0xc9cfc4);
+  const scratchBg = new THREE.Color(0x020304);
+  const scratchDir = new THREE.Color(0x4b585e);
+  const scratchAmb = new THREE.Color(0x252c2f);
+  const scratchHemiSky = new THREE.Color(0x313b3f);
+  const scratchHemiGround = new THREE.Color(0x040507);
+  const scratchSpore = new THREE.Color(0x6c7578);
   const tmpDayCol = new THREE.Color();
   const tmpDuskCol = new THREE.Color();
   const tmpNightCol = new THREE.Color();
 
   scene.background = scratchBg;
-  const activeFog = new THREE.FogExp2(0x070a0c, 0.026);
+  const activeFog = new THREE.FogExp2(0x020304, 0.041);
   scene.fog = activeFog;
 
   let lightQualityScale = 0.75;
@@ -4503,7 +4503,7 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     activeFog.density = pal.dayFog * nDay + pal.duskFog * nDusk + pal.nightFog * nNight;
 
     skyDome.position.set(centerX, 0, centerZ);
-    skyDomeMat.color.setHex(pal.skyTint).multiplyScalar(0.55 + nDay * 0.14 - nNight * 0.1);
+    skyDomeMat.color.setHex(pal.skyTint).multiplyScalar(0.24 + nDay * 0.08 - nNight * 0.08);
 
     const isDayArc = sunSin >= 0;
     const lightRadius = activeStage === 7 ? 78 : 48;
@@ -4517,17 +4517,17 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     sunOrb.position.set(centerX + sunCos * skyDist, sunSin * skyDist * 0.68 + 14, centerZ - 48);
     sunOrb.visible = sunSin > -0.18;
     sunOrbMat.color.setHex(pal.sunColor);
-    sunHalo.material.opacity = Math.max(0, Math.min(0.4, (sunSin + 0.18) * 0.5));
+    sunHalo.material.opacity = Math.max(0, Math.min(0.24, (sunSin + 0.18) * 0.3));
 
     moonOrb.position.set(centerX - sunCos * skyDist, -sunSin * skyDist * 0.68 + 14, centerZ - 48);
     moonOrb.visible = -sunSin > -0.18;
     moonOrbMat.color.setHex(pal.moonColor);
-    moonHalo.material.opacity = Math.max(0, Math.min(0.45, (-sunSin + 0.18) * 0.55));
+    moonHalo.material.opacity = Math.max(0, Math.min(0.28, (-sunSin + 0.18) * 0.34));
 
-    // Deep high-contrast survival-horror lighting: pitch-dark periphery, cold moonlight rim, dramatic flashlight & tungsten sconce pools
-    const dayBoost = 0.88 + nDay * 0.18 - nNight * 0.14;
-    const ambBoost = 0.84 + nDay * 0.16 - nNight * 0.14;
-    const hemiBoost = 0.86 + nDay * 0.16 - nNight * 0.12;
+    // Pitch-dark survival-horror lighting: minimal ambient/moonlight so the weapon flashlight is essential to see clearly
+    const dayBoost = 0.84 + nDay * 0.18 - nNight * 0.18;
+    const ambBoost = 0.8 + nDay * 0.16 - nNight * 0.18;
+    const hemiBoost = 0.82 + nDay * 0.16 - nNight * 0.16;
 
     const wantsShadows = q > 0.3;
     if (renderer.shadowMap.enabled !== wantsShadows) renderer.shadowMap.enabled = wantsShadows;
@@ -4538,10 +4538,10 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     hemiLight.color.copy(scratchHemiSky);
     hemiLight.groundColor.copy(scratchHemiGround);
 
-    dirLight.intensity = (0.22 + q * 0.18) * dayBoost;
-    ambientLight.intensity = (0.06 + q * 0.04) * ambBoost;
-    hemiLight.intensity = (0.1 + q * 0.06) * hemiBoost;
-    renderer.toneMappingExposure = 0.94 + nDay * 0.05;
+    dirLight.intensity = (0.045 + q * 0.055) * dayBoost;
+    ambientLight.intensity = (0.018 + q * 0.018) * ambBoost;
+    hemiLight.intensity = (0.026 + q * 0.026) * hemiBoost;
+    renderer.toneMappingExposure = 0.86 + nDay * 0.03;
 
     (spores.material as THREE.PointsMaterial).color.copy(scratchSpore);
     return nNight;

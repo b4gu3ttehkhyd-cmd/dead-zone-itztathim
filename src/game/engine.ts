@@ -330,6 +330,7 @@ export class DeadZoneEngine {
   private camera: THREE.PerspectiveCamera;
   private playerPivot = new THREE.Group();
   private weaponHolder = new THREE.Group();
+  private flashlightRig = new THREE.Group();
   private weaponRig: WeaponViewRig | null = null;
   private muzzleFlashGroup = new THREE.Group();
   private muzzleLight = new THREE.PointLight(0xff2438, 0, 18, 1.5);
@@ -523,8 +524,8 @@ export class DeadZoneEngine {
   private flashlightOn = true;
   private nearestEnemyDist = Infinity;
   private horrorFlicker = 1;
-  private readonly flashlightBaseIntensity = 58;
-  private readonly flashlightFillBaseIntensity = 1.05;
+  private readonly flashlightBaseIntensity = 94;
+  private readonly flashlightFillBaseIntensity = 0.62;
   private flashlightFlickerTimer = 0;
   private flashlightFlickerDur = 0;
   private flashlightFlickerSeed = 1.3;
@@ -1044,18 +1045,19 @@ export class DeadZoneEngine {
     this.renderer.setSize(this.containerW, this.containerH);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.94;
+    this.renderer.toneMappingExposure = 0.86;
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.BasicShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = true;
     container.appendChild(this.renderer.domElement);
 
-    // Pre-bake subtle low-intensity reflections for weathered steel & wet plaster
+    // Pre-bake very low-intensity reflections so metal guns glint slightly without brightening pitch-dark surroundings
     try {
       const pmrem = new THREE.PMREMGenerator(this.renderer);
       const roomEnv = new RoomEnvironment();
       this.scene.environment = pmrem.fromScene(roomEnv, 0.04).texture;
+      this.scene.environmentIntensity = 0.07;
       roomEnv.dispose();
       pmrem.dispose();
     } catch {
@@ -1111,28 +1113,30 @@ export class DeadZoneEngine {
     this.muzzleFlashGroup.visible = false;
     this.weaponHolder.add(this.muzzleFlashGroup);
 
-    // High-contrast survival-horror tactical LED flashlight slicing through thick dark horror fog
-    this.flashlight = new THREE.SpotLight(0xedf6ff, this.flashlightBaseIntensity, 64, Math.PI / 5.4, 0.56, 1.38);
-    this.flashlight.position.set(0.16, -0.08, -0.72);
-    this.flashlightTarget.position.set(0, -0.85, -18);
-    this.flashlightFill = new THREE.PointLight(0xd8e6f0, this.flashlightFillBaseIntensity, 10.5, 1.55);
-    this.flashlightFill.position.set(0, -0.06, -1.65);
+    // Weapon-mounted high-lumen survival-horror tactical flashlight: swings 1:1 with the gun and cuts a wide beam through pitch darkness
+    this.flashlightRig.position.copy(this.weaponHolder.position);
+    this.flashlight = new THREE.SpotLight(0xeef6ff, this.flashlightBaseIntensity, 80, Math.PI / 3.85, 0.62, 1.16);
+    this.flashlight.position.set(0.035, -0.015, -0.24);
+    this.flashlightTarget.position.set(0, -0.02, -26);
+    this.flashlightFill = new THREE.PointLight(0xd6e6f2, this.flashlightFillBaseIntensity, 6.2, 1.85);
+    this.flashlightFill.position.set(0.02, 0.01, -0.62);
     this.flashlightBeamMat = new THREE.MeshBasicMaterial({
       color: 0xdcecf8,
       transparent: true,
-      opacity: 0.055,
+      opacity: 0.052,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
-    const beamGeo = new THREE.ConeGeometry(1.55, 8.8, 16, 1, true);
-    beamGeo.translate(0, -4.4, 0);
+    const beamGeo = new THREE.ConeGeometry(2.35, 11.4, 18, 1, true);
+    beamGeo.translate(0, -5.7, 0);
     beamGeo.rotateX(Math.PI / 2);
     this.flashlightBeamMesh = new THREE.Mesh(beamGeo, this.flashlightBeamMat);
-    this.flashlightBeamMesh.position.set(0.24, -0.18, -0.45);
-    this.flashlightBeamMesh.rotation.set(-0.025, 0.025, 0);
+    this.flashlightBeamMesh.position.set(0.035, -0.015, -0.32);
+    this.flashlightBeamMesh.rotation.set(0, 0, 0);
     this.flashlightBeamMesh.frustumCulled = false;
-    this.camera.add(this.flashlight, this.flashlightTarget, this.flashlightFill, this.flashlightBeamMesh);
+    this.flashlightRig.add(this.flashlight, this.flashlightTarget, this.flashlightFill, this.flashlightBeamMesh);
+    this.camera.add(this.flashlightRig);
     this.flashlight.target = this.flashlightTarget;
 
     // Build all maps & restore saved lighting preferences
@@ -6741,6 +6745,10 @@ export class DeadZoneEngine {
     this.weaponRig = buildWeaponViewmodel(id, true, camoId);
     this.weaponHolder.add(this.weaponRig.root);
     this.muzzleFlashGroup.position.copy(this.weaponRig.muzzlePoint);
+    // Align tactical weapon-light bezel along the equipped firearm's rail
+    const railZ = THREE.MathUtils.clamp(this.weaponRig.muzzlePoint.z * 0.58, -0.52, -0.16);
+    this.flashlight.position.set(0.038, -0.015, railZ);
+    this.flashlightBeamMesh.position.set(0.038, -0.015, railZ - 0.06);
     this.equipAnim = silent ? 0 : 1.0;
     if (!silent) this.sfx.playDoor();
     if (this.isCoopActive()) this.sendLocalNetState(false, true);
@@ -10427,8 +10435,8 @@ export class DeadZoneEngine {
 
       // Zero-recompile 4-slot dynamic PointLight pool: selects the 4 highest-priority nearby lights
       // (sector fixtures + active Healing Turret emerald glow + active Boss aura glow) with ZERO shader recompiles!
-      const lampNightScale = 0.42 + this.currentNightFactor * 0.92;
-      const lqScale = (0.4 + (this.lightQuality / 100) * 0.8) * lampNightScale;
+      const lampNightScale = 0.24 + this.currentNightFactor * 0.36;
+      const lqScale = (0.28 + (this.lightQuality / 100) * 0.44) * lampNightScale;
       const stageLights = this.world.stageLights[stg];
       const pool = this.world.pooledLights;
       const poolCap = this.lightQuality <= 10 ? 0 : this.lightQuality < 45 ? 2 : pool.length;
@@ -11378,25 +11386,30 @@ export class DeadZoneEngine {
     this.weaponHolder.position.y = THREE.MathUtils.damp(this.weaponHolder.position.y, targetWY, posDamp, dt);
     this.weaponHolder.position.z = THREE.MathUtils.damp(this.weaponHolder.position.z, targetWZ, inspLift > 0.01 ? 10 : 24, dt);
 
+    const walkMoveSwing = isLocalMoving && this.onGround && !this.activeZipLine && !this.isReloading && this.meleeAnim <= 0 && this.inspectAnim <= 0 ? (this.isAds ? 0.1 : wantsSprint ? 1.0 : 0.65) : 0;
     const targetRotX =
       (this.isReloading ? rldRotX : this.recoilOffset * (this.isAds ? 0.82 : 1.72)) +
       airLagY * (this.isAds ? 0.8 : 2.5) -
       eqSmooth * 0.68 -
       throwDip * 2.4 -
-      sprintTilt * (0.2 + wpSmoothBob * 0.055) +
+      sprintTilt * (0.22 + wpSmoothBob * 0.085) -
+      walkMoveSwing * (1 - sprintTilt) * (0.018 + wpSmoothBob * 0.032) +
+      this.weaponSwayY * (this.isAds ? 0.28 : 1.65) +
       this.damageFlash * 0.14 +
       inspRotX;
     const targetRotY =
       meleeRotY +
-      sprintTilt * (0.46 + wpStride * 0.09) -
-      this.weaponSwayX * (this.isAds ? 0.35 : 2.2) +
+      sprintTilt * (0.48 + wpStride * 0.14) +
+      walkMoveSwing * (1 - sprintTilt) * (wpStride * 0.068) -
+      this.weaponSwayX * (this.isAds ? 0.35 : 2.45) +
       inspRotY;
     const targetRotZ =
       rldRotZ +
       meleeRotZ -
       eqSmooth * 0.34 +
-      sprintTilt * (0.26 + wpCos * 0.09) -
-      fpStrafeAmt * (this.isAds ? 0.018 : 0.064) +
+      sprintTilt * (0.26 + wpCos * 0.11) +
+      walkMoveSwing * (1 - sprintTilt) * (wpCos * 0.035) -
+      fpStrafeAmt * (this.isAds ? 0.018 : 0.068) +
       this.recoilOffset * Math.sin(elapsed * 42) * (this.isAds ? 0.12 : 0.28) -
       this.weaponSwayX * (this.isAds ? 0.25 : 1.6) +
       inspRotZ;
@@ -11404,6 +11417,20 @@ export class DeadZoneEngine {
     this.weaponHolder.rotation.x = THREE.MathUtils.damp(this.weaponHolder.rotation.x, targetRotX, rotDamp, dt);
     this.weaponHolder.rotation.y = THREE.MathUtils.damp(this.weaponHolder.rotation.y, targetRotY, rotDamp, dt);
     this.weaponHolder.rotation.z = THREE.MathUtils.damp(this.weaponHolder.rotation.z, targetRotZ, rotDamp, dt);
+
+    // Sync weapon-mounted flashlight rig directly to weapon orientation so the light swings wherever the gun points
+    if (!showLocalSwat) {
+      this.flashlightRig.position.copy(this.weaponHolder.position);
+      this.flashlightRig.quaternion.copy(this.weaponHolder.quaternion);
+    } else {
+      this.flashlightRig.position.set(0.22, -0.14, -0.52);
+      const tpSwing = isLocalMoving && this.onGround && !this.activeZipLine ? (wantsSprint ? 1.0 : 0.55) : 0;
+      this.flashlightRig.rotation.set(
+        -0.04 - wpSmoothBob * 0.055 * tpSwing,
+        wpStride * 0.11 * tpSwing,
+        0
+      );
+    }
 
     if (this.weaponRig?.warheadMesh) {
       this.weaponRig.warheadMesh.visible = this.weaponAmmo.rpg > 0 && !this.isReloading;
@@ -11637,9 +11664,9 @@ export class DeadZoneEngine {
 
     if (this.flashlightOn) {
       this.flashlight.intensity = this.flashlightBaseIntensity * this.horrorFlicker;
-      this.flashlightFill.intensity = this.flashlightFillBaseIntensity * (0.28 + 0.72 * this.horrorFlicker);
+      this.flashlightFill.intensity = this.flashlightFillBaseIntensity * (0.2 + 0.8 * this.horrorFlicker);
       this.flashlightBeamMesh.visible = !showLocalSwat && this.screen === 'playing';
-      this.flashlightBeamMat.opacity = 0.055 * this.horrorFlicker;
+      this.flashlightBeamMat.opacity = 0.052 * this.horrorFlicker;
     } else {
       this.flashlightBeamMesh.visible = false;
     }

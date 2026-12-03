@@ -3288,20 +3288,58 @@ export function buildZombieMesh(typeKey: ZombieTypeKey, mapStage: MapStage = 1):
   const stainedBoneMat = getSharedMat('hor:stainedBone', () =>
     new THREE.MeshStandardMaterial({ color: 0xc9beaa, roughness: 0.52, metalness: 0.06 })
   );
-  const eyeGlintMat = getSharedMat(`hor:eye:${spec.coreHex}`, () =>
-    new THREE.MeshBasicMaterial({ color: spec.coreHex, toneMapped: false })
+  // Haunting per-archetype bioluminescent eye & body-part glow palettes (pierces pitch-dark horror maps!)
+  const ZOMBIE_GLOW_PALETTES: Record<ZombieTypeKey, { eye: number; eyeHalo: number; body: number }> = {
+    shambler: { eye: 0xff2c24, eyeHalo: 0xff1a1a, body: 0xe61c22 },
+    sprinter: { eye: 0xff5a1f, eyeHalo: 0xff3b14, body: 0xff3a14 },
+    spitter: { eye: 0xb6ff33, eyeHalo: 0x7eff1a, body: 0x8cf722 },
+    healer: { eye: 0x6bffc2, eyeHalo: 0x36f0a2, body: 0x3ce89e },
+    leaper: { eye: 0xe8fcff, eyeHalo: 0x4ae0ff, body: 0x45d8ff },
+    tank: { eye: 0xff1e24, eyeHalo: 0xff1418, body: 0xef1e24 },
+    boss_overlord: { eye: 0xff2218, eyeHalo: 0xff1410, body: 0xff341c },
+    boss_necromancer: { eye: 0x78ffae, eyeHalo: 0x3cf588, body: 0x42ee8a },
+    boss_executioner: { eye: 0xff2028, eyeHalo: 0xff121c, body: 0xeb1c26 },
+  };
+  const glowPal = ZOMBIE_GLOW_PALETTES[typeKey];
+
+  const eyeGlintMat = getSharedMat(`hor:eyeGlow:${glowPal.eye}`, () =>
+    new THREE.MeshBasicMaterial({ color: glowPal.eye, toneMapped: false })
   );
-  const bileMat = getSharedMat('hor:bile', () =>
+  const eyeHaloMat = getSharedMat(`hor:eyeHalo:${glowPal.eyeHalo}`, () =>
+    new THREE.MeshBasicMaterial({
+      color: glowPal.eyeHalo,
+      transparent: true,
+      opacity: 0.44,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    })
+  );
+  const bodyGlowCoreMat = getSharedMat(`hor:bodyGlow:${glowPal.body}`, () =>
+    new THREE.MeshBasicMaterial({ color: glowPal.body, toneMapped: false })
+  );
+  const bodyGlowHaloMat = getSharedMat(`hor:bodyHalo:${glowPal.body}`, () =>
+    new THREE.MeshBasicMaterial({
+      color: glowPal.body,
+      transparent: true,
+      opacity: 0.28,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    })
+  );
+  const bileMat = getSharedMat('hor:bileGlow', () =>
     new THREE.MeshStandardMaterial({
-      color: 0x7b933e,
-      emissive: 0x364912,
-      emissiveIntensity: 0.55,
-      roughness: 0.22,
-      metalness: 0.06,
+      color: 0xa4ff36,
+      emissive: 0x62f218,
+      emissiveIntensity: 1.9,
+      roughness: 0.2,
+      metalness: 0.05,
+      toneMapped: false,
     })
   );
   const spectralSageMat = getSharedMat('hor:sageWisp', () =>
-    new THREE.MeshBasicMaterial({ color: 0x6ea88c, transparent: true, opacity: 0.72, toneMapped: false })
+    new THREE.MeshBasicMaterial({ color: 0x78ffb8, transparent: true, opacity: 0.82, toneMapped: false })
   );
 
   // Archetype proportions (unsettling, immediately distinct horror silhouettes)
@@ -3409,14 +3447,54 @@ export function buildZombieMesh(typeKey: ZombieTypeKey, mapStage: MapStage = 1):
     // Wet blood smear running down abdomen from chest wound
     const bellyBlood = box(torsoW * 0.36, torsoH * 0.28, 0.025, freshBloodMat, 0, torsoH * 0.02, torsoD * 0.42);
     torso.add(bellyBlood);
+
+    // Eerie glowing mutated heart-core & branching infected chest/neck veins visible in pitch darkness
+    const chestCore = new THREE.Mesh(geoSphere(torsoW * 0.11, 7, 5), bodyGlowCoreMat);
+    chestCore.scale.set(1.05, 1.25, 0.55);
+    chestCore.position.set(0, torsoH * 0.28, torsoD * 0.48);
+    const chestCoreHalo = new THREE.Mesh(geoSphere(torsoW * 0.19, 7, 5), bodyGlowHaloMat);
+    chestCoreHalo.scale.set(1.15, 1.32, 0.55);
+    chestCoreHalo.position.set(0, torsoH * 0.28, torsoD * 0.49);
+    torso.add(chestCore, chestCoreHalo);
+    [-1, 1].forEach((side) => {
+      const chestVein = box(0.024, torsoH * 0.26, 0.022, bodyGlowCoreMat, side * torsoW * 0.14, torsoH * 0.38, torsoD * 0.47);
+      chestVein.rotation.z = -side * 0.52;
+      const neckVein = box(0.016, 0.15, 0.018, bodyGlowCoreMat, side * 0.055, torsoH * 0.66, 0.105);
+      neckVein.rotation.z = side * 0.12;
+      torso.add(chestVein, neckVein);
+    });
+  } else {
+    // Shadow Stalker: eerie spectral glowing rib-slits across its pitch-black chest
+    for (let r = 0; r < 3; r++) {
+      const slit = box(torsoW * (0.48 - r * 0.07), 0.026, 0.026, bodyGlowCoreMat, 0, torsoH * (0.42 - r * 0.11), torsoD * 0.44);
+      const slitHalo = box(torsoW * (0.56 - r * 0.07), 0.055, 0.036, bodyGlowHaloMat, 0, torsoH * (0.42 - r * 0.11), torsoD * 0.45);
+      torso.add(slit, slitHalo);
+    }
   }
 
-  // Bony shoulders / protruding clavicles
+  // Glowing infected dorsal spine nodes along hunched back (visible even when zombies flank or turn in pitch darkness)
+  for (let s = 0; s < 4; s++) {
+    const sy = torsoH * (0.5 - s * 0.13);
+    const sz = -torsoD * (0.44 - s * 0.015);
+    const nodeR = 0.034 - s * 0.004;
+    const spineNode = new THREE.Mesh(geoSphere(nodeR, 6, 5), bodyGlowCoreMat);
+    spineNode.position.set(0, sy, sz);
+    const spineHalo = new THREE.Mesh(geoSphere(nodeR * 1.9, 6, 5), bodyGlowHaloMat);
+    spineHalo.position.set(0, sy, sz - 0.01);
+    torso.add(spineNode, spineHalo);
+  }
+
+  // Bony shoulders / protruding clavicles + glowing infected shoulder nodes
   [-1, 1].forEach((side) => {
     const sh = new THREE.Mesh(geoSphere(torsoW * 0.24, 7, 6), armorMat);
     sh.scale.set(1.15, 0.78, 0.92);
     sh.position.set(side * (torsoW * 0.54), torsoH * 0.52, 0.02);
     torso.add(sh);
+    const shNode = new THREE.Mesh(geoSphere(0.032, 6, 5), bodyGlowCoreMat);
+    shNode.position.set(side * (torsoW * 0.58), torsoH * 0.57, 0.08);
+    const shGlow = new THREE.Mesh(geoSphere(0.062, 6, 5), bodyGlowHaloMat);
+    shGlow.position.set(side * (torsoW * 0.58), torsoH * 0.57, 0.08);
+    torso.add(shNode, shGlow);
     if (!isShadowStalker) {
       const collarBone = new THREE.Mesh(geoCyl(0.015, 0.012, torsoW * 0.34, 5), stainedBoneMat);
       collarBone.rotation.z = Math.PI / 2 - side * 0.18;
@@ -3468,10 +3546,15 @@ export function buildZombieMesh(typeKey: ZombieTypeKey, mapStage: MapStage = 1):
     socket.position.set(side * headR * 0.36, headR * 0.08, headR * 0.83);
     socket.userData.isHead = true;
 
-    const pupil = new THREE.Mesh(geoSphere(headR * (cfg.isBoss ? 0.092 : 0.064), 6, 5), eyeGlintMat);
-    pupil.position.set(side * headR * 0.36, headR * 0.08, headR * 0.92);
+    const pupilR = headR * (cfg.isBoss ? 0.138 : 0.106);
+    const pupil = new THREE.Mesh(geoSphere(pupilR, 7, 6), eyeGlintMat);
+    pupil.position.set(side * headR * 0.36, headR * 0.08, headR * 0.93);
     pupil.userData.isHead = true;
-    head.add(bruisedRim, socket, pupil);
+    const eyeHalo = new THREE.Mesh(geoSphere(pupilR * 1.9, 7, 6), eyeHaloMat);
+    eyeHalo.scale.set(1.12, 0.92, 0.55);
+    eyeHalo.position.set(side * headR * 0.36, headR * 0.08, headR * 0.95);
+    eyeHalo.userData.isHead = true;
+    head.add(bruisedRim, socket, pupil, eyeHalo);
 
     // Dark blood tears streaking down from sockets
     if (!isShadowStalker) {
@@ -3568,7 +3651,10 @@ export function buildZombieMesh(typeKey: ZombieTypeKey, mapStage: MapStage = 1):
       hand.add(claw);
     });
 
-    forearm.add(elbow, lowerArm, bloodSleeve, hand);
+    // Glowing infected vein streak running down each forearm toward the claws
+    const armVein = box(0.018, armLen * 0.34, 0.018, bodyGlowCoreMat, side * armThick * 0.42, -armLen * 0.24, armThick * 0.34);
+    const armVeinHalo = box(0.036, armLen * 0.36, 0.032, bodyGlowHaloMat, side * armThick * 0.44, -armLen * 0.24, armThick * 0.36);
+    forearm.add(elbow, lowerArm, bloodSleeve, armVein, armVeinHalo, hand);
     arm.add(upper, tornCuff, forearm);
     return { arm, forearm };
   };
@@ -3623,22 +3709,29 @@ export function buildZombieMesh(typeKey: ZombieTypeKey, mapStage: MapStage = 1):
     const chainLink = box(0.024, 0.16, 0.024, rustedIronMat, 0, -armLen * 0.48, -0.05);
     rightForearm.add(cuff, chainLink);
   } else if (typeKey === 'sprinter') {
-    // Hollow Runner: razor-sharp exposed vertebrae spine erupting out of hunched back
+    // Hollow Runner: razor-sharp exposed vertebrae spine erupting out of hunched back with glowing ember tips
     for (let v = 0; v < 5; v++) {
-      const vertebra = new THREE.Mesh(geoCone(0.032, 0.22 - v * 0.02, 5), stainedBoneMat);
+      const h = 0.22 - v * 0.02;
+      const vertebra = new THREE.Mesh(geoCone(0.032, h, 5), stainedBoneMat);
       vertebra.position.set(0, torsoH * 0.52 - v * 0.13, -torsoD * 0.48);
       vertebra.rotation.x = -0.95;
+      const tipGlow = new THREE.Mesh(geoSphere(0.024, 5, 4), bodyGlowCoreMat);
+      tipGlow.position.set(0, h * 0.48, 0);
+      vertebra.add(tipGlow);
       torso.add(vertebra);
     }
-    // Elongated bloody claws
+    // Elongated bloody claws with glowing vein tip
     [leftForearm, rightForearm].forEach((fa) => {
       const bloodTalon = new THREE.Mesh(geoCone(0.022, 0.28, 4), freshBloodMat);
       bloodTalon.position.set(0, -armLen * 0.56, 0.04);
       bloodTalon.rotation.x = Math.PI + 0.3;
-      fa.add(bloodTalon);
+      const talonGlow = new THREE.Mesh(geoCone(0.012, 0.11, 4), bodyGlowCoreMat);
+      talonGlow.position.set(0, -armLen * 0.66, 0.075);
+      talonGlow.rotation.x = Math.PI + 0.3;
+      fa.add(bloodTalon, talonGlow);
     });
   } else if (typeKey === 'spitter') {
-    // Bile Wretch: pulsing ruptured acid-bile pustules & dripping throat sac
+    // Bile Wretch: intensely glowing ruptured acid-bile pustules & dripping throat sac
     [
       [-0.34, torsoH * 0.34, 0.18, 0.16],
       [0.34, torsoH * 0.28, 0.16, 0.15],
@@ -3650,7 +3743,9 @@ export function buildZombieMesh(typeKey: ZombieTypeKey, mapStage: MapStage = 1):
       sacHolder.position.set(sx, sy, sz);
       const sac = new THREE.Mesh(geoSphere(sr, 8, 6), bileMat);
       sac.scale.set(1.12, 0.88, 0.96);
-      sacHolder.add(sac);
+      const sacHalo = new THREE.Mesh(geoSphere(sr * 1.45, 7, 5), bodyGlowHaloMat);
+      sacHalo.scale.set(1.12, 0.88, 0.96);
+      sacHolder.add(sac, sacHalo);
       torso.add(sacHolder);
       glowSacs.push(sacHolder);
     });
@@ -3670,6 +3765,17 @@ export function buildZombieMesh(typeKey: ZombieTypeKey, mapStage: MapStage = 1):
     );
     capBase.userData.isHead = true;
     head.add(gauzeWrap, eyeBleed, mouthBleed, capBase);
+    // Haunting glowing ward-eyes burning straight through the blood-soaked facial gauze
+    [-1, 1].forEach((side) => {
+      const nurseEye = new THREE.Mesh(geoSphere(headR * 0.105, 7, 6), eyeGlintMat);
+      nurseEye.position.set(side * headR * 0.34, headR * 0.08, headR * 1.02);
+      nurseEye.userData.isHead = true;
+      const nurseHalo = new THREE.Mesh(geoSphere(headR * 0.21, 7, 6), eyeHaloMat);
+      nurseHalo.scale.set(1.1, 0.9, 0.5);
+      nurseHalo.position.set(side * headR * 0.34, headR * 0.08, headR * 1.03);
+      nurseHalo.userData.isHead = true;
+      head.add(nurseEye, nurseHalo);
+    });
 
     // Rusted surgical bonesaw clutched in right hand
     const sawHandle = new THREE.Mesh(geoCyl(0.022, 0.022, 0.16, 6), darkLeatherMat);
@@ -3697,27 +3803,38 @@ export function buildZombieMesh(typeKey: ZombieTypeKey, mapStage: MapStage = 1):
     aura.position.y = 0.035;
     group.add(aura);
   } else if (typeKey === 'leaper') {
-    // Shadow Stalker: jagged dark obsidian bone spines & long blood-tipped scythe claws
+    // Shadow Stalker: jagged dark obsidian bone spines with eerie glowing spectral tips & glowing scythe claws
     for (let f = 0; f < 5; f++) {
-      const spine = new THREE.Mesh(geoCone(0.036, 0.36 - f * 0.03, 4), socketMat);
+      const h = 0.36 - f * 0.03;
+      const spine = new THREE.Mesh(geoCone(0.036, h, 4), socketMat);
       spine.position.set(0, torsoH * 0.52 - f * 0.13, -torsoD * 0.52);
       spine.rotation.x = -1.0;
+      const spineTip = new THREE.Mesh(geoCone(0.018, h * 0.35, 4), bodyGlowCoreMat);
+      spineTip.position.set(0, h * 0.34, 0);
+      spine.add(spineTip);
       torso.add(spine);
     }
     [leftForearm, rightForearm].forEach((fa) => {
       const scythe = new THREE.Mesh(geoCone(0.028, 0.48, 4), socketMat);
       scythe.position.set(0, -armLen * 0.62, 0.08);
       scythe.rotation.x = Math.PI + 0.42;
-      const tipBlood = new THREE.Mesh(geoCone(0.016, 0.16, 4), freshBloodMat);
-      tipBlood.position.set(0, -armLen * 0.78, 0.14);
-      tipBlood.rotation.x = Math.PI + 0.42;
-      fa.add(scythe, tipBlood);
+      const tipGlow = new THREE.Mesh(geoCone(0.017, 0.18, 4), bodyGlowCoreMat);
+      tipGlow.position.set(0, -armLen * 0.78, 0.14);
+      tipGlow.rotation.x = Math.PI + 0.42;
+      fa.add(scythe, tipGlow);
     });
   } else if (typeKey === 'tank') {
-    // Butcher Husk: heavy blood-soaked leather butcher apron, iron meat hooks, draped chain & forearm cleavers!
+    // Butcher Husk: heavy blood-soaked leather butcher apron, glowing furnace fissure scars, iron meat hooks & cleavers!
     const apron = box(torsoW * 0.94, torsoH * 1.12, 0.06, coagulatedMat, 0, torsoH * 0.1, torsoD * 0.5);
     const apronGore = box(torsoW * 0.72, torsoH * 0.72, 0.07, freshBloodMat, 0.04, torsoH * 0.04, torsoD * 0.505);
-    torso.add(apron, apronGore);
+    const chestCrack = box(torsoW * 0.42, 0.045, 0.035, bodyGlowCoreMat, 0, torsoH * 0.3, torsoD * 0.545);
+    chestCrack.rotation.z = 0.24;
+    const chestCrack2 = box(torsoW * 0.34, 0.036, 0.035, bodyGlowCoreMat, 0.04, torsoH * 0.14, torsoD * 0.545);
+    chestCrack2.rotation.z = -0.32;
+    const crackGlow = new THREE.Mesh(geoSphere(0.18, 7, 5), bodyGlowHaloMat);
+    crackGlow.scale.set(1.4, 1.1, 0.4);
+    crackGlow.position.set(0, torsoH * 0.22, torsoD * 0.55);
+    torso.add(apron, apronGore, chestCrack, chestCrack2, crackGlow);
     // Diagonal rusted chain across torso
     for (let c = 0; c < 6; c++) {
       const t = c / 5;
@@ -3738,7 +3855,8 @@ export function buildZombieMesh(typeKey: ZombieTypeKey, mapStage: MapStage = 1):
     [leftForearm, rightForearm].forEach((fa) => {
       const blade = box(0.055, 0.58, 0.2, rustedIronMat, 0, -armLen * 0.48, 0.14);
       const sharpBlood = box(0.062, 0.48, 0.045, freshBloodMat, 0, -armLen * 0.5, 0.235);
-      fa.add(blade, sharpBlood);
+      const hotEdge = box(0.028, 0.44, 0.025, bodyGlowCoreMat, 0, -armLen * 0.5, 0.258);
+      fa.add(blade, sharpBlood, hotEdge);
     });
   } else if (cfg.isBoss) {
     if (cfg.bossStyle === 'overlord') {
@@ -3763,14 +3881,16 @@ export function buildZombieMesh(typeKey: ZombieTypeKey, mapStage: MapStage = 1):
         head.add(spike);
         const brazier = new THREE.Mesh(geoCyl(0.19, 0.12, 0.24, 7), rustedIronMat);
         brazier.position.set(side * 0.64, torsoH * 0.62, 0);
-        const ember = new THREE.Mesh(geoSphere(0.11, 6, 5), eyeGlintMat);
-        ember.position.y = 0.13;
-        brazier.add(ember);
+        const ember = new THREE.Mesh(geoSphere(0.13, 6, 5), eyeGlintMat);
+        ember.position.y = 0.14;
+        const emberHalo = new THREE.Mesh(geoSphere(0.24, 6, 5), bodyGlowHaloMat);
+        emberHalo.position.y = 0.15;
+        brazier.add(ember, emberHalo);
         torso.add(brazier);
         glowSacs.push(brazier);
       });
     } else if (cfg.bossStyle === 'necromancer') {
-      // THE PLAGUE SURGEON: stitched leather plague beak mask, tarnished brass lenses, surgical cloak & 3 spectral wisps
+      // THE PLAGUE SURGEON: stitched leather plague beak mask, glowing jade lenses, surgical cloak & 3 spectral wisps
       const beak = new THREE.Mesh(geoCone(headR * 0.38, headR * 1.55, 7), paleClothMat);
       beak.rotation.x = Math.PI / 2 + 0.22;
       beak.position.set(0, -headR * 0.14, headR * 1.32);
@@ -3782,12 +3902,26 @@ export function buildZombieMesh(typeKey: ZombieTypeKey, mapStage: MapStage = 1):
       const hood = new THREE.Mesh(geoCone(headR * 1.62, headR * 2.05, 8), darkRagMat);
       hood.position.set(0, headR * 0.56, -headR * 0.18);
       head.add(beak, beakBlood, hood);
-      // Rib-bone collar mantle
+      // Glowing jade plague-mask glass goggles piercing through the dark hood
+      [-1, 1].forEach((side) => {
+        const lens = new THREE.Mesh(geoSphere(headR * 0.16, 7, 6), eyeGlintMat);
+        lens.scale.set(1.05, 0.9, 0.55);
+        lens.position.set(side * headR * 0.38, headR * 0.12, headR * 1.0);
+        lens.userData.isHead = true;
+        const lensHalo = new THREE.Mesh(geoSphere(headR * 0.29, 7, 6), eyeHaloMat);
+        lensHalo.scale.set(1.1, 0.95, 0.5);
+        lensHalo.position.set(side * headR * 0.38, headR * 0.12, headR * 1.02);
+        lensHalo.userData.isHead = true;
+        head.add(lens, lensHalo);
+      });
+      // Rib-bone collar mantle with glowing plague runes
       for (let r = -2; r <= 2; r++) {
         const bone = new THREE.Mesh(geoCone(0.025, 0.22, 5), stainedBoneMat);
         bone.position.set(r * 0.14, torsoH * 0.58, torsoD * 0.42);
         bone.rotation.x = 0.45;
-        torso.add(bone);
+        const runeGem = new THREE.Mesh(geoSphere(0.028, 5, 4), bodyGlowCoreMat);
+        runeGem.position.set(r * 0.14, torsoH * 0.54, torsoD * 0.47);
+        torso.add(bone, runeGem);
       }
       for (let o = 0; o < 3; o++) {
         const wisp = new THREE.Group();
@@ -3799,7 +3933,7 @@ export function buildZombieMesh(typeKey: ZombieTypeKey, mapStage: MapStage = 1):
         glowSacs.push(wisp);
       }
     } else {
-      // THE IRON EXECUTIONER: iconic towering riveted rusted iron pyramid shroud helm + twin bloodied great-cleavers
+      // THE IRON EXECUTIONER: iconic towering riveted rusted iron pyramid shroud helm + glowing crimson helm slits & great-cleavers
       const pyramidHelm = new THREE.Mesh(geoCone(headR * 2.15, headR * 3.1, 4), rustedIronMat);
       pyramidHelm.rotation.y = Math.PI / 4;
       pyramidHelm.position.set(0, headR * 0.46, headR * 0.14);
@@ -3808,6 +3942,18 @@ export function buildZombieMesh(typeKey: ZombieTypeKey, mapStage: MapStage = 1):
       helmBlood.rotation.x = -0.34;
       helmBlood.userData.isHead = true;
       head.add(pyramidHelm, helmBlood);
+      // Molten crimson glowing visor eye-slits burning from the front of the iron pyramid shroud
+      [-1, 1].forEach((side) => {
+        const slitEye = box(headR * 0.36, headR * 0.1, headR * 0.08, eyeGlintMat, side * headR * 0.36, headR * 0.18, headR * 1.18);
+        slitEye.rotation.x = -0.34;
+        slitEye.rotation.z = -side * 0.16;
+        slitEye.userData.isHead = true;
+        const slitHalo = box(headR * 0.54, headR * 0.22, headR * 0.1, eyeHaloMat, side * headR * 0.36, headR * 0.18, headR * 1.2);
+        slitHalo.rotation.x = -0.34;
+        slitHalo.rotation.z = -side * 0.16;
+        slitHalo.userData.isHead = true;
+        head.add(slitEye, slitHalo);
+      });
       [-1, 1].forEach((side) => {
         const shackle = box(0.26, 0.24, 0.46, rustedIronMat, side * 0.62, torsoH * 0.6, 0.04);
         torso.add(shackle);
@@ -3815,7 +3961,8 @@ export function buildZombieMesh(typeKey: ZombieTypeKey, mapStage: MapStage = 1):
       [leftForearm, rightForearm].forEach((fa) => {
         const cleaver = box(0.06, 0.94, 0.24, rustedIronMat, 0, -armLen * 0.52, 0.16);
         const bloodEdge = box(0.066, 0.78, 0.05, freshBloodMat, 0, -armLen * 0.56, 0.27);
-        fa.add(cleaver, bloodEdge);
+        const glowRune = box(0.032, 0.72, 0.025, bodyGlowCoreMat, 0, -armLen * 0.56, 0.295);
+        fa.add(cleaver, bloodEdge, glowRune);
       });
     }
   }
