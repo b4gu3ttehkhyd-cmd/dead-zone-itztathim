@@ -131,3 +131,28 @@ export function computeFlashlightHorrorFlicker(
   }
   return 1.0 - stress * 0.06 * (0.5 + 0.5 * Math.sin(elapsedSec * 9.5));
 }
+
+/**
+ * Evaluates a dramatic survival-horror flashlight sputter/blackout burst [0.04..1.0].
+ * Used for periodic electrical filament failures and monster-scream interference.
+ */
+export function evaluateFlashlightSputterBurst(
+  remainingSec: number,
+  totalDurationSec: number,
+  seed: number
+): number {
+  if (remainingSec <= 0 || totalDurationSec <= 0) return 1.0;
+  const progress = Math.max(0, Math.min(1, 1 - remainingSec / totalDurationSec));
+  const envelope = Math.sin(progress * Math.PI);
+  const stutter =
+    Math.sin(progress * 34.0 + seed * 7.1) * Math.cos(progress * 19.0 - seed * 3.7);
+  // Crisp near-blackout drops mixed with brief filament flares
+  if (stutter > 0.35) {
+    return Math.max(0.04, 0.14 - envelope * 0.08);
+  }
+  if (stutter < -0.25) {
+    return Math.max(0.08, 0.32 - envelope * 0.16);
+  }
+  return Math.max(0.18, Math.min(1.0, 0.86 - envelope * 0.32 + stutter * 0.25));
+}
+

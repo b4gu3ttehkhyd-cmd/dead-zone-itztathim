@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  computeRunningCameraShake,
   computeSurvivorRigPose,
   computeZombieHorrorPose,
+  createEmptyRunningCameraShake,
   createEmptySurvivorPose,
   createEmptyZombiePose,
   selectBloodParticleHex,
@@ -70,7 +72,7 @@ test('blood particle palette emits strictly realistic arterial/coagulated crimso
   }
 });
 
-test('survivor pose solver drives articulated head, 3-stage reload, airborne tuck, ADS cheek-weld, and melee lunge', () => {
+test('survivor pose solver drives articulated head, 3-stage reload, airborne tuck, ADS cheek-weld, melee lunge, throw, and flinch', () => {
   const pose = createEmptySurvivorPose();
 
   // Airborne leg tuck
@@ -135,5 +137,71 @@ test('survivor pose solver drives articulated head, 3-stage reload, airborne tuc
   });
   assert.ok(pose.weaponYaw > 0.5);
   assert.ok(pose.upperYaw > 0.25);
+
+  // Overhand grenade throw winds left arm back
+  computeSurvivorRigPose({
+    walkPhase: 0,
+    isMoving: false,
+    isSprinting: false,
+    isReloading: false,
+    downed: false,
+    aimPitch: 0,
+    elapsed: 2.0,
+    recoilImpulse: 0,
+    throwAnim: 0.85,
+    out: pose,
+  });
+  assert.ok(pose.leftArmPitch < -1.8);
+
+  // Hit flinch snaps head backward
+  computeSurvivorRigPose({
+    walkPhase: 0,
+    isMoving: false,
+    isSprinting: false,
+    isReloading: false,
+    downed: false,
+    aimPitch: 0,
+    elapsed: 2.0,
+    recoilImpulse: 0,
+    hitFlinch: 0.8,
+    out: pose,
+  });
+  assert.ok(pose.headPitch < -0.2);
+});
+
+test('running camera shake hits significantly harder while sprinting than walking', () => {
+  const walkShake = createEmptyRunningCameraShake();
+  const sprintShake = createEmptyRunningCameraShake();
+  computeRunningCameraShake({
+    walkPhase: 0.05,
+    isMoving: true,
+    isSprinting: false,
+    onGround: true,
+    isAds: false,
+    downed: false,
+    strafeInput: 0,
+    velY: 0,
+    hpRatio: 1,
+    hitFlinch: 0,
+    elapsed: 3.0,
+    out: walkShake,
+  });
+  computeRunningCameraShake({
+    walkPhase: 0.05,
+    isMoving: true,
+    isSprinting: true,
+    onGround: true,
+    isAds: false,
+    downed: false,
+    strafeInput: 0,
+    velY: 0,
+    hpRatio: 1,
+    hitFlinch: 0,
+    elapsed: 3.0,
+    out: sprintShake,
+  });
+  assert.ok(Math.abs(sprintShake.offsetY) > Math.abs(walkShake.offsetY) * 2);
+  assert.ok(Math.abs(sprintShake.pitchKick) > Math.abs(walkShake.pitchKick) * 2);
+  assert.ok(sprintShake.fovPulse > 1);
 });
 

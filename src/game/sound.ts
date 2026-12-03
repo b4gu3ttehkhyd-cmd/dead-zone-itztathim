@@ -749,6 +749,141 @@ export class SoundEngine {
     this.playTone(base, base * 0.55, isBoss ? 0.45 : 0.22, isBoss ? 0.16 : 0.07, 'sawtooth');
   }
 
+  public playFlashlightClick(on: boolean): void {
+    if (!this.sfxEnabled) return;
+    this.playTone(on ? 1580 : 1120, on ? 720 : 520, 0.032, 0.11, 'square');
+    this.playNoise(0.025, on ? 3200 : 2100, 0.08, 'highpass');
+  }
+
+  public playFlashlightFlicker(): void {
+    if (!this.sfxEnabled) return;
+    this.playNoise(0.045, 2800 + Math.random() * 1400, 0.045, 'bandpass');
+    this.playTone(120, 96, 0.06, 0.03, 'sawtooth');
+  }
+
+  /**
+   * Spine-chilling multi-layered procedural horror monster scream (banshee shriek,
+   * guttural boss roar, stalker shriek, or raspy corpse wail) with throat FM vibrato,
+   * resonant vocal formant filtering, raspy breath hiss, and ghostly distance echo.
+   */
+  public playMonsterScream(
+    variant: 'shriek' | 'roar' | 'banshee' | 'rasp' = 'shriek',
+    distanceRatio = 0.25
+  ): void {
+    if (!this.sfxEnabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx || ctx.state !== 'running') return;
+    const dist = Math.max(0, Math.min(1, distanceRatio));
+    const gainScale = (1 - dist * 0.72) * 0.24;
+    if (gainScale <= 0.015) return;
+
+    const now = ctx.currentTime;
+    const dur = variant === 'roar' ? 1.18 : variant === 'banshee' ? 1.08 : 0.92;
+    const pitchJitter = 0.92 + Math.random() * 0.16;
+
+    // Frequency contour per horror archetype
+    let startHz = 620;
+    let peakHz = 1280;
+    let endHz = 390;
+    let formantHz = 1450;
+    let vibHz = 42;
+    let vibDepth = 48;
+    if (variant === 'banshee') {
+      startHz = 860;
+      peakHz = 1760;
+      endHz = 560;
+      formantHz = 1950;
+      vibHz = 52;
+      vibDepth = 65;
+    } else if (variant === 'roar') {
+      startHz = 210;
+      peakHz = 440;
+      endHz = 95;
+      formantHz = 680;
+      vibHz = 31;
+      vibDepth = 34;
+    } else if (variant === 'rasp') {
+      startHz = 430;
+      peakHz = 840;
+      endHz = 255;
+      formantHz = 1120;
+      vibHz = 46;
+      vibDepth = 55;
+    }
+    startHz *= pitchJitter;
+    peakHz *= pitchJitter;
+    endHz *= pitchJitter;
+
+    // Resonant throat formant filter (distant screams sound darker and more cavernous)
+    const formant = ctx.createBiquadFilter();
+    formant.type = 'bandpass';
+    formant.frequency.setValueAtTime(formantHz * (1 - dist * 0.28), now);
+    formant.frequency.exponentialRampToValueAtTime(Math.max(240, formantHz * 0.65), now + dur);
+    formant.Q.value = variant === 'banshee' ? 4.2 : 2.8;
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.exponentialRampToValueAtTime(gainScale, now + 0.075);
+    env.gain.setValueAtTime(gainScale * 0.92, now + dur * 0.42);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+    // Primary vocal-cord oscillator + eerie dissonant tritone overtone
+    const osc1 = ctx.createOscillator();
+    osc1.type = 'sawtooth';
+    osc1.frequency.setValueAtTime(startHz, now);
+    osc1.frequency.exponentialRampToValueAtTime(peakHz, now + dur * 0.26);
+    osc1.frequency.exponentialRampToValueAtTime(Math.max(60, endHz), now + dur);
+
+    const osc2 = ctx.createOscillator();
+    osc2.type = variant === 'roar' ? 'sawtooth' : 'square';
+    osc2.frequency.setValueAtTime(startHz * 1.414, now);
+    osc2.frequency.exponentialRampToValueAtTime(peakHz * 1.38, now + dur * 0.28);
+    osc2.frequency.exponentialRampToValueAtTime(Math.max(60, endHz * 1.33), now + dur);
+
+    const osc2Gain = ctx.createGain();
+    osc2Gain.gain.value = 0.42;
+
+    // Chaotic throat-rattle FM vibrato LFO
+    const lfo = ctx.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(vibHz, now);
+    lfo.frequency.linearRampToValueAtTime(vibHz * 0.65, now + dur);
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.value = vibDepth;
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc1.frequency);
+    lfoGain.connect(osc2.frequency);
+
+    osc1.connect(formant);
+    osc2.connect(osc2Gain);
+    osc2Gain.connect(formant);
+    formant.connect(env);
+    env.connect(ctx.destination);
+
+    // Ghostly corridor echo tap for dread atmosphere
+    const echoDelay = ctx.createDelay(0.6);
+    echoDelay.delayTime.value = 0.19 + dist * 0.12;
+    const echoFilter = ctx.createBiquadFilter();
+    echoFilter.type = 'lowpass';
+    echoFilter.frequency.value = 1150;
+    const echoGain = ctx.createGain();
+    echoGain.gain.value = 0.28 + dist * 0.22;
+    env.connect(echoDelay);
+    echoDelay.connect(echoFilter);
+    echoFilter.connect(echoGain);
+    echoGain.connect(ctx.destination);
+
+    osc1.start(now);
+    osc2.start(now);
+    lfo.start(now);
+    osc1.stop(now + dur + 0.04);
+    osc2.stop(now + dur + 0.04);
+    lfo.stop(now + dur + 0.04);
+
+    // Layered raspy breathy air-shriek noise
+    this.playNoise(dur * 0.85, formantHz * 1.15, gainScale * 0.65, 'bandpass');
+  }
+
   public playMelee(): void {
     this.playNoise(0.14, 900, 0.2, 'bandpass');
     this.playTone(210, 70, 0.12, 0.18, 'triangle');

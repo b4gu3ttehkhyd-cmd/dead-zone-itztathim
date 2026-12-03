@@ -12,7 +12,11 @@ import {
   segmentIntersectsAABB3D,
   WEAPON_THEME_PROFILES,
 } from './tacticalTheme';
-import { computeFlashlightHorrorFlicker, computeSconceFlicker } from './horrorAtmosphere';
+import {
+  computeFlashlightHorrorFlicker,
+  computeSconceFlicker,
+  evaluateFlashlightSputterBurst,
+} from './horrorAtmosphere';
 import {
   ABILITIES,
   AbilityId,
@@ -132,8 +136,10 @@ import {
 import { SoundEngine } from './sound';
 import { BLOOM_TEXTURES, createBloomHalo, getBloodPoolTexture } from './textures';
 import {
+  computeRunningCameraShake,
   computeSurvivorRigPose,
   computeZombieHorrorPose,
+  createEmptyRunningCameraShake,
   createEmptySurvivorPose,
   createEmptyZombiePose,
   selectBloodParticleHex,
@@ -168,6 +174,7 @@ interface ZombieEntity {
   flankTimer: number;
   attackAnim: number;
   flinchTimer: number;
+  screamTimer?: number;
   leapTime: number;
   leapDur: number;
   burnFxCd: number;
@@ -333,6 +340,8 @@ export class DeadZoneEngine {
   private flashlight: THREE.SpotLight;
   private flashlightFill: THREE.PointLight;
   private flashlightTarget = new THREE.Object3D();
+  private flashlightBeamMesh: THREE.Mesh;
+  private flashlightBeamMat: THREE.MeshBasicMaterial;
 
   private world: WorldMaps;
   private sfx = new SoundEngine();
@@ -514,8 +523,13 @@ export class DeadZoneEngine {
   private flashlightOn = true;
   private nearestEnemyDist = Infinity;
   private horrorFlicker = 1;
-  private readonly flashlightBaseIntensity = 46;
-  private readonly flashlightFillBaseIntensity = 0.9;
+  private readonly flashlightBaseIntensity = 58;
+  private readonly flashlightFillBaseIntensity = 1.05;
+  private flashlightFlickerTimer = 0;
+  private flashlightFlickerDur = 0;
+  private flashlightFlickerSeed = 1.3;
+  private nextFlashlightFlickerCd = 5.5;
+  private monsterScreamCd = 4.5;
   private padVelX = 0;
   private padVelZ = 0;
   private jumpPadCd = 0;
@@ -689,6 +703,11 @@ export class DeadZoneEngine {
   private bloodPoolMat: THREE.MeshStandardMaterial | null = null;
   private readonly zombiePoseScratch = createEmptyZombiePose();
   private readonly survivorPoseScratch = createEmptySurvivorPose();
+  private readonly runShakeScratch = createEmptyRunningCameraShake();
+  private smoothRunX = 0;
+  private smoothRunY = 0;
+  private smoothRunPitch = 0;
+  private smoothRunRoll = 0;
 
   // Shared VFX geometries/materials (Tactical Crimson-Obsidian Simulation / Vector-Wireframe aesthetic)
   private readonly shellBrassGeo = new THREE.BoxGeometry(0.013, 0.013, 0.036);
@@ -1092,13 +1111,28 @@ export class DeadZoneEngine {
     this.muzzleFlashGroup.visible = false;
     this.weaponHolder.add(this.muzzleFlashGroup);
 
-    // High-contrast survival-horror halogen flashlight carving a crisp warm beam out of thick dark fog
-    this.flashlight = new THREE.SpotLight(0xf6ecd0, this.flashlightBaseIntensity, 56, Math.PI / 5.8, 0.52, 1.42);
-    this.flashlight.position.set(0.14, -0.06, -0.78);
-    this.flashlightTarget.position.set(0, -1.05, -18);
-    this.flashlightFill = new THREE.PointLight(0xd9d1ba, this.flashlightFillBaseIntensity, 9.0, 1.65);
+    // High-contrast survival-horror tactical LED flashlight slicing through thick dark horror fog
+    this.flashlight = new THREE.SpotLight(0xedf6ff, this.flashlightBaseIntensity, 64, Math.PI / 5.4, 0.56, 1.38);
+    this.flashlight.position.set(0.16, -0.08, -0.72);
+    this.flashlightTarget.position.set(0, -0.85, -18);
+    this.flashlightFill = new THREE.PointLight(0xd8e6f0, this.flashlightFillBaseIntensity, 10.5, 1.55);
     this.flashlightFill.position.set(0, -0.06, -1.65);
-    this.camera.add(this.flashlight, this.flashlightTarget, this.flashlightFill);
+    this.flashlightBeamMat = new THREE.MeshBasicMaterial({
+      color: 0xdcecf8,
+      transparent: true,
+      opacity: 0.055,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const beamGeo = new THREE.ConeGeometry(1.55, 8.8, 16, 1, true);
+    beamGeo.translate(0, -4.4, 0);
+    beamGeo.rotateX(Math.PI / 2);
+    this.flashlightBeamMesh = new THREE.Mesh(beamGeo, this.flashlightBeamMat);
+    this.flashlightBeamMesh.position.set(0.24, -0.18, -0.45);
+    this.flashlightBeamMesh.rotation.set(-0.025, 0.025, 0);
+    this.flashlightBeamMesh.frustumCulled = false;
+    this.camera.add(this.flashlight, this.flashlightTarget, this.flashlightFill, this.flashlightBeamMesh);
     this.flashlight.target = this.flashlightTarget;
 
     // Build all maps & restore saved lighting preferences
@@ -4843,8 +4877,20 @@ export class DeadZoneEngine {
     this.flashlightOn = !this.flashlightOn;
     this.flashlight.visible = this.flashlightOn;
     this.flashlightFill.visible = this.flashlightOn;
-    this.sfx.playDoor();
+    this.flashlightBeamMesh.visible = this.flashlightOn && !this.thirdPerson && !this.localDowned;
+    if (this.localSwatRig?.flashlightLens) this.localSwatRig.flashlightLens.visible = this.flashlightOn;
+    if (this.localSwatRig?.flashlightBeam) this.localSwatRig.flashlightBeam.visible = this.flashlightOn;
+    this.sfx.playFlashlightClick(this.flashlightOn);
     this.emitHud();
+  }
+
+  private triggerFlashlightFlicker(durationSec?: number): void {
+    if (!this.flashlightOn) return;
+    const dur = durationSec ?? 0.55 + Math.random() * 0.85;
+    this.flashlightFlickerDur = dur;
+    this.flashlightFlickerTimer = dur;
+    this.flashlightFlickerSeed = 0.7 + Math.random() * 11.5;
+    this.sfx.playFlashlightFlicker();
   }
 
   public setMusicEnabled(enabled: boolean): void {
@@ -11065,6 +11111,35 @@ export class DeadZoneEngine {
     this.weaponHolder.visible = !showLocalSwat;
     this.localSwatRig.group.visible = showLocalSwat;
 
+    const forwardInput = mLen > 0 ? THREE.MathUtils.clamp((mx * fwdX + mz * fwdZ) / mLen, -1, 1) : 0;
+    const strafeInput = mLen > 0 ? THREE.MathUtils.clamp((mx * rightX + mz * rightZ) / mLen, -1, 1) : 0;
+    const isLocalMoving = mLen > 0 && !this.localDowned;
+    const animHpRatio = this.maxHp > 0 ? Math.max(0, Math.min(1, this.hp / this.maxHp)) : 1;
+    if (isLocalMoving && this.onGround && !this.activeZipLine) {
+      const strideDir = forwardInput < -0.25 && !wantsSprint ? -1 : 1;
+      const strideSpeed = wantsSprint && !this.isAds ? 14.5 : this.isAds ? 7.6 : 9.8;
+      this.localSwatWalkPhase += dt * strideSpeed * strideDir;
+    }
+    const runShake = computeRunningCameraShake({
+      walkPhase: this.localSwatWalkPhase,
+      isMoving: isLocalMoving,
+      isSprinting: wantsSprint,
+      onGround: this.onGround && !this.activeZipLine,
+      isAds: this.isAds,
+      downed: this.localDowned,
+      strafeInput,
+      velY: this.velY,
+      hpRatio: animHpRatio,
+      hitFlinch: this.damageFlash,
+      elapsed,
+      out: this.runShakeScratch,
+    });
+    // Low-pass damp the running camera shake so starts, stops, and strides feel silky-smooth (mouse pitch stays instant)
+    this.smoothRunX = THREE.MathUtils.damp(this.smoothRunX, runShake.offsetX, 9.5, dt);
+    this.smoothRunY = THREE.MathUtils.damp(this.smoothRunY, runShake.offsetY, 9.5, dt);
+    this.smoothRunPitch = THREE.MathUtils.damp(this.smoothRunPitch, runShake.pitchKick, 9.5, dt);
+    this.smoothRunRoll = THREE.MathUtils.damp(this.smoothRunRoll, runShake.rollRock, 9.0, dt);
+
     if (showLocalSwat) {
       const shX = this.localDowned ? 0 : this.isAds ? 0.46 : 0.5;
       const shY = this.localDowned ? 1.55 : this.isAds ? 1.8 : 1.98;
@@ -11094,12 +11169,17 @@ export class DeadZoneEngine {
         }
       );
       const scaleDist = safeDist / Math.max(0.01, desiredDist);
+      const tpShakeScale = wantsSprint && !this.isAds ? 0.55 : 0.3;
       this.camera.position.set(
-        shX * scaleDist + shakeX,
-        1.55 + (shY - 1.55) * scaleDist - this.landingDip + shakeY,
+        shX * scaleDist + shakeX + this.smoothRunX * tpShakeScale,
+        1.55 + (shY - 1.55) * scaleDist - this.landingDip + shakeY + this.smoothRunY * tpShakeScale,
         shZ * scaleDist
       );
-      this.camera.rotation.set(this.pitch + shakeY * 0.35, 0, shakeRoll);
+      this.camera.rotation.set(
+        this.pitch + shakeY * 0.35 + this.smoothRunPitch * tpShakeScale,
+        0,
+        shakeRoll + this.smoothRunRoll * tpShakeScale
+      );
 
       // Update local SWAT Police operator mesh
       const desiredCamo = this.weaponCamos[this.currentWeapon] ?? 'default';
@@ -11124,11 +11204,6 @@ export class DeadZoneEngine {
         ? 1.48
         : 2.38;
       animateSwatNameplate(this.localSwatRig, elapsed, this.localDowned);
-      const strafeInput = mLen > 0 ? THREE.MathUtils.clamp((mx * rightX + mz * rightZ) / mLen, -1, 1) : 0;
-      const isLocalMoving = mLen > 0 && !this.localDowned;
-      if (isLocalMoving) {
-        this.localSwatWalkPhase += dt * (wantsSprint ? 13 : 9);
-      }
       computeSurvivorRigPose({
         walkPhase: this.localSwatWalkPhase,
         isMoving: isLocalMoving,
@@ -11143,34 +11218,40 @@ export class DeadZoneEngine {
         isAirborne: !this.onGround && !this.activeZipLine,
         meleeAnim: this.meleeAnim,
         strafeInput,
+        forwardInput,
+        velY: this.velY,
         landingDip: this.landingDip,
+        hitFlinch: this.damageFlash,
+        hpRatio: animHpRatio,
+        throwAnim: this.throwAnim,
+        equipAnim: this.equipAnim,
         out: this.survivorPoseScratch,
       });
       this.applySurvivorRigPose(this.localSwatRig, this.survivorPoseScratch, dt);
     } else {
-      const fpStrafe = mLen > 0 ? THREE.MathUtils.clamp((mx * rightX + mz * rightZ) / mLen, -1, 1) : 0;
-      const fpBobRate = wantsSprint ? 13.5 : 9.5;
-      const fpBobAmp = mLen > 0 && this.onGround && !this.localDowned ? (this.isAds ? 0.008 : wantsSprint ? 0.044 : 0.024) : 0;
-      const fpBobY = fpBobAmp > 0 ? Math.abs(Math.sin(elapsed * fpBobRate * 0.5)) * fpBobAmp - fpBobAmp * 0.45 : 0;
-      const fpBobX = fpBobAmp > 0 ? Math.cos(elapsed * fpBobRate * 0.5) * fpBobAmp * 0.45 : 0;
-      const targetCamRoll = -fpStrafe * (this.isAds ? 0.008 : wantsSprint ? 0.026 : 0.018) + shakeRoll;
-      this.camera.position.set(shakeX + fpBobX, 1.72 - this.landingDip + fpBobY + shakeY, 0);
+      this.camera.position.set(
+        shakeX + this.smoothRunX,
+        1.72 - this.landingDip + shakeY + this.smoothRunY,
+        0
+      );
       this.camera.rotation.set(
-        this.pitch + shakeY * 0.35,
+        this.pitch + shakeY * 0.35 + this.smoothRunPitch,
         0,
-        THREE.MathUtils.damp(this.camera.rotation.z, targetCamRoll, 14, dt)
+        shakeRoll + this.smoothRunRoll
       );
     }
     const aspect = this.camera.aspect || 1;
     const portraitFovBoost = aspect < 0.9 ? Math.min(20, (0.9 - aspect) * 44) : 0;
-    const baseFov = this.isAds ? WEAPONS[this.currentWeapon].adsFov : this.activeZipLine ? 84 : wantsSprint ? 78 : 72;
+    const baseFov =
+      (this.isAds ? WEAPONS[this.currentWeapon].adsFov : this.activeZipLine ? 84 : wantsSprint ? 79.5 : 72) +
+      (this.isAds ? 0 : runShake.fovPulse);
     const targetFov = baseFov + (this.isAds ? portraitFovBoost * 0.45 : portraitFovBoost);
-    if (Math.abs(this.camera.fov - targetFov) > 0.1) {
-      this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 14, dt);
+    if (Math.abs(this.camera.fov - targetFov) > 0.08) {
+      this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 15, dt);
       this.camera.updateProjectionMatrix();
     }
 
-    // Rich procedural weapon animations: figure-8 walk bob, sprint tilt, mouse sway, draw arc, 3-stage reload, melee bash, grenade dip, recoil & ARC-9 Railgun mechanics
+    // Rich procedural weapon animations: heavy sprint pump, stride figure-8 bob, mouse sway, draw arc, 3-stage reload, melee bash, grenade dip, recoil & ARC-9 Railgun mechanics
     const isFiring = allowLocalControl && (this.mouseDown || this.fFireDown || this.mobileFireDown);
     this.recoilOffset = Math.max(0, this.recoilOffset - dt * 0.58);
     if (!isFiring) this.sustainedRecoil = Math.max(0, this.sustainedRecoil - dt * 2.4);
@@ -11191,14 +11272,17 @@ export class DeadZoneEngine {
       this.currentWeapon === 'railgun' && this.railgunCharge > 0.05
         ? this.railgunCharge * (this.isAds ? 0.0018 : 0.0055)
         : 0;
-    const fpStrafeAmt = mLen > 0 ? THREE.MathUtils.clamp((mx * rightX + mz * rightZ) / mLen, -1, 1) : 0;
-    const airLagY = !this.onGround && !this.activeZipLine ? THREE.MathUtils.clamp(-this.velY * 0.0048, -0.048, 0.055) : 0;
-    const bobRate = wantsSprint ? 13.5 : 9.5;
-    const bobAmp = mLen > 0 && this.onGround ? (this.isAds ? 0.0018 : wantsSprint ? 0.024 : 0.013) : 0;
-    const bobX = Math.cos(elapsed * bobRate * 0.5) * bobAmp * 1.15;
-    const bobY = Math.abs(Math.sin(elapsed * bobRate * 0.5)) * bobAmp - bobAmp * 0.5;
-    const idleBreathX = Math.cos(elapsed * 1.15) * (this.isAds ? 0.00035 : 0.0022);
-    const idleBreath = Math.sin(elapsed * 2.2) * (this.isAds ? 0.0005 : 0.0032);
+    const fpStrafeAmt = strafeInput;
+    const airLagY = !this.onGround && !this.activeZipLine ? THREE.MathUtils.clamp(-this.velY * 0.0056, -0.058, 0.065) : 0;
+    const wpStride = Math.sin(this.localSwatWalkPhase);
+    const wpCos = Math.cos(this.localSwatWalkPhase);
+    const wpSmoothBob = -Math.cos(this.localSwatWalkPhase * 2);
+    const bobAmp = isLocalMoving && this.onGround && !this.activeZipLine ? (this.isAds ? 0.0018 : wantsSprint ? 0.032 : 0.014) : 0;
+    const bobX = wpCos * bobAmp * (wantsSprint ? 1.15 : 1.05);
+    const bobY = wpSmoothBob * bobAmp * 0.65;
+    const injuredAmp = animHpRatio < 0.4 ? 1 + (0.4 - animHpRatio) * 2.5 : 1;
+    const idleBreathX = Math.cos(elapsed * 1.15 * injuredAmp) * (this.isAds ? 0.00035 : 0.0024 * injuredAmp);
+    const idleBreath = Math.sin(elapsed * 2.2 * injuredAmp) * (this.isAds ? 0.0005 : 0.0036 * injuredAmp);
     const swayMult = this.isAds ? 0.22 : 1.0;
 
     // 3-stage tactical reload curve (dip/cant -> mag seat bump -> rack kick)
@@ -11235,8 +11319,8 @@ export class DeadZoneEngine {
 
     // Weapon draw arc & grenade toss dip
     const eqSmooth = this.equipAnim * this.equipAnim;
-    const throwDip = Math.sin(this.throwAnim * Math.PI) * 0.14;
-    const sprintTilt = wantsSprint && !this.isReloading && this.meleeAnim <= 0 && this.inspectAnim <= 0 ? 1 : 0;
+    const throwDip = Math.sin(this.throwAnim * Math.PI) * 0.16;
+    const sprintTilt = isLocalMoving && wantsSprint && !this.isAds && !this.isReloading && this.meleeAnim <= 0 && this.inspectAnim <= 0 ? 1 : 0;
 
     // 3D Weapon Inspect showcase curve (lifts weapon center-screen, rotates to show both profiles & top sight)
     let inspLift = 0;
@@ -11262,10 +11346,10 @@ export class DeadZoneEngine {
       (this.isAds ? adsSightX : 0.24) +
       bobX +
       idleBreathX -
-      fpStrafeAmt * (this.isAds ? 0.004 : 0.016) +
+      fpStrafeAmt * (this.isAds ? 0.004 : 0.018) +
       this.weaponSwayX * swayMult +
       meleeOffX +
-      sprintTilt * -0.05 +
+      sprintTilt * -0.075 +
       (Math.random() - 0.5) * chargeShake;
     const baseWY =
       (this.isAds ? adsSightY : -0.22) +
@@ -11273,13 +11357,17 @@ export class DeadZoneEngine {
       idleBreath +
       airLagY * (this.isAds ? 0.3 : 1.0) +
       this.weaponSwayY * swayMult -
-      this.landingDip * (this.isAds ? 0.2 : 0.52) -
-      eqSmooth * 0.24 -
+      this.landingDip * (this.isAds ? 0.22 : 0.6) -
+      eqSmooth * 0.26 -
       throwDip +
       rldOffY -
-      sprintTilt * 0.03 +
+      sprintTilt * 0.055 +
       (Math.random() - 0.5) * chargeShake;
-    const baseWZ = (this.isAds ? adsSightZ : -0.42) + this.recoilOffset * (this.isAds ? 0.82 : 1.12) + meleeOffZ;
+    const baseWZ =
+      (this.isAds ? adsSightZ : -0.42) +
+      this.recoilOffset * (this.isAds ? 0.82 : 1.15) +
+      sprintTilt * (0.04 + Math.abs(wpStride) * 0.03) +
+      meleeOffZ;
 
     const targetWX = THREE.MathUtils.lerp(baseWX, 0.02, inspLift);
     const targetWY = THREE.MathUtils.lerp(baseWY, -0.07 + idleBreath, inspLift);
@@ -11292,18 +11380,23 @@ export class DeadZoneEngine {
 
     const targetRotX =
       (this.isReloading ? rldRotX : this.recoilOffset * (this.isAds ? 0.82 : 1.72)) +
-      airLagY * (this.isAds ? 0.8 : 2.2) -
-      eqSmooth * 0.65 -
-      throwDip * 2.2 -
-      sprintTilt * 0.16 +
+      airLagY * (this.isAds ? 0.8 : 2.5) -
+      eqSmooth * 0.68 -
+      throwDip * 2.4 -
+      sprintTilt * (0.2 + wpSmoothBob * 0.055) +
+      this.damageFlash * 0.14 +
       inspRotX;
-    const targetRotY = meleeRotY + sprintTilt * 0.38 - this.weaponSwayX * (this.isAds ? 0.35 : 2.2) + inspRotY;
+    const targetRotY =
+      meleeRotY +
+      sprintTilt * (0.46 + wpStride * 0.09) -
+      this.weaponSwayX * (this.isAds ? 0.35 : 2.2) +
+      inspRotY;
     const targetRotZ =
       rldRotZ +
       meleeRotZ -
-      eqSmooth * 0.32 +
-      sprintTilt * 0.22 -
-      fpStrafeAmt * (this.isAds ? 0.016 : 0.062) +
+      eqSmooth * 0.34 +
+      sprintTilt * (0.26 + wpCos * 0.09) -
+      fpStrafeAmt * (this.isAds ? 0.018 : 0.064) +
       this.recoilOffset * Math.sin(elapsed * 42) * (this.isAds ? 0.12 : 0.28) -
       this.weaponSwayX * (this.isAds ? 0.25 : 1.6) +
       inspRotZ;
@@ -11518,11 +11611,97 @@ export class DeadZoneEngine {
     const nearestDist = Number.isFinite(closestSq) ? Math.sqrt(closestSq) : Infinity;
     this.nearestEnemyDist = nearestDist;
     const hpRatio = this.maxHp > 0 ? this.hp / this.maxHp : 1;
-    this.horrorFlicker = computeFlashlightHorrorFlicker(elapsed, nearestDist, hpRatio);
+
+    // Periodic & proximity-triggered survival-horror flashlight sputter/flicker bursts
+    if (this.screen === 'playing' && !timeFrozen && this.flashlightOn) {
+      if (this.flashlightFlickerTimer > 0) {
+        this.flashlightFlickerTimer = Math.max(0, this.flashlightFlickerTimer - dt);
+      } else {
+        const threatRate = nearestDist < 12 ? 2.1 : nearestDist < 22 ? 1.4 : 1.0;
+        this.nextFlashlightFlickerCd -= dt * threatRate;
+        if (this.nextFlashlightFlickerCd <= 0) {
+          this.triggerFlashlightFlicker(0.5 + Math.random() * 0.85);
+          this.nextFlashlightFlickerCd = 6.5 + Math.random() * 9.5;
+        }
+      }
+    } else if (!this.flashlightOn) {
+      this.flashlightFlickerTimer = 0;
+    }
+
+    const baseHorrorFlicker = computeFlashlightHorrorFlicker(elapsed, nearestDist, hpRatio);
+    const sputterMult =
+      this.flashlightFlickerTimer > 0
+        ? evaluateFlashlightSputterBurst(this.flashlightFlickerTimer, this.flashlightFlickerDur, this.flashlightFlickerSeed)
+        : 1.0;
+    this.horrorFlicker = Math.min(baseHorrorFlicker, sputterMult);
+
     if (this.flashlightOn) {
       this.flashlight.intensity = this.flashlightBaseIntensity * this.horrorFlicker;
-      this.flashlightFill.intensity = this.flashlightFillBaseIntensity * (0.65 + 0.35 * this.horrorFlicker);
+      this.flashlightFill.intensity = this.flashlightFillBaseIntensity * (0.28 + 0.72 * this.horrorFlicker);
+      this.flashlightBeamMesh.visible = !showLocalSwat && this.screen === 'playing';
+      this.flashlightBeamMat.opacity = 0.055 * this.horrorFlicker;
+    } else {
+      this.flashlightBeamMesh.visible = false;
     }
+    if (this.localSwatRig.flashlightLens) {
+      this.localSwatRig.flashlightLens.visible = this.flashlightOn;
+      const lensMat = this.localSwatRig.flashlightLens.material as THREE.MeshBasicMaterial;
+      lensMat.opacity = this.flashlightOn ? 0.2 + 0.8 * this.horrorFlicker : 0;
+    }
+    if (this.localSwatRig.flashlightBeam) {
+      this.localSwatRig.flashlightBeam.visible = this.flashlightOn && showLocalSwat && !this.localDowned;
+      const beamMat = this.localSwatRig.flashlightBeam.material as THREE.MeshBasicMaterial;
+      beamMat.opacity = 0.11 * this.horrorFlicker;
+    }
+
+    // Periodic Horror Monster Scream Director: monsters shriek/roar in the dark and spook the flashlight
+    if (this.screen === 'playing' && !timeFrozen && this.zombies.length > 0) {
+      this.monsterScreamCd -= dt;
+      if (this.monsterScreamCd <= 0) {
+        this.monsterScreamCd = Math.max(4.5, 7.2 + Math.random() * 7.8 - Math.min(2.2, this.wave * 0.14));
+        let chosen: ZombieEntity | null = null;
+        let bestScore = -1;
+        for (let i = 0; i < this.zombies.length; i++) {
+          const z = this.zombies[i];
+          if (z.hp <= 0 || z.empStunTimer > 0) continue;
+          const d = Math.hypot(z.rig.group.position.x - pX, z.rig.group.position.z - pZ);
+          if (d > 42) continue;
+          const typeWeight =
+            z.isBoss
+              ? 1.5
+              : z.typeKey === 'sprinter' || z.typeKey === 'leaper' || z.typeKey === 'healer'
+                ? 1.25
+                : 0.95;
+          const proxWeight = Math.max(0.15, 1.35 - d / 36);
+          const score = typeWeight * proxWeight * (0.45 + Math.random() * 0.9);
+          if (score > bestScore) {
+            bestScore = score;
+            chosen = z;
+          }
+        }
+        if (chosen) {
+          const d = Math.hypot(chosen.rig.group.position.x - pX, chosen.rig.group.position.z - pZ);
+          const distRatio = Math.max(0, Math.min(1, d / 38));
+          const variant: 'shriek' | 'roar' | 'banshee' | 'rasp' =
+            chosen.isBoss || chosen.typeKey === 'tank'
+              ? 'roar'
+              : chosen.typeKey === 'healer' || chosen.typeKey === 'spitter'
+                ? 'banshee'
+                : chosen.typeKey === 'sprinter' || chosen.typeKey === 'leaper'
+                  ? 'shriek'
+                  : 'rasp';
+          chosen.screamTimer = 1.15;
+          this.sfx.playMonsterScream(variant, distRatio);
+          if (d < 22 && Math.random() < 0.72) {
+            this.triggerFlashlightFlicker(0.65 + Math.random() * 0.65);
+          }
+          if (d < 12) {
+            this.cameraShake = Math.max(this.cameraShake, 0.24 * (1 - d / 14));
+          }
+        }
+      }
+    }
+
     this.sfx.updateHorrorAmbience(dt, {
       active: this.screen === 'playing' && !this.localDowned,
       hpRatio,
@@ -11965,6 +12144,15 @@ export class DeadZoneEngine {
       const spd = z.slowTimer > 0 ? z.speed * 0.45 : z.speed;
       z.walkPhase += dt * spd * (z.typeKey === 'sprinter' || z.typeKey === 'leaper' ? 2.65 : 2.15);
       computeZombieHorrorPose(z.typeKey, z.walkPhase, z.attackAnim, z.flinchTimer, z.id, z.isBoss, this.zombiePoseScratch);
+      if (z.screamTimer && z.screamTimer > 0) {
+        z.screamTimer = Math.max(0, z.screamTimer - dt);
+        const sc = Math.sin(Math.min(1, z.screamTimer / 1.15) * Math.PI);
+        this.zombiePoseScratch.headPitch -= sc * 0.44;
+        this.zombiePoseScratch.headYaw += Math.sin(z.screamTimer * 44) * sc * 0.16;
+        this.zombiePoseScratch.jawAngle += sc * 0.62;
+        this.zombiePoseScratch.leftArmPitch -= sc * 0.42;
+        this.zombiePoseScratch.rightArmPitch -= sc * 0.42;
+      }
       this.applyZombiePoseToRig(z.rig, this.zombiePoseScratch);
 
       if (z.rig.glowSacs.length > 0) {
@@ -12508,6 +12696,15 @@ export class DeadZoneEngine {
       // Articulated horror undead animations: torso hunch/twist, snapping jaw, claw curls, limp/sprint knees, head twitch
       z.walkPhase += dt * spd * (z.typeKey === 'sprinter' || z.typeKey === 'leaper' ? 2.65 : 2.15);
       computeZombieHorrorPose(z.typeKey, z.walkPhase, z.attackAnim, z.flinchTimer, z.id, z.isBoss, this.zombiePoseScratch);
+      if (z.screamTimer && z.screamTimer > 0) {
+        z.screamTimer = Math.max(0, z.screamTimer - dt);
+        const sc = Math.sin(Math.min(1, z.screamTimer / 1.15) * Math.PI);
+        this.zombiePoseScratch.headPitch -= sc * 0.44;
+        this.zombiePoseScratch.headYaw += Math.sin(z.screamTimer * 44) * sc * 0.16;
+        this.zombiePoseScratch.jawAngle += sc * 0.62;
+        this.zombiePoseScratch.leftArmPitch -= sc * 0.42;
+        this.zombiePoseScratch.rightArmPitch -= sc * 0.42;
+      }
       this.applyZombiePoseToRig(z.rig, this.zombiePoseScratch);
 
       if (z.rig.glowSacs.length > 0) {

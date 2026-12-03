@@ -7,6 +7,7 @@ import {
   computeLowHpPanicMetrics,
   computeProximityStaticIntensity,
   computeSconceFlicker,
+  evaluateFlashlightSputterBurst,
   isMemeWeaponId,
 } from './horrorAtmosphere';
 import { WEAPON_ORDER } from './config';
@@ -56,6 +57,20 @@ test('sconce flicker and flashlight horror flicker remain bounded and never go p
     assert.ok(beam >= 0.5 && beam <= 1.0, `flashlight flicker out of range: ${beam}`);
   }
   assert.equal(computeFlashlightHorrorFlicker(5.0, 25.0, 1.0), 1.0);
+});
+
+test('flashlight sputter burst drops dramatically during failure windows and recovers to 1.0 when finished', () => {
+  assert.equal(evaluateFlashlightSputterBurst(0, 0.9, 1.2), 1.0);
+  let minVal = 1.0;
+  let maxVal = 0.0;
+  for (let i = 1; i < 40; i++) {
+    const val = evaluateFlashlightSputterBurst((i / 40) * 0.9, 0.9, 2.3);
+    assert.ok(val >= 0.04 && val <= 1.0, `sputter out of bounds: ${val}`);
+    if (val < minVal) minVal = val;
+    if (val > maxVal) maxVal = val;
+  }
+  assert.ok(minVal < 0.2, `expected dramatic dark flicker dip, got min=${minVal}`);
+  assert.ok(maxVal > 0.5, `expected filament recovery flare, got max=${maxVal}`);
 });
 
 test('meme weapon filter isolates strictly the 4 silly weapons while keeping 11 firearms gritty horror', () => {

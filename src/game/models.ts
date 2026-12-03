@@ -137,6 +137,8 @@ export interface SwatPlayerRig {
   vestMesh: THREE.Group;
   weaponAnchor: THREE.Group;
   muzzleFlash: THREE.Mesh;
+  flashlightLens?: THREE.Mesh;
+  flashlightBeam?: THREE.Mesh;
   beacon: THREE.Mesh;
   nameSprite: THREE.Sprite;
   hpBarBg: THREE.Mesh;
@@ -4863,6 +4865,34 @@ function createAdminSovereignMesh(callsign: string, badgeHex: number, showTag: b
   muzzleFlash.visible = false;
   upperBody.add(muzzleFlash);
 
+  // 6b. Shoulder-Mounted Tactical Survival Flashlight (glowing LED lens + soft volumetric fog beam)
+  const admFlashBody = new THREE.Mesh(geoCyl(0.024, 0.022, 0.14, 8), matDarkBoot);
+  admFlashBody.rotation.x = Math.PI / 2;
+  admFlashBody.position.set(-0.21, 0.45, 0.22);
+  const admFlashBezel = new THREE.Mesh(geoCyl(0.032, 0.025, 0.036, 8), matForgedIron);
+  admFlashBezel.rotation.x = Math.PI / 2;
+  admFlashBezel.position.set(-0.21, 0.45, 0.295);
+  const admFlashLens = new THREE.Mesh(
+    geoCyl(0.027, 0.027, 0.012, 8),
+    new THREE.MeshBasicMaterial({ color: 0xedf6ff, transparent: true, opacity: 0.95 })
+  );
+  admFlashLens.rotation.x = Math.PI / 2;
+  admFlashLens.position.set(-0.21, 0.45, 0.312);
+  const admFlashBeam = new THREE.Mesh(
+    geoCone(0.95, 5.2, 12),
+    new THREE.MeshBasicMaterial({
+      color: 0xdcebf6,
+      transparent: true,
+      opacity: 0.11,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
+  admFlashBeam.rotation.x = -Math.PI / 2;
+  admFlashBeam.position.set(-0.21, 0.43, 2.92);
+  upperBody.add(admFlashBody, admFlashBezel, admFlashLens, admFlashBeam);
+
   // 7. Signature Admin Ground Aura Ring
   const groundAura = new THREE.Group();
   groundAura.position.y = 0.026;
@@ -4948,6 +4978,8 @@ function createAdminSovereignMesh(callsign: string, badgeHex: number, showTag: b
     vestMesh,
     weaponAnchor,
     muzzleFlash,
+    admFlashLens,
+    admFlashBeam,
     reactorGroup,
     haloGroup,
     holoCrown,
@@ -4989,6 +5021,8 @@ function createAdminSovereignMesh(callsign: string, badgeHex: number, showTag: b
     vestMesh,
     weaponAnchor,
     muzzleFlash,
+    flashlightLens: admFlashLens,
+    flashlightBeam: admFlashBeam,
     beacon,
     nameSprite,
     hpBarBg,
@@ -5219,7 +5253,33 @@ export function createSwatPlayerMesh(callsign: string, badgeHex: number, showTag
     upperBody.add(pouch);
   }
   const shoulderMic = box(0.04, 0.068, 0.032, matLeatherDark, -0.17, 0.435, 0.185);
-  upperBody.add(chestStrap, strapBuckle, shoulderMic);
+  // Clipped tactical chest/shoulder flashlight with anodized barrel, glowing lens & volumetric fog beam
+  const survFlashBody = new THREE.Mesh(geoCyl(0.023, 0.021, 0.145, 8), matLeatherDark);
+  survFlashBody.rotation.x = Math.PI / 2;
+  survFlashBody.position.set(-0.205, 0.435, 0.215);
+  const survFlashBezel = new THREE.Mesh(geoCyl(0.031, 0.024, 0.036, 8), matSteelTag);
+  survFlashBezel.rotation.x = Math.PI / 2;
+  survFlashBezel.position.set(-0.205, 0.435, 0.292);
+  const survFlashLens = new THREE.Mesh(
+    geoCyl(0.026, 0.026, 0.012, 8),
+    new THREE.MeshBasicMaterial({ color: 0xedf6ff, transparent: true, opacity: 0.95 })
+  );
+  survFlashLens.rotation.x = Math.PI / 2;
+  survFlashLens.position.set(-0.205, 0.435, 0.31);
+  const survFlashBeam = new THREE.Mesh(
+    geoCone(0.95, 5.2, 12),
+    new THREE.MeshBasicMaterial({
+      color: 0xdcebf6,
+      transparent: true,
+      opacity: 0.11,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
+  survFlashBeam.rotation.x = -Math.PI / 2;
+  survFlashBeam.position.set(-0.205, 0.415, 2.91);
+  upperBody.add(chestStrap, strapBuckle, shoulderMic, survFlashBody, survFlashBezel, survFlashLens, survFlashBeam);
 
   // Survival Canvas Backpack: Bedroll, Med-Pouch with Crimson Cross & Strapped Rusted Crowbar
   const pack = box(0.27, 0.31, 0.15, matJacket, 0, 0.22, -0.245);
@@ -5384,6 +5444,8 @@ export function createSwatPlayerMesh(callsign: string, badgeHex: number, showTag
     vestMesh,
     weaponAnchor,
     muzzleFlash,
+    survFlashLens,
+    survFlashBeam,
   ]);
   const survDynSlots = new Map<THREE.Material, string>([[matSquadAccent, 'badge']]);
   const survDynLookup: Record<string, THREE.Material> = { badge: matSquadAccent };
@@ -5415,6 +5477,8 @@ export function createSwatPlayerMesh(callsign: string, badgeHex: number, showTag
     vestMesh,
     weaponAnchor,
     muzzleFlash,
+    flashlightLens: survFlashLens,
+    flashlightBeam: survFlashBeam,
     beacon,
     nameSprite,
     hpBarBg,
