@@ -143,7 +143,7 @@ import {
   estimateJitterSafeVelocity,
   shouldFlushWorldSnapshot,
 } from './netSyncUtils';
-import { SoundEngine } from './sound';
+import { ExplosionSoundKind, SoundEngine } from './sound';
 import { BLOOM_TEXTURES, createBloomHalo, getBloodPoolTexture } from './textures';
 import {
   computeRunningCameraShake,
@@ -3389,7 +3389,7 @@ export class DeadZoneEngine {
     }
     this.isAds = false;
     this.inspectAnim = 1.0;
-    this.sfx.playDoor();
+    this.sfx.playWeaponDraw(this.currentWeapon);
     this.emitHud();
   }
 
@@ -4011,10 +4011,11 @@ export class DeadZoneEngine {
             0x7e22ce,
           ];
           d.panelMat.color.setHex(colors[d.level - 1] || 0x7e22ce);
-          this.sfx.playDoor();
+          this.sfx.playDoor('lock');
         } else {
           d.isOpen = !d.isOpen;
-          this.sfx.playDoor();
+          d.swingVel = d.isOpen ? 2.8 : -3.4;
+          this.sfx.playDoor(d.isOpen ? 'open' : 'close');
         }
       }
       this.flowUpdateAccum = 99;
@@ -4620,7 +4621,7 @@ export class DeadZoneEngine {
           d.swingVel = d.brokenSwingDir * 13.5;
           this.spawnParticles(this.tmpV6.set(d.cx, 1.5, d.cz), 0x78350f, 12);
           this.spawnParticles(this.tmpV6.set(d.cx, 1.5, d.cz), 0xfef08a, 4);
-          this.sfx.playExplosion(0.45);
+          this.sfx.playDoor('breach');
           this.showToast(`${d.name} Door Breached!`);
         } else if (wasBroken && !ds.broken) {
           d.panel.visible = true;
@@ -5306,7 +5307,7 @@ export class DeadZoneEngine {
     if (!this.equippedHotbar.includes(this.currentWeapon)) {
       this.equipWeapon(this.equippedHotbar[0], true);
     }
-    this.sfx.playDoor();
+    this.sfx.playDoor('click');
     this.emitHud();
   }
 
@@ -5322,14 +5323,14 @@ export class DeadZoneEngine {
     if (!this.equippedHotbar.includes(this.currentWeapon)) {
       this.equipWeapon(this.equippedHotbar[0], true);
     }
-    this.sfx.playDoor();
+    this.sfx.playDoor('click');
     this.emitHud();
   }
 
   public swapHotbarPositions(fromIndex: number, toIndex: number): void {
     const next = swapHotbarSlots(this.equippedHotbar, fromIndex, toIndex);
     this.equippedHotbar = next;
-    this.sfx.playDoor();
+    this.sfx.playDoor('click');
     this.emitHud();
   }
 
@@ -5338,7 +5339,7 @@ export class DeadZoneEngine {
     if (!this.equippedHotbar.includes(this.currentWeapon)) {
       this.equipWeapon(this.equippedHotbar[0], true);
     }
-    this.sfx.playDoor();
+    this.sfx.playDoor('click');
     this.emitHud();
   }
 
@@ -5402,7 +5403,7 @@ export class DeadZoneEngine {
       this.sfx.playPowerup();
       this.showToast(`Unlocked & equipped ${cfg.name} on ${WEAPONS[wId].shortName}!`);
     } else {
-      this.sfx.playDoor();
+      this.sfx.playDoor('click');
       this.showToast(`${cfg.name} applied to ${WEAPONS[wId].shortName}`);
     }
     this.weaponCamos[wId] = camoId;
@@ -6296,7 +6297,7 @@ export class DeadZoneEngine {
     }
     this.flowUpdateAccum = 99;
     if (this.isCoopHost()) this.sendWorldSnapshot();
-    this.sfx.playDoor();
+    this.sfx.playDoor('lock');
     this.showToast('All Sector Doors Rebuilt & Reinforced Lv.5!');
     this.emitHud();
   }
@@ -6382,7 +6383,7 @@ export class DeadZoneEngine {
           d.panelMat.color.setHex(0x7e22ce);
         }
         this.flowUpdateAccum = 99;
-        this.sfx.playDoor();
+        this.sfx.playDoor('lock');
         this.showToast(`Admin ${adminName} reinforced all doors to Lv.5!`, 2.6);
         break;
       }
@@ -6903,6 +6904,7 @@ export class DeadZoneEngine {
     }
     this.currentWeapon = id;
     this.isReloading = false;
+    this.sfx.cancelReload();
     this.inspectAnim = 0;
     this.railgunCharge = 0;
     this.wasChargingRail = false;
@@ -6915,7 +6917,7 @@ export class DeadZoneEngine {
     this.flashlight.position.set(0.038, -0.015, railZ);
     this.flashlightBeamMesh.position.set(0.038, -0.015, railZ - 0.06);
     this.equipAnim = silent ? 0 : 1.0;
-    if (!silent) this.sfx.playDoor();
+    if (!silent) this.sfx.playWeaponDraw(id);
     if (this.isCoopActive()) this.sendLocalNetState(false, true);
     this.emitHud();
   }
@@ -6960,7 +6962,7 @@ export class DeadZoneEngine {
     } else if (this.currentWeapon === 'jupiter2011') {
       this.sfx.playJupiterReload();
     } else {
-      this.sfx.playReload();
+      this.sfx.playReload(this.currentWeapon, stats.reloadTime);
     }
     if (this.isCoopActive()) this.sendLocalNetState(false, true);
   }
@@ -7089,7 +7091,7 @@ export class DeadZoneEngine {
     }
 
     if (replenished) {
-      this.sfx.playReload();
+      this.sfx.playWeaponDraw(this.currentWeapon);
       this.showBanner('TEAM AMMO RESTOCK', `${buyerName} bought ammo! Restocked to 50% max capacity.`, 'emerald');
     } else {
       this.showToast(`${buyerName} bought ammo (your weapons were already >50% capacity)`, 2.5);
@@ -8084,7 +8086,7 @@ export class DeadZoneEngine {
         empStun: true,
       });
     } else {
-      this.triggerExplosion(pPos, 24, dmg, PROJECTILE_SIM_VFX.empBeamHex, true, true);
+      this.triggerExplosion(pPos, 24, dmg, PROJECTILE_SIM_VFX.empBeamHex, true, true, false, false, undefined, 'emp');
       for (const z of this.zombies) {
         if (z.rig.group.position.distanceTo(pPos) <= 24) {
           z.empStunTimer = z.isBoss ? 2.5 : 5.0;
@@ -8156,7 +8158,7 @@ export class DeadZoneEngine {
         if (this.isCoopActive()) {
           this.net.send({ type: 'deploy:removed', id: removed.id, kind: 'turret' });
         }
-        this.sfx.playDoor();
+        this.sfx.playDoor('click');
         this.showToast('Packed up Auto-Turret!');
         this.emitHud();
         return;
@@ -8178,7 +8180,7 @@ export class DeadZoneEngine {
         if (this.isCoopActive()) {
           this.net.send({ type: 'deploy:removed', id: removed.id, kind: 'healingTurret' });
         }
-        this.sfx.playDoor();
+        this.sfx.playDoor('click');
         this.showToast('Packed up Healing Turret!');
         this.emitHud();
         return;
@@ -8244,7 +8246,7 @@ export class DeadZoneEngine {
       if (this.isCoopActive()) {
         this.net.send({ type: 'deploy:placed', id, kind: 'mine', x: pos.x, z: pos.z, mapStage: this.mapStage });
       }
-      this.sfx.playDoor();
+      this.sfx.playDoor('click');
       this.showToast('C4 Proximity Mine Armed!');
     } else if (this.deployPreview === 'turret' && (infAmmo || this.turretsOwned > 0)) {
       if (!infAmmo) this.turretsOwned -= 1;
@@ -8269,7 +8271,7 @@ export class DeadZoneEngine {
       if (this.isCoopActive()) {
         this.net.send({ type: 'deploy:placed', id, kind: 'turret', x: pos.x, z: pos.z, mapStage: this.mapStage });
       }
-      this.sfx.playDoor();
+      this.sfx.playDoor('click');
       this.showToast('Auto-Turret Online!');
     } else if (this.deployPreview === 'healingTurret' && (infAmmo || this.healingTurretsOwned > 0)) {
       if (!infAmmo) this.healingTurretsOwned -= 1;
@@ -8423,7 +8425,7 @@ export class DeadZoneEngine {
         }
       }
     } else {
-      this.triggerExplosion(center, radius, dmg, 0xf97316, true, true, false, false);
+      this.triggerExplosion(center, radius, dmg, 0xf97316, true, true, false, false, undefined, 'barrel');
     }
     this.showToast('FUEL BARREL DETONATED!');
   }
@@ -8585,7 +8587,7 @@ export class DeadZoneEngine {
       if (this.credits < cost) return this.showToast(`Need $${cost} to rebuild door`);
       this.credits -= cost;
       if (this.isCoopClient()) {
-        this.sfx.playDoor();
+        this.sfx.playDoor('lock');
         this.net.send({ type: 'door:action', doorIdx, action: 'toggle' });
         this.emitHud();
         return;
@@ -8605,16 +8607,19 @@ export class DeadZoneEngine {
         0x7e22ce,
       ];
       d.panelMat.color.setHex(colors[d.level - 1] || 0x7e22ce);
-      this.sfx.playDoor();
+      this.sfx.playDoor('lock');
       this.showToast(`Rebuilt ${d.name} Door!`);
     } else {
       if (this.isCoopClient()) {
-        this.sfx.playDoor();
+        this.sfx.playDoor(d.isOpen ? 'close' : 'open');
         this.net.send({ type: 'door:action', doorIdx, action: 'toggle' });
         return;
       }
       d.isOpen = !d.isOpen;
-      this.sfx.playDoor();
+      d.swingVel = d.isOpen ? 2.8 : -3.4;
+      this.sfx.playDoor(d.isOpen ? 'open' : 'close');
+      // Subtle rusted iron & concrete dust puff when heavy bulkhead door swings/slams
+      this.spawnParticles(this.tmpV6.set(d.cx, 1.4, d.cz), 0x57534e, d.isOpen ? 4 : 7);
     }
     this.flowUpdateAccum = 99;
     if (this.isCoopHost()) this.sendWorldSnapshot();
@@ -9626,18 +9631,36 @@ export class DeadZoneEngine {
     return 1;
   }
 
-  private triggerExplosionVisualsOnly(pos: THREE.Vector3, radius: number, colorHex: number): void {
-    this.sfx.playExplosion(radius / 8);
+  private triggerExplosionVisualsOnly(
+    pos: THREE.Vector3,
+    radius: number,
+    colorHex: number,
+    kind?: ExplosionSoundKind
+  ): void {
+    const resolvedKind: ExplosionSoundKind =
+      kind ??
+      (colorHex === PROJECTILE_SIM_VFX.empBeamHex
+        ? 'emp'
+        : radius >= 10.5
+          ? 'rpg'
+          : 'frag');
+    this.sfx.playExplosion(radius / 8, resolvedKind);
     const distToPlayer = pos.distanceTo(this.playerPivot.position);
-    if (distToPlayer < radius * 3.2) {
-      this.addCameraShake((1 - distToPlayer / (radius * 3.2)) * Math.min(0.55, radius * 0.045));
+    if (distToPlayer < radius * 3.5) {
+      this.addCameraShake((1 - distToPlayer / (radius * 3.5)) * Math.min(0.55, radius * 0.048));
     }
+
+    const isEmp = resolvedKind === 'emp';
+    const flameOuterHex = isEmp ? colorHex : 0xff5a14;
+    const flameInnerHex = isEmp ? 0x93c5fd : 0xb91c1c;
+
+    // 1. Brief blinding incandescent ignition flash core (0.15s)
     const core = new THREE.Mesh(
       this.explosionCoreGeo,
       new THREE.MeshBasicMaterial({
-        color: 0xfdeaea,
+        color: isEmp ? 0xe0f2fe : 0xfff6e5,
         transparent: true,
-        opacity: 0.96,
+        opacity: 0.98,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         toneMapped: false,
@@ -9647,93 +9670,117 @@ export class DeadZoneEngine {
     this.scene.add(core);
     this.fxList.push({
       mesh: core,
-      life: 0.22,
-      maxLife: 0.22,
-      grow: radius * 0.74,
+      life: 0.16,
+      maxLife: 0.16,
+      grow: radius * 0.62,
       fade: true,
       easeOut: true,
-      spinVel: new THREE.Vector3(4, 5, 3),
     });
 
-    const orbGroup = new THREE.Group();
-    orbGroup.position.copy(pos);
-    const orb = new THREE.Mesh(
+    // 2. Turbulent expanding incandescent fireball (no sci-fi wireframe!)
+    const fireball = new THREE.Mesh(
       this.explosionOrbGeo,
       new THREE.MeshBasicMaterial({
-        color: colorHex,
+        color: flameOuterHex,
         transparent: true,
-        opacity: 0.56,
+        opacity: 0.72,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         toneMapped: false,
       })
     );
-    const orbWire = new THREE.LineSegments(
-      this.explosionOrbWireGeo,
-      new THREE.LineBasicMaterial({
-        color: 0xfdeaea,
-        transparent: true,
-        opacity: 0.92,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        toneMapped: false,
-      })
-    );
-    orbWire.scale.setScalar(1.05);
-    orbGroup.add(orb, orbWire);
-    this.scene.add(orbGroup);
+    fireball.position.set(pos.x, pos.y + 0.25, pos.z);
+    this.scene.add(fireball);
     this.fxList.push({
-      mesh: orbGroup,
-      life: 0.44,
-      maxLife: 0.44,
-      grow: radius * 1.08,
+      mesh: fireball,
+      life: 0.38,
+      maxLife: 0.38,
+      grow: radius * 0.92,
       fade: true,
       easeOut: true,
-      spinVel: new THREE.Vector3(1.8, 2.4, 1.4),
+      vel: new THREE.Vector3(0, 1.9, 0),
+      spinVel: new THREE.Vector3(1.6, 2.2, 1.3),
     });
 
+    // 3. Secondary rising crimson/ember inner flame plume
+    const innerPlume = new THREE.Mesh(
+      this.smokeGeo,
+      new THREE.MeshBasicMaterial({
+        color: flameInnerHex,
+        transparent: true,
+        opacity: 0.58,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      })
+    );
+    innerPlume.position.set(pos.x, pos.y + 0.45, pos.z);
+    this.scene.add(innerPlume);
+    this.fxList.push({
+      mesh: innerPlume,
+      life: 0.5,
+      maxLife: 0.5,
+      grow: radius * 0.85,
+      fade: true,
+      easeOut: true,
+      vel: new THREE.Vector3(0, 3.4, 0),
+      spinVel: new THREE.Vector3(2.4, 1.8, 2.1),
+    });
+
+    // 4. Supersonic ground overpressure / dust shockwave ring
     const ring = new THREE.Mesh(
       this.explosionRingGeo,
       new THREE.MeshBasicMaterial({
-        color: colorHex,
+        color: isEmp ? colorHex : 0xd6c7b2,
         transparent: true,
-        opacity: 0.92,
-        blending: THREE.AdditiveBlending,
+        opacity: isEmp ? 0.88 : 0.62,
+        blending: isEmp ? THREE.AdditiveBlending : THREE.NormalBlending,
         depthWrite: false,
-        toneMapped: false,
+        toneMapped: !isEmp,
       })
     );
     ring.rotation.x = Math.PI / 2;
-    ring.position.set(pos.x, Math.max(0.2, pos.y), pos.z);
+    ring.position.set(pos.x, Math.max(0.14, Math.min(pos.y, 0.45)), pos.z);
     this.scene.add(ring);
-    this.fxList.push({ mesh: ring, life: 0.46, maxLife: 0.46, grow: radius * 1.28, fade: true, easeOut: true });
+    this.fxList.push({ mesh: ring, life: 0.42, maxLife: 0.42, grow: radius * 1.42, fade: true, easeOut: true });
 
-    for (let s = 0; s < 4; s++) {
+    // 5. Billowing dark charcoal soot & concrete dust plumes rising on blast thermal updraft
+    const smokeCount = radius >= 9 ? 6 : 4;
+    for (let s = 0; s < smokeCount; s++) {
+      const ang = (s / smokeCount) * Math.PI * 2 + Math.random() * 0.6;
+      const spread = 0.55 + Math.random() * Math.min(1.6, radius * 0.22);
       const smoke = new THREE.Mesh(
         this.smokeGeo,
-        new THREE.MeshBasicMaterial({ color: 0x180a0c, transparent: true, opacity: 0.55, depthWrite: false })
+        new THREE.MeshBasicMaterial({
+          color: s % 2 === 0 ? 0x171412 : 0x26211e,
+          transparent: true,
+          opacity: 0.64,
+          depthWrite: false,
+        })
       );
       smoke.position.set(
-        pos.x + (Math.random() - 0.5) * 1.4,
-        pos.y + 0.4,
-        pos.z + (Math.random() - 0.5) * 1.4
+        pos.x + Math.cos(ang) * spread,
+        pos.y + 0.35 + Math.random() * 0.5,
+        pos.z + Math.sin(ang) * spread
       );
       this.scene.add(smoke);
       this.fxList.push({
         mesh: smoke,
-        life: 0.72,
-        maxLife: 0.72,
-        grow: 3.1,
+        life: 0.92 + Math.random() * 0.28,
+        maxLife: 1.15,
+        grow: 3.4 + Math.min(2.2, radius * 0.18),
         fade: true,
-        vel: new THREE.Vector3((Math.random() - 0.5) * 2.2, 2.8 + Math.random() * 2.2, (Math.random() - 0.5) * 2.2),
-        spinVel: new THREE.Vector3(1.8, 2.4, 1.5),
+        vel: new THREE.Vector3(Math.cos(ang) * 1.8, 3.1 + Math.random() * 2.5, Math.sin(ang) * 1.8),
+        spinVel: new THREE.Vector3(1.5, 2.0, 1.4),
       });
     }
 
-    this.triggerExplosionLight(pos, colorHex, radius, 78, 0.4);
+    this.triggerExplosionLight(pos, flameOuterHex, radius, 84, 0.36);
 
-    this.spawnParticles(pos, colorHex, 16);
-    this.spawnParticles(pos, 0xfdeaea, 8);
+    // 6. Hot incandescent embers + dark flying shrapnel/concrete rubble chunks (instanced pool, zero extra draw calls!)
+    this.spawnParticles(pos, isEmp ? colorHex : 0xff7a1a, 16);
+    this.spawnParticles(pos, isEmp ? 0xe0f2fe : 0xfef3c7, 8);
+    this.spawnParticles(pos, 0x292524, 12);
   }
 
   private triggerExplosion(
@@ -9745,15 +9792,23 @@ export class DeadZoneEngine {
     knockback = true,
     halfReward = false,
     skipVisuals = false,
-    rewardTargetId?: string
+    rewardTargetId?: string,
+    kind?: ExplosionSoundKind
   ): void {
+    const resolvedKind: ExplosionSoundKind =
+      kind ??
+      (colorHex === PROJECTILE_SIM_VFX.empBeamHex
+        ? 'emp'
+        : radius >= 10.5
+          ? 'rpg'
+          : 'frag');
     if (!skipVisuals) {
-      this.triggerExplosionVisualsOnly(pos, radius, colorHex);
+      this.triggerExplosionVisualsOnly(pos, radius, colorHex, resolvedKind);
     } else {
-      this.sfx.playExplosion(radius / 8);
+      this.sfx.playExplosion(radius / 8, resolvedKind);
       const distToPlayer = pos.distanceTo(this.playerPivot.position);
-      if (distToPlayer < radius * 3.2) {
-        this.addCameraShake((1 - distToPlayer / (radius * 3.2)) * Math.min(0.55, radius * 0.045));
+      if (distToPlayer < radius * 3.5) {
+        this.addCameraShake((1 - distToPlayer / (radius * 3.5)) * Math.min(0.55, radius * 0.048));
       }
     }
 
@@ -10787,8 +10842,17 @@ export class DeadZoneEngine {
         d.pivot.rotation.z = THREE.MathUtils.damp(d.pivot.rotation.z, 0.085 * d.brokenSwingDir, 9, dt);
       } else {
         const shakeOffset = d.damageShake > 0 ? Math.sin(tSec * 65) * 0.055 * d.damageShake : 0;
-        const targetRot = (d.isOpen ? Math.PI * 0.52 : 0) + shakeOffset;
-        d.pivot.rotation.y = THREE.MathUtils.damp(d.pivot.rotation.y, targetRot, 12, dt);
+        const targetRot = (d.isOpen ? Math.PI * 0.54 : 0) + shakeOffset;
+        // Realistic heavy iron bulkhead inertia with crisp latch settle on close
+        const springK = d.isOpen ? 46 : 64;
+        const damping = d.isOpen ? 9.5 : 11.2;
+        d.swingVel = (d.swingVel + (targetRot - d.pivot.rotation.y) * springK * dt) * Math.exp(-damping * dt);
+        d.pivot.rotation.y += d.swingVel * dt;
+        // Prevent door slab from penetrating through closed steel frame
+        if (!d.isOpen && d.pivot.rotation.y < -0.015) {
+          d.pivot.rotation.y = 0;
+          d.swingVel *= -0.18;
+        }
         d.pivot.rotation.z = THREE.MathUtils.damp(d.pivot.rotation.z, 0, 12, dt);
       }
     }
@@ -11541,28 +11605,56 @@ export class DeadZoneEngine {
     const idleBreath = Math.sin(elapsed * 2.2 * injuredAmp) * (this.isAds ? 0.0005 : 0.0036 * injuredAmp);
     const swayMult = this.isAds ? 0.22 : 1.0;
 
-    // 3-stage tactical reload curve (dip/cant -> mag seat bump -> rack kick)
+    // Realistic weapon-class synchronized 3-stage tactical reload motion (cant/eject -> mag seat/shell thumb -> bolt/pump/slide rack)
     let rldOffY = 0;
     let rldRotX = 0;
     let rldRotZ = 0;
     if (this.isReloading) {
       const p = 1 - this.reloadTimer / Math.max(0.01, this.reloadTotal);
-      if (p < 0.25) {
-        const k = p / 0.25;
-        rldOffY = -0.11 * k;
-        rldRotX = -0.45 * k;
-        rldRotZ = 0.38 * k;
-      } else if (p < 0.72) {
-        const seatPulse = Math.sin(((p - 0.25) / 0.47) * Math.PI * 2) * 0.025;
-        rldOffY = -0.11 + seatPulse;
-        rldRotX = -0.45 + seatPulse * 2.2;
-        rldRotZ = 0.42;
+      const isPump = this.currentWeapon === 'shotgun';
+      const isHeavyBolt = this.currentWeapon === 'sniper' || this.currentWeapon === 'lmg' || this.currentWeapon === 'rpg';
+      if (isPump) {
+        if (p < 0.12) {
+          const k = p / 0.12;
+          rldOffY = -0.085 * k;
+          rldRotX = 0.24 * k;
+          rldRotZ = -0.52 * k;
+        } else if (p < 0.72) {
+          // Rhythmic 12-gauge shell insertion nudges synchronized with loading-gate clicks
+          const shellWave = Math.abs(Math.sin(((p - 0.12) / 0.6) * Math.PI * 3));
+          rldOffY = -0.085 + shellWave * 0.022;
+          rldRotX = 0.24 + shellWave * 0.09;
+          rldRotZ = -0.52 - shellWave * 0.05;
+        } else {
+          // Twin-bar pump-action rack kick synchronized with CHICK-CHACK
+          const k = 1 - (p - 0.72) / 0.28;
+          const pumpKick = Math.sin(((p - 0.72) / 0.28) * Math.PI * 2) * 0.075;
+          rldOffY = -0.085 * k + Math.abs(pumpKick) * 0.25;
+          rldRotX = 0.24 * k + pumpKick;
+          rldRotZ = -0.52 * k;
+        }
+      } else if (p < 0.24) {
+        // Stage 1: Wrist cant & magazine release / cover lift
+        const k = p / 0.24;
+        const dropDip = p > 0.12 ? Math.sin(((p - 0.12) / 0.12) * Math.PI) * 0.024 : 0;
+        rldOffY = -(isHeavyBolt ? 0.135 : 0.11) * k - dropDip;
+        rldRotX = -(isHeavyBolt ? 0.48 : 0.44) * k;
+        rldRotZ = (isHeavyBolt ? 0.46 : 0.38) * k;
+      } else if (p < 0.74) {
+        // Stage 2: Fresh magazine insert + decisive upward palm-slap seat impulse at p ≈ 0.50
+        const seatDist = Math.abs(p - 0.52);
+        const seatSlap = seatDist < 0.09 ? Math.cos((seatDist / 0.09) * (Math.PI * 0.5)) * 0.048 : 0;
+        rldOffY = -(isHeavyBolt ? 0.135 : 0.11) + seatSlap;
+        rldRotX = -(isHeavyBolt ? 0.48 : 0.44) + seatSlap * 2.8;
+        rldRotZ = (isHeavyBolt ? 0.48 : 0.42) - seatSlap * 0.6;
       } else {
-        const k = 1 - (p - 0.72) / 0.28;
-        const rackKick = Math.sin(((p - 0.72) / 0.28) * Math.PI) * 0.08;
-        rldOffY = -0.11 * k + rackKick * 0.25;
-        rldRotX = -0.45 * k + rackKick;
-        rldRotZ = 0.38 * k;
+        // Stage 3: Bolt / slide / charging-handle rack snap synchronized with metallic lock
+        const k = 1 - (p - 0.74) / 0.26;
+        const rackPhase = (p - 0.74) / 0.26;
+        const rackKick = Math.sin(rackPhase * Math.PI) * (isHeavyBolt ? 0.115 : 0.085);
+        rldOffY = -(isHeavyBolt ? 0.135 : 0.11) * k + rackKick * 0.28;
+        rldRotX = -(isHeavyBolt ? 0.48 : 0.44) * k + rackKick;
+        rldRotZ = (isHeavyBolt ? 0.46 : 0.38) * k;
       }
     }
 
@@ -12993,7 +13085,7 @@ export class DeadZoneEngine {
               hitDoor.panelMat.color.multiplyScalar(0.62);
               this.spawnParticles(this.tmpV6.set(hitDoor.cx, 1.5, hitDoor.cz), 0x78350f, 16);
               this.spawnParticles(this.tmpV6.set(hitDoor.cx, 1.5, hitDoor.cz), 0xfef08a, 6);
-              this.sfx.playExplosion(0.5);
+              this.sfx.playDoor('breach');
               this.addCameraShake(0.18);
               this.showToast(`${hitDoor.name} Door Breached!`);
             }
@@ -13304,7 +13396,7 @@ export class DeadZoneEngine {
         const dmg = 560 + this.wave * 65;
         const rewardTargetId =
           m.ownerId && m.ownerId !== 'local' && m.ownerId !== this.coopState.selfId ? m.ownerId : undefined;
-        this.triggerExplosion(m.pos, 9.5, dmg, 0xf97316, false, true, true, false, rewardTargetId);
+        this.triggerExplosion(m.pos, 9.5, dmg, 0xf97316, false, true, true, false, rewardTargetId, 'c4');
         if (this.isCoopHost()) {
           this.net.send({
             type: 'combat:shoot_fx',
@@ -14022,7 +14114,18 @@ export class DeadZoneEngine {
               colorHex: blastHex,
             });
           } else {
-            this.triggerExplosion(mPos, p.radius, p.damage, blastHex, p.isPlayer, true, false);
+            this.triggerExplosion(
+              mPos,
+              p.radius,
+              p.damage,
+              blastHex,
+              p.isPlayer,
+              true,
+              false,
+              false,
+              undefined,
+              p.kind === 'grenade' ? 'frag' : 'rpg'
+            );
             if (this.isCoopHost()) {
               this.net.send({
                 type: 'combat:shoot_fx',
