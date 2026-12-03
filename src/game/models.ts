@@ -18,16 +18,19 @@ import {
 import {
   BLOOM_TEXTURES,
   createBloomHalo,
+  getBrushedSteelBumpTexture,
   getCamoTextures,
   getHorrorGarmentTexture,
   getHumanFaceTexture,
   getHumanHairTexture,
   getHumanSkinTexture,
+  getKnurledGripBumpTexture,
   getOperatorPixelMaskTexture,
   getRealisticWoodTexture,
   getSpecterHullTexture,
   getStippledGripTexture,
   getTacticalWeaponHullTexture,
+  getWoodGrainBumpTexture,
 } from './textures';
 import {
   MEME_WEAPONS_VFX,
@@ -156,68 +159,139 @@ export interface SwatPlayerRig {
   lastNameAnimTime: number;
 }
 
-// Realistic Survival-Horror PBR gunsmith materials (parkerized blued steel, brushed chrome, stippled polymer, oiled dark walnut)
+// Realistic Survival-Horror PBR gunsmith materials (CNC-milled blued steel, brushed chrome, knurled polymer, oiled walnut, burnished copper)
+const steelBumpTex = getBrushedSteelBumpTexture();
+const knurlBumpTex = getKnurledGripBumpTexture();
+const woodBumpTex = getWoodGrainBumpTexture();
+
 const gunMetalMat = new THREE.MeshStandardMaterial({
-  map: getTacticalWeaponHullTexture(0x1b2024, 0x4a5258),
+  map: getTacticalWeaponHullTexture(0x1f252b, 0x525c64),
+  bumpMap: steelBumpTex,
+  bumpScale: 0.0028,
   color: 0xffffff,
-  roughness: 0.5,
-  metalness: 0.78,
-  envMapIntensity: 0.34,
+  roughness: 0.44,
+  metalness: 0.82,
+  envMapIntensity: 0.48,
 });
 const darkMetalMat = new THREE.MeshStandardMaterial({
-  color: 0x101316,
-  roughness: 0.58,
-  metalness: 0.72,
-  envMapIntensity: 0.28,
+  bumpMap: steelBumpTex,
+  bumpScale: 0.0022,
+  color: 0x111519,
+  roughness: 0.54,
+  metalness: 0.76,
+  envMapIntensity: 0.36,
 });
 const steelBarrelMat = new THREE.MeshStandardMaterial({
-  color: 0x2f363c,
-  roughness: 0.34,
-  metalness: 0.88,
-  envMapIntensity: 0.45,
+  bumpMap: steelBumpTex,
+  bumpScale: 0.0018,
+  color: 0x353e46,
+  roughness: 0.28,
+  metalness: 0.92,
+  envMapIntensity: 0.62,
+});
+const bluedBarrelMat = new THREE.MeshStandardMaterial({
+  bumpMap: steelBumpTex,
+  bumpScale: 0.0016,
+  color: 0x1b222a,
+  roughness: 0.26,
+  metalness: 0.94,
+  envMapIntensity: 0.64,
+});
+const gunOilChromeMat = new THREE.MeshStandardMaterial({
+  bumpMap: steelBumpTex,
+  bumpScale: 0.001,
+  color: 0xaab4bc,
+  roughness: 0.18,
+  metalness: 0.95,
+  envMapIntensity: 0.78,
 });
 const silverSlideMat = new THREE.MeshStandardMaterial({
-  color: 0x868e94,
-  roughness: 0.3,
-  metalness: 0.86,
-  envMapIntensity: 0.5,
+  bumpMap: steelBumpTex,
+  bumpScale: 0.0022,
+  color: 0x9099a1,
+  roughness: 0.25,
+  metalness: 0.9,
+  envMapIntensity: 0.68,
 });
 const gripMat = new THREE.MeshStandardMaterial({
   map: getStippledGripTexture(),
+  bumpMap: knurlBumpTex,
+  bumpScale: 0.0045,
   color: 0xffffff,
-  roughness: 0.9,
+  roughness: 0.88,
   metalness: 0.08,
-  envMapIntensity: 0.14,
+  envMapIntensity: 0.16,
+});
+const rubberPadMat = new THREE.MeshStandardMaterial({
+  bumpMap: knurlBumpTex,
+  bumpScale: 0.0032,
+  color: 0x0d1013,
+  roughness: 0.94,
+  metalness: 0.04,
+  envMapIntensity: 0.1,
+});
+const boreBlackMat = new THREE.MeshBasicMaterial({
+  color: 0x020304,
 });
 const oliveDrabMat = new THREE.MeshStandardMaterial({
-  map: getTacticalWeaponHullTexture(0x232a22, 0x454f44),
+  map: getTacticalWeaponHullTexture(0x273026, 0x4b5749),
+  bumpMap: steelBumpTex,
+  bumpScale: 0.0024,
   color: 0xffffff,
-  roughness: 0.72,
-  metalness: 0.32,
-  envMapIntensity: 0.22,
+  roughness: 0.68,
+  metalness: 0.34,
+  envMapIntensity: 0.28,
 });
 const tanPolymerMat = new THREE.MeshStandardMaterial({
-  color: 0x3b342b,
-  roughness: 0.82,
+  bumpMap: knurlBumpTex,
+  bumpScale: 0.0022,
+  color: 0x443c32,
+  roughness: 0.78,
   metalness: 0.14,
-  envMapIntensity: 0.18,
+  envMapIntensity: 0.2,
 });
 const woodStockMat = new THREE.MeshStandardMaterial({
   map: getRealisticWoodTexture(),
+  bumpMap: woodBumpTex,
+  bumpScale: 0.004,
   color: 0xffffff,
-  roughness: 0.72,
-  metalness: 0.08,
-  envMapIntensity: 0.2,
+  roughness: 0.62,
+  metalness: 0.06,
+  envMapIntensity: 0.28,
 });
 const shellRedMat = new THREE.MeshStandardMaterial({
-  color: 0x7a1618,
-  roughness: 0.52,
+  color: 0x82171b,
+  roughness: 0.44,
   metalness: 0.14,
+  envMapIntensity: 0.26,
 });
-const brassMat = new THREE.MeshStandardMaterial({ color: 0xa18345, roughness: 0.36, metalness: 0.86 });
+const brassMat = new THREE.MeshStandardMaterial({
+  bumpMap: steelBumpTex,
+  bumpScale: 0.0012,
+  color: 0xb6934c,
+  roughness: 0.26,
+  metalness: 0.92,
+  envMapIntensity: 0.65,
+});
+const copperJacketMat = new THREE.MeshStandardMaterial({
+  bumpMap: steelBumpTex,
+  bumpScale: 0.0014,
+  color: 0xa65c37,
+  roughness: 0.28,
+  metalness: 0.9,
+  envMapIntensity: 0.62,
+});
+const opticCoatedGlassMat = new THREE.MeshStandardMaterial({
+  color: 0x1e3836,
+  roughness: 0.08,
+  metalness: 0.85,
+  transparent: true,
+  opacity: 0.55,
+  envMapIntensity: 0.9,
+});
 const cyanGlowMat = new THREE.MeshBasicMaterial({ color: 0x5c8994, toneMapped: false });
-const tritiumGreenMat = new THREE.MeshBasicMaterial({ color: 0x588a67, toneMapped: false });
-const laserRedMat = new THREE.MeshBasicMaterial({ color: 0x9e2222, toneMapped: false });
+const tritiumGreenMat = new THREE.MeshBasicMaterial({ color: 0x62b878, toneMapped: false });
+const laserRedMat = new THREE.MeshBasicMaterial({ color: 0xb82424, toneMapped: false });
 const crimsonGlowMat = new THREE.MeshBasicMaterial({ color: 0x9e2222, toneMapped: false });
 const chalkGlowMat = new THREE.MeshBasicMaterial({ color: 0xcfc8b2, toneMapped: false });
 const goldGlowMat = new THREE.MeshBasicMaterial({ color: 0xb89042, toneMapped: false });
@@ -226,13 +300,19 @@ const SHARED_STATIC_MATS = new Set<THREE.Material>([
   gunMetalMat,
   darkMetalMat,
   steelBarrelMat,
+  bluedBarrelMat,
+  gunOilChromeMat,
   silverSlideMat,
   gripMat,
+  rubberPadMat,
+  boreBlackMat,
   oliveDrabMat,
   tanPolymerMat,
   woodStockMat,
   shellRedMat,
   brassMat,
+  copperJacketMat,
+  opticCoatedGlassMat,
   cyanGlowMat,
   tritiumGreenMat,
   laserRedMat,
@@ -406,31 +486,115 @@ function wireOcta(r: number, hex: number, x = 0, y = 0, z = 0, opacity = 0.9): T
 
 function buildPicatinnyRail(length: number, yPos: number, zCenter: number): THREE.Group {
   const g = new THREE.Group();
-  g.add(box(0.028, 0.008, length, darkMetalMat, 0, yPos, zCenter));
-  const slots = Math.floor(length / 0.022);
+  // MIL-STD-1913 beveled dovetail spine + recessed center sight channel
+  g.add(box(0.025, 0.007, length, darkMetalMat, 0, yPos, zCenter));
+  g.add(box(0.032, 0.0035, length, steelBarrelMat, 0, yPos + 0.0035, zCenter));
+  g.add(box(0.008, 0.0025, length + 0.001, boreBlackMat, 0, yPos + 0.0055, zCenter));
+  const pitch = 0.0175;
+  const slots = Math.max(2, Math.floor(length / pitch));
+  const startZ = zCenter - ((slots - 1) * pitch) / 2;
   for (let i = 0; i < slots; i++) {
-    g.add(box(0.032, 0.006, 0.011, gunMetalMat, 0, yPos + 0.006, zCenter - length / 2 + 0.012 + i * 0.022));
+    const z = startZ + i * pitch;
+    // Left & right split Picatinny cross-lugs flanking the center channel
+    g.add(box(0.0125, 0.0055, 0.0085, gunMetalMat, -0.011, yPos + 0.0062, z));
+    g.add(box(0.0125, 0.0055, 0.0085, gunMetalMat, 0.011, yPos + 0.0062, z));
   }
   return g;
 }
 
 function buildTriggerAndGrip(yPos: number, zPos: number, mat: THREE.Material = gripMat): THREE.Group {
   const g = new THREE.Group();
-  const grip = box(0.042, 0.145, 0.062, mat, 0, yPos, zPos);
-  grip.rotation.x = 0.28;
-  g.add(grip);
+  // Sculpted ergonomic pistol grip core + contoured palm swell side panels + curved backstrap
+  const gripCore = box(0.038, 0.146, 0.056, darkMetalMat, 0, yPos, zPos);
+  gripCore.rotation.x = 0.29;
+  g.add(gripCore);
+
+  const leftPanel = box(0.006, 0.128, 0.044, mat, -0.0195, yPos - 0.003, zPos + 0.001);
+  leftPanel.rotation.x = 0.29;
+  const rightPanel = box(0.006, 0.128, 0.044, mat, 0.0195, yPos - 0.003, zPos + 0.001);
+  rightPanel.rotation.x = 0.29;
+  g.add(leftPanel, rightPanel);
+
+  // Ergonomic palm-swell backstrap curve + beaver-tail tang
+  const backstrap = cyl(0.0185, 0.0215, 0.132, 10, mat, 0, yPos - 0.004, zPos + 0.017, 0.29);
+  const beaverTail = box(0.03, 0.014, 0.032, darkMetalMat, 0, yPos + 0.064, zPos + 0.034);
+  beaverTail.rotation.x = -0.22;
+  g.add(backstrap, beaverTail);
+
+  // Molded front finger-groove contours
   for (let f = 0; f < 3; f++) {
-    const groove = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.044, 8), mat);
+    const groove = new THREE.Mesh(cacheGeo('grip:groove', () => new THREE.CylinderGeometry(0.0155, 0.0155, 0.04, 10)), mat);
     groove.rotation.z = Math.PI / 2;
-    groove.position.set(0, yPos + 0.025 - f * 0.032, zPos - 0.028 - f * 0.008);
+    groove.position.set(0, yPos + 0.026 - f * 0.031, zPos - 0.023 - f * 0.009);
     g.add(groove);
   }
-  g.add(box(0.016, 0.008, 0.068, darkMetalMat, 0, yPos + 0.042, zPos - 0.058));
-  g.add(box(0.016, 0.038, 0.008, darkMetalMat, 0, yPos + 0.058, zPos - 0.088));
-  const trigger = box(0.008, 0.028, 0.012, steelBarrelMat, 0, yPos + 0.062, zPos - 0.052);
-  trigger.rotation.x = -0.35;
-  g.add(trigger);
+
+  // Flared grip base rim + lanyard loop pin
+  const heelBase = box(0.045, 0.012, 0.064, darkMetalMat, 0, yPos - 0.072, zPos + 0.02);
+  heelBase.rotation.x = 0.29;
+  g.add(heelBase);
+
+  // Undercut tactical trigger guard (winter-glove oversized bow)
+  g.add(box(0.015, 0.007, 0.072, darkMetalMat, 0, yPos + 0.034, zPos - 0.056));
+  const guardFront = box(0.015, 0.042, 0.008, darkMetalMat, 0, yPos + 0.054, zPos - 0.09);
+  guardFront.rotation.x = 0.22;
+  g.add(guardFront);
+
+  // Curved steel trigger shoe + inner trigger safety blade + pivot pin
+  const triggerUpper = box(0.007, 0.02, 0.009, steelBarrelMat, 0, yPos + 0.065, zPos - 0.052);
+  triggerUpper.rotation.x = -0.25;
+  const triggerLower = box(0.007, 0.018, 0.008, gunOilChromeMat, 0, yPos + 0.05, zPos - 0.056);
+  triggerLower.rotation.x = 0.32;
+  const triggerPin = cyl(0.0032, 0.0032, 0.048, 8, gunOilChromeMat, 0, yPos + 0.074, zPos - 0.046, 0);
+  triggerPin.rotation.z = Math.PI / 2;
+  g.add(triggerUpper, triggerLower, triggerPin);
+
+  // Checkered magazine release button & ambidextrous thumb safety selector levers
+  g.add(box(0.048, 0.011, 0.013, steelBarrelMat, 0, yPos + 0.048, zPos - 0.026));
+  const safetyL = box(0.006, 0.009, 0.026, steelBarrelMat, -0.025, yPos + 0.072, zPos + 0.002);
+  safetyL.rotation.x = -0.24;
+  const safetyR = box(0.006, 0.009, 0.022, steelBarrelMat, 0.025, yPos + 0.072, zPos + 0.002);
+  safetyR.rotation.x = -0.24;
+  g.add(safetyL, safetyR);
   return g;
+}
+
+function addBoreMuzzle(parent: THREE.Object3D, x: number, y: number, z: number, outerR: number, boreR: number, crownMat: THREE.Material = bluedBarrelMat): void {
+  parent.add(cyl(outerR, outerR, 0.008, 12, crownMat, x, y, z));
+  parent.add(cyl(boreR, boreR, 0.012, 10, boreBlackMat, x, y, z - 0.002));
+}
+
+function addBackupIronSights(parent: THREE.Object3D, yTop: number, zRear: number, zFront: number): void {
+  // Folded low-profile MBUS rear sight & front sight tower with protective wings
+  parent.add(box(0.032, 0.011, 0.026, darkMetalMat, 0, yTop + 0.008, zRear));
+  parent.add(box(0.006, 0.014, 0.012, steelBarrelMat, -0.011, yTop + 0.014, zRear));
+  parent.add(box(0.006, 0.014, 0.012, steelBarrelMat, 0.011, yTop + 0.014, zRear));
+  parent.add(box(0.024, 0.012, 0.022, darkMetalMat, 0, yTop + 0.008, zFront));
+  parent.add(box(0.004, 0.018, 0.008, darkMetalMat, -0.009, yTop + 0.018, zFront));
+  parent.add(box(0.004, 0.018, 0.008, darkMetalMat, 0.009, yTop + 0.018, zFront));
+  parent.add(box(0.0025, 0.014, 0.004, tritiumGreenMat, 0, yTop + 0.016, zFront));
+}
+
+function addTacticalWeaponLight(parent: THREE.Object3D, x: number, y: number, z: number, sideSign: 1 | -1): void {
+  // SureFire Scout M300 weapon light: offset rail mount, knurled body, scalloped bezel, reflector lens & tailcap
+  parent.add(box(0.018, 0.014, 0.036, darkMetalMat, x - sideSign * 0.01, y + 0.004, z + 0.008));
+  parent.add(cyl(0.0105, 0.0105, 0.088, 12, darkMetalMat, x, y, z));
+  parent.add(cyl(0.0128, 0.0112, 0.024, 12, bluedBarrelMat, x, y, z - 0.044));
+  // Crenellated strike bezel ring + anti-reflective glass lens + warm reflector core
+  parent.add(cyl(0.0132, 0.0132, 0.006, 12, steelBarrelMat, x, y, z - 0.056));
+  parent.add(cyl(0.0096, 0.0096, 0.004, 12, opticCoatedGlassMat, x, y, z - 0.0565));
+  parent.add(cyl(0.007, 0.007, 0.003, 10, chalkGlowMat, x, y, z - 0.055));
+  // Knurled rear clicky tailcap
+  parent.add(cyl(0.0115, 0.0115, 0.016, 10, steelBarrelMat, x, y, z + 0.048));
+  parent.add(cyl(0.0065, 0.0065, 0.008, 8, rubberPadMat, x, y, z + 0.058));
+}
+
+function addSlingMount(parent: THREE.Object3D, x: number, y: number, z: number): void {
+  parent.add(cyl(0.0085, 0.0085, 0.01, 10, steelBarrelMat, x, y, z, 0));
+  const loop = new THREE.Mesh(geoTorus(0.011, 0.0022, 6, 10), darkMetalMat);
+  loop.position.set(x, y - 0.011, z);
+  loop.rotation.y = Math.PI / 2;
+  parent.add(loop);
 }
 
 type HoloStyle = 'standard' | 'wide' | 'rail';
@@ -439,33 +603,58 @@ function buildEotechHoloSight(y = 0.11, z = -0.04, style: HoloStyle = 'standard'
   const g = new THREE.Group();
   g.position.set(0, y, z);
 
-  const hoodMat = getSharedMat('sight:hood', () =>
+  const hoodMat = getSharedMat('sight:hood:v2', () =>
     new THREE.MeshStandardMaterial({
-      color: 0x181c20,
-      metalness: 0.72,
-      roughness: 0.48,
+      bumpMap: steelBumpTex,
+      bumpScale: 0.002,
+      color: 0x161b20,
+      metalness: 0.78,
+      roughness: 0.42,
+      envMapIntensity: 0.45,
     })
   );
-  const retColor = style === 'rail' ? 0xd9a85b : style === 'wide' ? 0xb53434 : 0xb53434;
-  const dotColor = style === 'rail' ? 0xfff3d1 : 0xdfd9c3;
-  const glassMat = getSharedMat(`sight:glass:${style}`, () =>
+  const retColor = style === 'rail' ? 0xd9a85b : 0xc42828;
+  const dotColor = style === 'rail' ? 0xfff3d1 : 0xf4eee0;
+  const glassMat = getSharedMat(`sight:glass:v2:${style}`, () =>
     new THREE.MeshBasicMaterial({
-      color: 0x8ea0a4,
+      color: 0x7ea4a8,
       transparent: true,
-      opacity: 0.055,
+      opacity: 0.065,
       side: THREE.DoubleSide,
       depthWrite: false,
     })
   );
 
-  // Base clamp seated on Picatinny rail (realistic matte forged steel)
-  g.add(box(0.052, 0.014, 0.068, darkMetalMat, 0, -0.031, 0));
-  // Thin open viewing hood (wide clear window so sight picture is unobstructed)
-  g.add(box(0.0045, 0.054, 0.036, hoodMat, -0.042, -0.001, 0));
-  g.add(box(0.0045, 0.054, 0.036, hoodMat, 0.042, -0.001, 0));
-  g.add(box(0.089, 0.0045, 0.036, hoodMat, 0, 0.026, 0));
-  // Subtle anti-reflective smoked glass lens
-  const glass = new THREE.Mesh(geoPlane(0.078, 0.048), glassMat);
+  // Forged Picatinny QD clamp base + side throw lever + recoil crossbolt
+  g.add(box(0.052, 0.014, 0.088, darkMetalMat, 0, -0.032, -0.008));
+  g.add(box(0.01, 0.012, 0.036, steelBarrelMat, -0.029, -0.032, -0.006));
+  g.add(cyl(0.0055, 0.0055, 0.058, 8, gunOilChromeMat, 0, -0.034, -0.012, 0));
+  // Front CR123 battery cylinder housing + knurled brass-accent cap
+  const batCyl = cyl(0.0145, 0.0145, 0.048, 12, hoodMat, 0, -0.022, -0.042, 0);
+  batCyl.rotation.z = Math.PI / 2;
+  const batCap = cyl(0.0155, 0.0155, 0.009, 10, steelBarrelMat, 0.026, -0.022, -0.042, 0);
+  batCap.rotation.z = Math.PI / 2;
+  g.add(batCyl, batCap);
+
+  // Protective outer aluminum EXPS3 roll-cage hood (wide clear window so sight picture stays unobstructed)
+  g.add(box(0.0055, 0.056, 0.044, hoodMat, -0.044, -0.001, 0));
+  g.add(box(0.0055, 0.056, 0.044, hoodMat, 0.044, -0.001, 0));
+  g.add(box(0.094, 0.0055, 0.044, hoodMat, 0, 0.027, 0));
+  // Inner recessed optic frame bezel + chamfered shoulder gussets
+  g.add(box(0.0035, 0.048, 0.034, steelBarrelMat, -0.039, -0.001, 0));
+  g.add(box(0.0035, 0.048, 0.034, steelBarrelMat, 0.039, -0.001, 0));
+  g.add(box(0.082, 0.0035, 0.034, steelBarrelMat, 0, 0.0225, 0));
+  // Side brightness adjustment rubber buttons & brass windage/elevation dial screws
+  g.add(box(0.005, 0.009, 0.01, rubberPadMat, -0.047, -0.016, 0.01));
+  g.add(box(0.005, 0.009, 0.01, rubberPadMat, -0.047, -0.016, -0.006));
+  const windScrew = cyl(0.0045, 0.0045, 0.006, 8, brassMat, 0.047, -0.014, 0.004, 0);
+  windScrew.rotation.z = Math.PI / 2;
+  const elevScrew = cyl(0.0045, 0.0045, 0.006, 8, brassMat, 0.047, -0.014, -0.01, 0);
+  elevScrew.rotation.z = Math.PI / 2;
+  g.add(windScrew, elevScrew);
+
+  // Subtle anti-reflective coated viewing lens
+  const glass = new THREE.Mesh(geoPlane(0.075, 0.046), glassMat);
   glass.position.set(0, 0, 0.002);
   g.add(glass);
 
@@ -477,7 +666,6 @@ function buildEotechHoloSight(y = 0.11, z = -0.04, style: HoloStyle = 'standard'
   );
 
   if (style === 'rail') {
-    // Double-diamond tactical vector reticle + horizontal wings + gold-chalk center pip
     const diamond = new THREE.Mesh(geoRing(0.012, 0.0142, 4), retMat);
     diamond.position.z = 0.003;
     const innerDiamond = new THREE.Mesh(geoRing(0.0062, 0.0076, 4), dotMat);
@@ -490,7 +678,6 @@ function buildEotechHoloSight(y = 0.11, z = -0.04, style: HoloStyle = 'standard'
     dot.position.z = 0.0036;
     g.add(diamond, innerDiamond, leftWing, rightWing, dot);
   } else {
-    // Crisp Tactical Simulation ring + 4 cardinal ticks + chalk center aimpoint
     const rIn = style === 'wide' ? 0.0145 : 0.0095;
     const rOut = style === 'wide' ? 0.0162 : 0.011;
     const ring = new THREE.Mesh(geoRing(rIn, rOut, style === 'wide' ? 8 : 32), retMat);
@@ -516,60 +703,94 @@ function buildPrecisionScope(y = 0.098, z = -0.06): THREE.Group {
   const g = new THREE.Group();
   g.position.set(0, y, z);
 
-  const scopeTubeMat = getSharedMat('scope:tube', () =>
+  const scopeTubeMat = getSharedMat('scope:tube:v2', () =>
     new THREE.MeshStandardMaterial({
-      color: 0x1a1e22,
-      metalness: 0.74,
-      roughness: 0.44,
+      bumpMap: steelBumpTex,
+      bumpScale: 0.0018,
+      color: 0x161a1f,
+      metalness: 0.82,
+      roughness: 0.36,
       side: THREE.DoubleSide,
+      envMapIntensity: 0.55,
     })
   );
-  const scopeRingMat = getSharedMat('scope:ring', () =>
+  const scopeRingMat = getSharedMat('scope:ring:v2', () =>
     new THREE.MeshStandardMaterial({
-      color: 0x2b3136,
-      metalness: 0.78,
-      roughness: 0.38,
+      bumpMap: knurlBumpTex,
+      bumpScale: 0.0028,
+      color: 0x262d34,
+      metalness: 0.82,
+      roughness: 0.34,
       side: THREE.DoubleSide,
+      envMapIntensity: 0.58,
     })
   );
 
-  // Wide hollow main scope tube (open-ended so camera looks right down the optic)
+  // Wide hollow 34mm main scope tube (open-ended so ADS camera looks straight down the optic)
   const mainTube = new THREE.Mesh(
-    cacheGeo('scope:main', () => new THREE.CylinderGeometry(0.036, 0.036, 0.24, 24, 1, true)),
+    cacheGeo('scope:main:v2', () => new THREE.CylinderGeometry(0.036, 0.036, 0.25, 24, 1, true)),
     scopeTubeMat
   );
   mainTube.rotation.x = Math.PI / 2;
   g.add(mainTube);
 
-  // Hollow flared front objective bell
+  // Flared front objective bell + threaded tactical sunshade extension + machined trim ring
   const objBell = new THREE.Mesh(
-    cacheGeo('scope:bell', () => new THREE.CylinderGeometry(0.044, 0.036, 0.08, 24, 1, true)),
-    scopeRingMat
+    cacheGeo('scope:bell:v2', () => new THREE.CylinderGeometry(0.046, 0.036, 0.095, 24, 1, true)),
+    scopeTubeMat
   );
   objBell.rotation.x = Math.PI / 2;
-  objBell.position.z = -0.16;
-  const bellTrim = new THREE.Mesh(geoTorus(0.0445, 0.0018, 6, 16), steelBarrelMat);
-  bellTrim.position.z = -0.198;
-  g.add(objBell, bellTrim);
+  objBell.position.z = -0.172;
+  const sunshade = new THREE.Mesh(
+    cacheGeo('scope:shade', () => new THREE.CylinderGeometry(0.046, 0.046, 0.062, 24, 1, true)),
+    scopeRingMat
+  );
+  sunshade.rotation.x = Math.PI / 2;
+  sunshade.position.z = -0.25;
+  const bellTrim = new THREE.Mesh(geoTorus(0.0465, 0.0022, 6, 20), steelBarrelMat);
+  bellTrim.position.z = -0.28;
+  g.add(objBell, sunshade, bellTrim);
 
-  // Hollow rear eyepiece collar
+  // Rear fast-focus eyepiece housing + knurled magnification power ring + throw lever
   const eyeRing = new THREE.Mesh(
-    cacheGeo('scope:eye', () => new THREE.CylinderGeometry(0.04, 0.036, 0.045, 24, 1, true)),
+    cacheGeo('scope:eye:v2', () => new THREE.CylinderGeometry(0.041, 0.036, 0.056, 24, 1, true)),
     scopeTubeMat
   );
   eyeRing.rotation.x = Math.PI / 2;
-  eyeRing.position.z = 0.14;
-  const eyeTrim = new THREE.Mesh(geoTorus(0.0405, 0.0016, 6, 16), steelBarrelMat);
-  eyeTrim.position.z = 0.16;
-  g.add(eyeRing, eyeTrim);
+  eyeRing.position.z = 0.148;
+  const magRing = new THREE.Mesh(geoTorus(0.038, 0.0042, 8, 20), scopeRingMat);
+  magRing.position.z = 0.112;
+  const throwLever = cyl(0.0038, 0.0032, 0.028, 8, steelBarrelMat, -0.042, 0.022, 0.112, 0);
+  throwLever.rotation.z = 1.05;
+  const eyeTrim = new THREE.Mesh(geoTorus(0.0415, 0.0022, 6, 20), rubberPadMat);
+  eyeTrim.position.z = 0.174;
+  g.add(eyeRing, magRing, throwLever, eyeTrim);
 
-  // Scope mount clamps connecting tube to rail below + elevation/windage turrets
-  g.add(box(0.024, 0.026, 0.026, darkMetalMat, 0, -0.046, -0.055));
-  g.add(box(0.024, 0.026, 0.026, darkMetalMat, 0, -0.046, 0.055));
-  g.add(cyl(0.008, 0.008, 0.016, 8, scopeRingMat, 0, 0.042, 0, 0));
-  const windTurret = cyl(0.007, 0.007, 0.015, 8, scopeRingMat, 0.041, 0, 0, 0);
+  // Heavy one-piece cantilever mount rail + dual bolted scope rings with hex cap screws
+  g.add(box(0.028, 0.012, 0.16, darkMetalMat, 0, -0.056, 0));
+  for (const rz of [-0.062, 0.058]) {
+    g.add(box(0.028, 0.028, 0.028, darkMetalMat, 0, -0.044, rz));
+    const clampRing = new THREE.Mesh(geoTorus(0.0385, 0.0045, 8, 20), darkMetalMat);
+    clampRing.position.z = rz;
+    g.add(clampRing);
+    // Side ring-cap split flanges & silver Torx bolts
+    g.add(box(0.088, 0.01, 0.024, darkMetalMat, 0, 0, rz));
+    g.add(cyl(0.0026, 0.0026, 0.014, 6, gunOilChromeMat, -0.042, 0.002, rz - 0.006, 0));
+    g.add(cyl(0.0026, 0.0026, 0.014, 6, gunOilChromeMat, -0.042, 0.002, rz + 0.006, 0));
+    g.add(cyl(0.0026, 0.0026, 0.014, 6, gunOilChromeMat, 0.042, 0.002, rz - 0.006, 0));
+    g.add(cyl(0.0026, 0.0026, 0.014, 6, gunOilChromeMat, 0.042, 0.002, rz + 0.006, 0));
+  }
+
+  // Tall knurled tactical elevation, windage & side-focus parallax turrets with silver index collars
+  g.add(cyl(0.011, 0.011, 0.022, 12, scopeRingMat, 0, 0.047, 0, 0));
+  g.add(cyl(0.0118, 0.0118, 0.004, 12, gunOilChromeMat, 0, 0.039, 0, 0));
+  const windTurret = cyl(0.01, 0.01, 0.02, 12, scopeRingMat, 0.046, 0, 0, 0);
   windTurret.rotation.z = Math.PI / 2;
-  g.add(windTurret);
+  const windCollar = cyl(0.0108, 0.0108, 0.004, 12, gunOilChromeMat, 0.039, 0, 0, 0);
+  windCollar.rotation.z = Math.PI / 2;
+  const parallaxTurret = cyl(0.011, 0.011, 0.022, 12, scopeRingMat, -0.046, 0, 0, 0);
+  parallaxTurret.rotation.z = Math.PI / 2;
+  g.add(windTurret, windCollar, parallaxTurret);
 
   // Subtle smoked optical glass lens inside tube
   const lens = new THREE.Mesh(
@@ -581,7 +802,7 @@ function buildPrecisionScope(y = 0.098, z = -0.06): THREE.Group {
   lens.position.z = -0.045;
   g.add(lens);
 
-  // Illuminated muted crimson & bone-ivory Mil-Dot Crosshair Reticle inside the hollow scope
+  // Illuminated crimson & bone-ivory FFP Mil-Dot Crosshair Reticle inside hollow scope
   const wireMat = getSharedMat('scope:wire', () =>
     new THREE.MeshBasicMaterial({ color: 0x07090b, side: THREE.DoubleSide, depthWrite: false })
   );
@@ -593,7 +814,6 @@ function buildPrecisionScope(y = 0.098, z = -0.06): THREE.Group {
   );
   const retZ = -0.04;
 
-  // Outer fine obsidian stadia posts meeting the tube walls
   const hLeft = new THREE.Mesh(geoPlane(0.022, 0.0011), wireMat);
   hLeft.position.set(-0.024, 0, retZ);
   const hRight = new THREE.Mesh(geoPlane(0.022, 0.0011), wireMat);
@@ -603,7 +823,6 @@ function buildPrecisionScope(y = 0.098, z = -0.06): THREE.Group {
   const vBot = new THREE.Mesh(geoPlane(0.0011, 0.022), wireMat);
   vBot.position.set(0, -0.024, retZ);
 
-  // Inner fine glowing crimson crosshair hairlines & mil-dot ticks
   const innerH = new THREE.Mesh(geoPlane(0.032, 0.00065), glowMat);
   innerH.position.set(0, 0, retZ + 0.0005);
   const innerV = new THREE.Mesh(geoPlane(0.00065, 0.032), glowMat);
@@ -633,22 +852,30 @@ function buildRpgLadderSight(y = 0.108): THREE.Group {
     new THREE.MeshBasicMaterial({ color: 0xdfd9c3, side: THREE.DoubleSide, depthWrite: false, toneMapped: false })
   );
 
-  // Rear iron aperture sight mounted on stanchion above launch tube
-  g.add(box(0.006, 0.044, 0.014, frameMat, -0.014, y - 0.032, -0.06));
-  g.add(box(0.006, 0.044, 0.014, frameMat, 0.014, y - 0.032, -0.06));
-  const rearRing = new THREE.Mesh(geoTorus(0.015, 0.0022, 6, 6), frameMat);
+  // Rear iron aperture sight on hinged stanchion + locking pin
+  g.add(box(0.024, 0.014, 0.024, steelBarrelMat, 0, y - 0.056, -0.06));
+  g.add(box(0.0055, 0.048, 0.012, frameMat, -0.015, y - 0.032, -0.06));
+  g.add(box(0.0055, 0.048, 0.012, frameMat, 0.015, y - 0.032, -0.06));
+  const rearRing = new THREE.Mesh(geoTorus(0.0155, 0.0024, 6, 12), frameMat);
   rearRing.position.set(0, y, -0.06);
   g.add(rearRing);
 
-  // Front flip-up rangefinder ladder sight clearing the rocket warhead
-  g.add(box(0.005, 0.072, 0.01, frameMat, -0.022, y - 0.024, -0.34));
-  g.add(box(0.005, 0.072, 0.01, frameMat, 0.022, y - 0.024, -0.34));
-  g.add(box(0.049, 0.004, 0.01, frameMat, 0, y + 0.012, -0.34));
-  // Range drop stadia bars + blazing chalk aimpoint at exact (0, y, -0.34)
-  g.add(box(0.038, 0.0018, 0.004, crimsonRetMat, 0, y, -0.34));
-  g.add(box(0.026, 0.0015, 0.004, crimsonRetMat, 0, y - 0.012, -0.34));
-  g.add(box(0.016, 0.0015, 0.004, crimsonRetMat, 0, y - 0.024, -0.34));
-  g.add(box(0.002, 0.026, 0.004, crimsonRetMat, 0, y - 0.011, -0.34));
+  // Side-mounted Soviet PGO-7V optical scope dovetail rail & compact offset optic body on left
+  g.add(box(0.024, 0.024, 0.072, darkMetalMat, -0.056, 0.026, -0.12));
+  g.add(cyl(0.016, 0.018, 0.13, 12, bluedBarrelMat, -0.066, 0.058, -0.14));
+  g.add(cyl(0.02, 0.016, 0.036, 12, rubberPadMat, -0.066, 0.058, -0.064));
+  g.add(cyl(0.014, 0.014, 0.005, 10, opticCoatedGlassMat, -0.066, 0.058, -0.206));
+
+  // Front flip-up graduated rangefinder ladder sight clearing the rocket warhead
+  g.add(box(0.028, 0.014, 0.022, steelBarrelMat, 0, y - 0.06, -0.34));
+  g.add(box(0.005, 0.076, 0.01, frameMat, -0.023, y - 0.024, -0.34));
+  g.add(box(0.005, 0.076, 0.01, frameMat, 0.023, y - 0.024, -0.34));
+  g.add(box(0.051, 0.0045, 0.01, frameMat, 0, y + 0.014, -0.34));
+  // Range drop stadia bars (100m / 200m / 300m) + aimpoint pip at exact (0, y, -0.34)
+  g.add(box(0.04, 0.0018, 0.004, crimsonRetMat, 0, y, -0.34));
+  g.add(box(0.028, 0.0015, 0.004, crimsonRetMat, 0, y - 0.012, -0.34));
+  g.add(box(0.018, 0.0015, 0.004, crimsonRetMat, 0, y - 0.024, -0.34));
+  g.add(box(0.002, 0.028, 0.004, crimsonRetMat, 0, y - 0.011, -0.34));
   const pip = new THREE.Mesh(cacheGeo('circ:0.0026:12', () => new THREE.CircleGeometry(0.0026, 12)), chalkPipMat);
   pip.position.set(0, y, -0.337);
   g.add(pip);
@@ -870,426 +1097,758 @@ export function buildWeaponViewmodel(weaponId: WeaponId, includeSight = true, ca
 
   switch (weaponId) {
     case 'p17': {
-      // Realistic Tactical 9mm Service Pistol (Machined beveled slide, serrations, chamber block, threaded barrel, SureFire lamp, 3-dot tritium sights)
-      g.add(box(0.044, 0.046, 0.246, camo.primary, 0, 0.008, -0.05));
-      g.add(box(0.036, 0.009, 0.244, camo.primary, 0, 0.034, -0.05));
-      // Slide chamfer bevel strips
-      g.add(box(0.046, 0.004, 0.238, steelBarrelMat, 0, 0.024, -0.05));
-      // Front & rear angled cocking serrations
-      for (let s = 0; s < 6; s++) {
-        g.add(box(0.0465, 0.032, 0.0038, darkMetalMat, 0, 0.008, 0.02 + s * 0.0085));
-        g.add(box(0.0465, 0.03, 0.0038, darkMetalMat, 0, 0.008, -0.145 + s * 0.0085));
+      // Tactical 9mm Service Pistol (CNC-beveled slide with lightening window, fluted match barrel, serrations, extractor, SureFire X300U light, flared magwell, 3-dot tritium sights)
+      // Main sculpted steel slide + chamfered upper bevel + top lightening cut revealing match barrel
+      g.add(box(0.043, 0.036, 0.25, camo.primary, 0, 0.008, -0.052));
+      g.add(box(0.035, 0.011, 0.246, camo.primary, 0, 0.031, -0.052));
+      g.add(box(0.045, 0.004, 0.24, steelBarrelMat, 0, 0.024, -0.052));
+      // Top lightening port window exposing brushed steel match barrel
+      g.add(box(0.022, 0.006, 0.064, boreBlackMat, 0, 0.0345, -0.118));
+      g.add(cyl(0.0108, 0.0108, 0.072, 12, gunOilChromeMat, 0, 0.022, -0.118));
+      // 7 angled rear cocking serrations & 5 forward press-check serrations
+      for (let s = 0; s < 7; s++) {
+        const rearSer = box(0.0455, 0.028, 0.0034, darkMetalMat, 0, 0.009, 0.016 + s * 0.0076);
+        rearSer.rotation.x = 0.14;
+        g.add(rearSer);
       }
-      // Recessed ejection port + polished steel chamber hood + external extractor
-      g.add(box(0.045, 0.02, 0.052, steelBarrelMat, 0.002, 0.022, -0.026));
-      g.add(box(0.005, 0.006, 0.028, darkMetalMat, 0.023, 0.016, 0.002));
-      // Polymer lower frame + beaver-tail tang + slide stop & takedown lever
-      g.add(box(0.042, 0.028, 0.236, camoId === 'default' ? gripMat : camo.secondary, 0, -0.028, -0.045));
-      g.add(box(0.036, 0.014, 0.032, gripMat, 0, -0.018, 0.082));
-      g.add(box(0.047, 0.008, 0.026, darkMetalMat, -0.002, -0.016, 0.008));
-      g.add(cyl(0.004, 0.004, 0.046, 6, steelBarrelMat, 0, -0.024, -0.055, 0));
-      // Threaded protruding barrel + knurled thread protector & dark bore
-      g.add(cyl(0.0105, 0.0105, 0.058, 10, steelBarrelMat, 0, 0.008, -0.186));
-      g.add(cyl(0.0125, 0.0125, 0.018, 10, darkMetalMat, 0, 0.008, -0.204));
-      g.add(cyl(0.0072, 0.0072, 0.012, 8, gripMat, 0, 0.008, -0.214));
-      // Under-barrel tactical weapon flashlight with bezel ring & toggle switches
-      g.add(box(0.034, 0.016, 0.072, darkMetalMat, 0, -0.042, -0.115));
-      g.add(cyl(0.0145, 0.0145, 0.086, 10, darkMetalMat, 0, -0.051, -0.128));
-      g.add(cyl(0.016, 0.0155, 0.014, 10, steelBarrelMat, 0, -0.051, -0.168));
-      g.add(cyl(0.012, 0.012, 0.006, 10, chalkGlowMat, 0, -0.051, -0.172));
-      // Precision 3-dot tritium combat iron sights
-      g.add(box(0.0045, 0.013, 0.011, darkMetalMat, 0, 0.044, -0.16));
-      g.add(box(0.009, 0.013, 0.013, darkMetalMat, -0.0115, 0.044, 0.062));
-      g.add(box(0.009, 0.013, 0.013, darkMetalMat, 0.0115, 0.044, 0.062));
+      for (let s = 0; s < 5; s++) {
+        const fwdSer = box(0.0455, 0.024, 0.0034, darkMetalMat, 0, 0.009, -0.148 + s * 0.0078);
+        fwdSer.rotation.x = 0.14;
+        g.add(fwdSer);
+      }
+      // Recessed ejection port, polished chamber hood, brass chamber glint & external extractor claw
+      g.add(box(0.0445, 0.019, 0.052, gunOilChromeMat, 0.002, 0.021, -0.024));
+      g.add(box(0.004, 0.012, 0.014, brassMat, 0.023, 0.019, -0.034));
+      g.add(box(0.005, 0.0055, 0.032, darkMetalMat, 0.0235, 0.015, 0.004));
+      // Rear slide backplate with striker indicator recess
+      g.add(box(0.034, 0.032, 0.005, darkMetalMat, 0, 0.011, 0.073));
+      g.add(cyl(0.004, 0.004, 0.006, 8, steelBarrelMat, 0, 0.012, 0.074));
+
+      // Contoured polymer lower frame + Picatinny dust-cover rail + beaver-tail tang + steel controls & pins
+      g.add(box(0.041, 0.026, 0.24, camoId === 'default' ? gripMat : camo.secondary, 0, -0.026, -0.048));
+      g.add(box(0.036, 0.013, 0.036, gripMat, 0, -0.017, 0.084));
+      // Extended slide stop lever (left), stainless takedown lever & steel frame pins
+      g.add(box(0.006, 0.009, 0.036, steelBarrelMat, -0.022, -0.014, 0.012));
+      g.add(box(0.047, 0.008, 0.014, gunOilChromeMat, 0, -0.021, -0.052));
+      for (const pz of [-0.018, 0.042]) {
+        const pin = cyl(0.0028, 0.0028, 0.044, 8, gunOilChromeMat, 0, -0.022, pz, 0);
+        pin.rotation.z = Math.PI / 2;
+        g.add(pin);
+      }
+
+      // Threaded protruding match barrel + knurled thread protector + pitch-black recessed 9mm bore
+      g.add(cyl(0.0108, 0.0108, 0.064, 14, bluedBarrelMat, 0, 0.009, -0.19));
+      g.add(cyl(0.0132, 0.0132, 0.018, 12, gripMat, 0, 0.009, -0.208));
+      addBoreMuzzle(g, 0, 0.009, -0.218, 0.0112, 0.0074, steelBarrelMat);
+      // Recoil spring guide rod plug below barrel
+      g.add(cyl(0.0065, 0.0065, 0.014, 10, gunOilChromeMat, 0, -0.013, -0.175));
+
+      // SureFire X300U under-barrel weapon light: clamp body, knurled bezel, coated glass lens & dual toggle paddles
+      g.add(box(0.035, 0.016, 0.074, darkMetalMat, 0, -0.04, -0.118));
+      g.add(cyl(0.0142, 0.0142, 0.094, 14, darkMetalMat, 0, -0.05, -0.132));
+      g.add(cyl(0.0158, 0.0148, 0.016, 14, bluedBarrelMat, 0, -0.05, -0.178));
+      g.add(cyl(0.0124, 0.0124, 0.005, 12, opticCoatedGlassMat, 0, -0.05, -0.185));
+      g.add(cyl(0.0085, 0.0085, 0.004, 10, chalkGlowMat, 0, -0.05, -0.183));
+      // Ambidextrous light toggle paddles curving near trigger guard
+      g.add(box(0.005, 0.012, 0.022, rubberPadMat, -0.017, -0.047, -0.074));
+      g.add(box(0.005, 0.012, 0.022, rubberPadMat, 0.017, -0.047, -0.074));
+
+      // Suppressor-height dovetail 3-dot tritium combat iron sights
+      g.add(box(0.0048, 0.014, 0.013, darkMetalMat, 0, 0.044, -0.162));
+      g.add(box(0.01, 0.014, 0.015, darkMetalMat, -0.0115, 0.044, 0.062));
+      g.add(box(0.01, 0.014, 0.015, darkMetalMat, 0.0115, 0.044, 0.062));
       const dotF = new THREE.Mesh(cacheGeo('circ:0.0024:8', () => new THREE.CircleGeometry(0.0024, 8)), tritiumGreenMat);
-      dotF.position.set(0, 0.046, -0.154);
+      dotF.position.set(0, 0.046, -0.155);
       const dotRL = new THREE.Mesh(cacheGeo('circ:0.0020:8', () => new THREE.CircleGeometry(0.002, 8)), chalkGlowMat);
-      dotRL.position.set(-0.0115, 0.046, 0.069);
+      dotRL.position.set(-0.0115, 0.046, 0.07);
       const dotRR = new THREE.Mesh(cacheGeo('circ:0.0020:8', () => new THREE.CircleGeometry(0.002, 8)), chalkGlowMat);
-      dotRR.position.set(0.0115, 0.046, 0.069);
-      // Flared magazine well + extended baseplate
-      g.add(dotF, dotRL, dotRR, box(0.047, 0.022, 0.068, darkMetalMat, 0, -0.172, 0.068));
-      g.add(buildTriggerAndGrip(-0.1, 0.048));
+      dotRR.position.set(0.0115, 0.046, 0.07);
+
+      // Flared competition magwell + extended +2 baseplate magazine
+      g.add(dotF, dotRL, dotRR);
+      const magWell = box(0.048, 0.016, 0.068, steelBarrelMat, 0, -0.162, 0.066);
+      magWell.rotation.x = 0.29;
+      const extPad = box(0.044, 0.022, 0.064, darkMetalMat, 0, -0.18, 0.072);
+      extPad.rotation.x = 0.29;
+      g.add(magWell, extPad, buildTriggerAndGrip(-0.1, 0.048));
       adsOffset.set(0, -0.046, -0.25);
-      muzzleZ = -0.22;
+      muzzleZ = -0.225;
       break;
     }
     case 'deagle': {
-      // Realistic .50 AE Heavy Magnum Pistol (Brushed steel slide, sculpted triangular barrel shroud, compensator vents, exposed hammer, ambidextrous safety)
-      g.add(box(0.056, 0.064, 0.295, camo.silver, 0, 0.006, -0.062));
-      // Tapered upper barrel rib
-      g.add(box(0.036, 0.018, 0.292, camo.silver, 0, 0.044, -0.065));
-      g.add(box(0.048, 0.008, 0.278, steelBarrelMat, 0, 0.034, -0.065));
-      // Machined slide serrations
-      for (let s = 0; s < 5; s++) {
-        g.add(box(0.058, 0.036, 0.0045, darkMetalMat, 0, 0.004, 0.032 + s * 0.01));
+      // .50 AE Heavy Magnum Pistol — Desert Eagle Mark XIX (Triangular-profile barrel shroud, integral 4-port brake, rotating chrome bolt lugs, spur hammer, wing safety, wrap-around Hogue grips)
+      // Sculpted brushed-stainless lower slide & iconic triangular tapered monolithic barrel shroud
+      g.add(box(0.056, 0.054, 0.305, camo.silver, 0, 0.002, -0.065));
+      g.add(box(0.044, 0.018, 0.302, camo.silver, 0, 0.034, -0.066));
+      g.add(box(0.032, 0.012, 0.298, steelBarrelMat, 0, 0.046, -0.066));
+      // Angled side barrel flats & longitudinal gas-block seam
+      g.add(box(0.0585, 0.006, 0.22, darkMetalMat, 0, -0.012, -0.105));
+      // Deep slanted rear slide serrations
+      for (let s = 0; s < 6; s++) {
+        const ser = box(0.0585, 0.038, 0.0042, darkMetalMat, 0, 0.004, 0.024 + s * 0.0095);
+        ser.rotation.x = 0.18;
+        g.add(ser);
       }
-      // Dual-port top compensator vents along front barrel
+      // Integral twin-row 4-port top-angled muzzle compensator vents
       for (let p = 0; p < 4; p++) {
-        g.add(box(0.058, 0.013, 0.012, darkMetalMat, 0, 0.024, -0.195 + p * 0.022));
+        g.add(box(0.046, 0.011, 0.011, boreBlackMat, 0, 0.038, -0.2 + p * 0.021));
+        g.add(box(0.0585, 0.012, 0.01, darkMetalMat, 0, 0.022, -0.2 + p * 0.021));
       }
-      // Recessed dark steel breech & ejection cut + side safety wing
-      g.add(box(0.057, 0.028, 0.072, darkMetalMat, 0.002, 0.018, -0.012));
-      g.add(box(0.064, 0.01, 0.026, darkMetalMat, 0, 0.024, 0.064));
-      // Skeletonized external hammer
-      const hammer = box(0.013, 0.03, 0.024, darkMetalMat, 0, 0.028, 0.095);
-      hammer.rotation.x = -0.45;
-      g.add(hammer, box(0.05, 0.034, 0.28, camo.secondary, 0, -0.042, -0.055));
-      // Heavy .50 bore crown + under-barrel gas cylinder
-      g.add(cyl(0.0155, 0.0155, 0.024, 10, darkMetalMat, 0, 0.01, -0.214));
-      g.add(cyl(0.009, 0.009, 0.14, 8, steelBarrelMat, 0, -0.026, -0.14));
-      g.add(buildPicatinnyRail(0.18, 0.054, -0.1), buildTriggerAndGrip(-0.11, 0.055));
+      // Open recessed breech cut exposing polished rotating chrome bolt head & extractor
+      g.add(box(0.0575, 0.03, 0.076, darkMetalMat, 0.002, 0.018, -0.014));
+      g.add(cyl(0.014, 0.014, 0.058, 12, gunOilChromeMat, 0.006, 0.018, -0.014));
+      g.add(box(0.006, 0.007, 0.028, steelBarrelMat, 0.029, 0.018, 0.012));
+      // Ambidextrous winged slide safety levers + red fire-dot indicator
+      g.add(box(0.068, 0.011, 0.028, darkMetalMat, 0, 0.024, 0.064));
+      g.add(box(0.004, 0.005, 0.005, laserRedMat, -0.03, 0.031, 0.056));
+      // Sculpted skeletonized spur hammer & firing pin stop
+      const hammer = box(0.013, 0.034, 0.022, steelBarrelMat, 0, 0.028, 0.096);
+      hammer.rotation.x = -0.48;
+      const hammerSpur = box(0.016, 0.008, 0.018, darkMetalMat, 0, 0.044, 0.106);
+      g.add(hammer, hammerSpur);
+
+      // Heavy forged steel lower frame + under-barrel gas piston cylinder & locking lug
+      g.add(box(0.05, 0.032, 0.286, camo.secondary, 0, -0.041, -0.058));
+      g.add(cyl(0.0095, 0.0095, 0.16, 10, bluedBarrelMat, 0, -0.025, -0.142));
+      g.add(cyl(0.011, 0.011, 0.012, 10, steelBarrelMat, 0, -0.025, -0.222));
+      // Massive .50 AE muzzle crown & deep pitch-black bore
+      addBoreMuzzle(g, 0, 0.011, -0.222, 0.018, 0.0125, bluedBarrelMat);
+      // Heavy extended .50 AE magazine floorplate & wrap-around rubber grip medallion bolts
+      const magFloor = box(0.048, 0.022, 0.072, darkMetalMat, 0, -0.188, 0.079);
+      magFloor.rotation.x = 0.29;
+      g.add(magFloor);
+      for (const side of [-1, 1]) {
+        const bolt = cyl(0.0042, 0.0042, 0.006, 8, brassMat, side * 0.023, -0.105, 0.056, 0);
+        bolt.rotation.z = Math.PI / 2;
+        g.add(bolt);
+      }
+      g.add(buildPicatinnyRail(0.19, 0.054, -0.1), buildTriggerAndGrip(-0.11, 0.055));
       if (includeSight) {
         holoSight = buildEotechHoloSight(0.098, -0.06, 'standard');
         g.add(holoSight);
       }
       adsOffset.set(0, -0.098, -0.24);
-      muzzleZ = -0.24;
+      muzzleZ = -0.245;
       break;
     }
     case 'carbine': {
-      // Realistic MK18 / M4A1 Tactical Carbine (Forged receiver, dust cover, forward assist, M-LOK rail, PEQ-15 box, birdcage flash hider, SOPMOD crane stock)
-      g.add(box(0.066, 0.07, 0.32, camo.primary, 0, 0.005, 0));
-      g.add(box(0.062, 0.058, 0.26, camo.secondary, 0, -0.048, 0.01));
-      // Ejection port dust cover, brass deflector & forward assist plunger
-      g.add(box(0.006, 0.022, 0.072, steelBarrelMat, 0.034, 0.012, -0.03));
-      g.add(box(0.014, 0.018, 0.018, darkMetalMat, 0.035, 0.012, 0.018));
-      const fwdAssist = cyl(0.007, 0.008, 0.028, 8, darkMetalMat, 0.036, 0.005, 0.055);
-      fwdAssist.rotation.y = 0.38;
-      g.add(fwdAssist);
-      // T-handle charging handle at rear of upper receiver
-      g.add(box(0.044, 0.01, 0.022, darkMetalMat, 0, 0.034, 0.155));
-      // Octagonal M-LOK free-float handguard with vented cooling slots
-      g.add(cyl(0.037, 0.037, 0.34, 8, camo.primary, 0, 0.002, -0.32));
-      for (let v = 0; v < 5; v++) {
-        g.add(box(0.076, 0.014, 0.034, darkMetalMat, 0, 0.002, -0.19 - v * 0.058));
+      // MK18 Mod 1 / M4A1 Special Forces Tactical Carbine (Forged AR-15 receiver, open dust cover & BCG, brass deflector, forward assist, octagonal M-LOK rail, PEQ-15, Scout light, birdcage hider, windowed PMAG, SOPMOD crane stock)
+      // Forged upper & lower receiver with beveled magwell flare & fenced controls
+      g.add(box(0.064, 0.066, 0.31, camo.primary, 0, 0.008, -0.002));
+      g.add(box(0.056, 0.012, 0.305, camo.primary, 0, 0.041, -0.002));
+      g.add(box(0.06, 0.058, 0.255, camo.secondary, 0, -0.048, 0.012));
+      // Flared magazine well collar & receiver takedown/pivot cross-pins
+      g.add(box(0.066, 0.044, 0.092, camo.secondary, 0, -0.064, -0.088));
+      for (const pz of [-0.118, 0.112]) {
+        const pin = cyl(0.0045, 0.0045, 0.068, 8, gunOilChromeMat, 0, -0.024, pz, 0);
+        pin.rotation.z = Math.PI / 2;
+        g.add(pin);
       }
-      // Side-mounted PEQ-15 tactical laser module + top pressure pad
-      g.add(box(0.026, 0.026, 0.088, darkMetalMat, 0.038, 0.018, -0.38));
-      g.add(cyl(0.006, 0.006, 0.012, 8, laserRedMat, 0.041, 0.02, -0.426));
-      // Steel barrel, low-profile gas block, stainless gas tube & A2 birdcage flash hider
-      g.add(cyl(0.0125, 0.0125, 0.29, 10, steelBarrelMat, 0, 0.002, -0.56));
-      g.add(box(0.022, 0.034, 0.032, darkMetalMat, 0, 0.006, -0.53));
-      g.add(cyl(0.004, 0.004, 0.34, 6, silverSlideMat, 0, 0.022, -0.36));
-      g.add(cyl(0.017, 0.0155, 0.058, 10, darkMetalMat, 0, 0.002, -0.705));
+      // Left-side ping-pong bolt catch paddle
+      g.add(box(0.006, 0.026, 0.016, steelBarrelMat, -0.033, -0.032, -0.062));
+
+      // Open ejection port revealing machined bolt carrier group (BCG), flipped-down dust cover, triangular brass deflector & forward assist
+      g.add(box(0.008, 0.022, 0.078, boreBlackMat, 0.03, 0.013, -0.028));
+      g.add(box(0.006, 0.018, 0.072, gunOilChromeMat, 0.0315, 0.013, -0.028));
+      // Flapped-open ejection port dust cover hanging below port
+      const dustCover = box(0.004, 0.02, 0.078, darkMetalMat, 0.035, -0.006, -0.028);
+      dustCover.rotation.z = 0.25;
+      // Sculpted brass deflector hump & angled forward assist plunger
+      g.add(dustCover, box(0.016, 0.02, 0.02, camo.primary, 0.036, 0.012, 0.022));
+      const fwdAssist = cyl(0.0075, 0.0085, 0.034, 10, darkMetalMat, 0.038, 0.004, 0.062);
+      fwdAssist.rotation.y = 0.42;
+      const fwdCap = cyl(0.0095, 0.0095, 0.006, 10, steelBarrelMat, 0.045, 0.004, 0.076);
+      fwdCap.rotation.y = 0.42;
+      g.add(fwdAssist, fwdCap);
+
+      // Ambidextrous T-handle charging handle latch
+      g.add(box(0.052, 0.011, 0.024, darkMetalMat, 0, 0.036, 0.156));
+      g.add(box(0.018, 0.009, 0.01, steelBarrelMat, -0.024, 0.036, 0.166));
+
+      // Octagonal free-float M-LOK handguard with recessed oblong cooling slots & rail panels
+      g.add(cyl(0.0365, 0.0365, 0.355, 8, camo.primary, 0, 0.002, -0.33));
+      g.add(cyl(0.039, 0.039, 0.026, 8, darkMetalMat, 0, 0.002, -0.162));
+      for (let v = 0; v < 6; v++) {
+        const vz = -0.2 - v * 0.054;
+        g.add(box(0.075, 0.012, 0.032, boreBlackMat, 0, 0.002, vz));
+        g.add(box(0.056, 0.009, 0.026, boreBlackMat, 0, 0.024, vz));
+      }
+      // Top-mounted AN/PEQ-15 IR/laser aimer box with dual lens emitters & pressure pad
+      g.add(box(0.044, 0.024, 0.092, camoId === 'default' ? tanPolymerMat : camo.secondary, 0.01, 0.053, -0.42));
+      g.add(cyl(0.0065, 0.0065, 0.014, 10, laserRedMat, 0.02, 0.054, -0.468));
+      g.add(cyl(0.0075, 0.0075, 0.014, 10, opticCoatedGlassMat, -0.002, 0.054, -0.468));
+      g.add(box(0.024, 0.007, 0.058, rubberPadMat, 0, 0.049, -0.32));
+      // Right-side SureFire Scout tactical weapon light
+      addTacticalWeaponLight(g, 0.044, -0.002, -0.42, 1);
+
+      // Heavy 10.5" blued steel match barrel, low-profile gas block, stainless gas tube & 3-prong Warcomp flash hider
+      g.add(cyl(0.0125, 0.0135, 0.34, 14, bluedBarrelMat, 0, 0.002, -0.55));
+      g.add(box(0.024, 0.036, 0.036, darkMetalMat, 0, 0.006, -0.52));
+      g.add(cyl(0.0038, 0.0038, 0.36, 8, gunOilChromeMat, 0, 0.022, -0.35));
+      // Slotted birdcage / 3-prong compensator flash hider + recessed pitch-black bore
+      g.add(cyl(0.0165, 0.0145, 0.062, 12, darkMetalMat, 0, 0.002, -0.71));
       for (let p = 0; p < 3; p++) {
-        g.add(box(0.036, 0.005, 0.028, steelBarrelMat, 0, 0.002, -0.71));
+        const slot = box(0.035, 0.006, 0.03, boreBlackMat, 0, 0.002, -0.715);
+        slot.rotation.z = (p * Math.PI) / 3;
+        g.add(slot);
       }
-      // Buffer tube + SOPMOD crane stock + cheek tubes + rubber buttpad
-      g.add(cyl(0.018, 0.018, 0.22, 10, camo.secondary, 0, 0, 0.24));
-      g.add(box(0.052, 0.115, 0.18, camoId === 'default' ? gripMat : camo.primary, 0, -0.025, 0.28));
-      g.add(cyl(0.014, 0.014, 0.16, 8, gripMat, -0.026, -0.006, 0.275));
-      g.add(cyl(0.014, 0.014, 0.16, 8, gripMat, 0.026, -0.006, 0.275));
-      g.add(box(0.056, 0.125, 0.022, darkMetalMat, 0, -0.025, 0.375));
-      // Curved ribbed tactical PMAG magazine with brass round witness window
-      const mag = box(0.042, 0.2, 0.068, camoId === 'default' ? gripMat : camo.secondary, 0, -0.15, -0.09);
-      mag.rotation.x = -0.2;
-      mag.add(box(0.044, 0.07, 0.016, brassMat, 0, -0.01, 0.008));
-      mag.add(box(0.046, 0.016, 0.072, darkMetalMat, 0, -0.102, 0));
-      const afg = box(0.032, 0.045, 0.11, gripMat, 0, -0.042, -0.34);
-      afg.rotation.x = 0.25;
+      addBoreMuzzle(g, 0, 0.002, -0.74, 0.0155, 0.0082, steelBarrelMat);
+
+      // Castle nut, buffer tube, SOPMOD crane stock with dual cheek battery tubes, QD mount & ribbed rubber buttpad
+      g.add(cyl(0.022, 0.022, 0.018, 12, steelBarrelMat, 0, 0, 0.165));
+      g.add(cyl(0.018, 0.018, 0.22, 12, camo.secondary, 0, 0, 0.25));
+      g.add(box(0.05, 0.118, 0.185, camoId === 'default' ? gripMat : camo.primary, 0, -0.024, 0.29));
+      g.add(cyl(0.0155, 0.0155, 0.17, 10, gripMat, -0.026, -0.005, 0.285));
+      g.add(cyl(0.0155, 0.0155, 0.17, 10, gripMat, 0.026, -0.005, 0.285));
+      g.add(box(0.056, 0.126, 0.024, rubberPadMat, 0, -0.024, 0.388));
+      addSlingMount(g, -0.028, -0.042, 0.31);
+
+      // Curved ribbed Magpul PMAG with brass & copper-tipped 5.56 witness window & ranger baseplate
+      const mag = box(0.042, 0.205, 0.068, camoId === 'default' ? gripMat : camo.secondary, 0, -0.152, -0.09);
+      mag.rotation.x = -0.22;
+      for (let r = 0; r < 4; r++) {
+        mag.add(box(0.045, 0.006, 0.071, darkMetalMat, 0, -0.065 + r * 0.038, 0));
+      }
+      mag.add(box(0.045, 0.072, 0.018, brassMat, 0, -0.005, 0.008));
+      mag.add(box(0.046, 0.072, 0.006, copperJacketMat, 0, -0.005, -0.003));
+      mag.add(box(0.047, 0.018, 0.074, rubberPadMat, 0, -0.105, 0));
+      // Angled tactical foregrip (AFG) with finger shelf
+      const afg = box(0.034, 0.046, 0.118, gripMat, 0, -0.044, -0.34);
+      afg.rotation.x = 0.24;
       g.add(mag, afg);
-      g.add(buildPicatinnyRail(0.58, 0.042, -0.14), buildTriggerAndGrip(-0.11, 0.08));
+
+      g.add(buildPicatinnyRail(0.6, 0.043, -0.15), buildTriggerAndGrip(-0.11, 0.08));
+      addBackupIronSights(g, 0.044, 0.135, -0.49);
       if (includeSight) {
         holoSight = buildEotechHoloSight(0.088, -0.04, 'standard');
         g.add(holoSight);
       }
       adsOffset.set(0, -0.088, -0.24);
-      muzzleZ = -0.73;
+      muzzleZ = -0.745;
       break;
     }
     case 'smg': {
-      // Realistic Tactical SMG (Stamped upper receiver, angled magwell housing, curved stick mag, shrouded suppressor, stubby foregrip, folding skeleton stock)
-      g.add(box(0.062, 0.066, 0.38, camo.primary, 0, 0.008, -0.06));
-      // Side ejection port + recessed bolt & forward folding charging handle
-      g.add(box(0.006, 0.02, 0.056, steelBarrelMat, 0.032, 0.014, -0.08));
-      g.add(cyl(0.006, 0.006, 0.038, 8, darkMetalMat, -0.042, 0.022, -0.22, 0));
-      const housing = box(0.058, 0.162, 0.108, camo.secondary, 0, -0.085, -0.165);
-      housing.rotation.x = 0.14;
-      const extMag = box(0.036, 0.27, 0.048, camoId === 'default' ? darkMetalMat : camo.accent, 0, -0.21, -0.19);
-      extMag.rotation.x = 0.22;
-      extMag.add(box(0.04, 0.016, 0.054, gripMat, 0, -0.135, 0));
-      // Ventilated handguard + integral fluted tactical suppressor with collar ribs
-      g.add(housing, extMag, box(0.046, 0.056, 0.14, camo.primary, 0, 0, -0.31));
-      g.add(cyl(0.022, 0.022, 0.19, 12, darkMetalMat, 0, 0.002, -0.44));
-      for (let b = 0; b < 4; b++) {
-        g.add(cyl(0.024, 0.024, 0.01, 12, steelBarrelMat, 0, 0.002, -0.37 - b * 0.044));
+      // HK MP5SD / Tactical Suppressed SMG (Tubular stamped steel upper, forward HK slap-handle, curved 30-rd steel mag, integral baffled suppressor, Scout light, folding skeleton stock)
+      // Stamped tubular upper receiver + lower rectangular steel channel
+      g.add(cyl(0.025, 0.025, 0.37, 14, camo.primary, 0, 0.02, -0.06));
+      g.add(box(0.056, 0.054, 0.37, camo.primary, 0, -0.005, -0.06));
+      // Iconic MP5 forward tubular cocking handle housing + left-side HK slap knob locked in notch
+      g.add(cyl(0.0145, 0.0145, 0.175, 12, bluedBarrelMat, 0, 0.032, -0.295));
+      g.add(box(0.008, 0.008, 0.095, boreBlackMat, -0.015, 0.034, -0.29));
+      const slapKnob = cyl(0.0075, 0.0065, 0.044, 10, darkMetalMat, -0.034, 0.042, -0.32, 0);
+      slapKnob.rotation.z = 1.15;
+      g.add(slapKnob);
+
+      // Right-side recessed ejection port with roller-delayed chrome bolt & brass deflector lip
+      g.add(box(0.006, 0.022, 0.06, boreBlackMat, 0.027, 0.008, -0.075));
+      g.add(box(0.005, 0.018, 0.052, gunOilChromeMat, 0.0285, 0.008, -0.075));
+      // Stamped HK lower trigger pack housing with red/white pictograms + paddle mag release
+      g.add(box(0.052, 0.048, 0.175, gripMat, 0, -0.052, 0.01));
+      g.add(box(0.012, 0.022, 0.016, steelBarrelMat, 0, -0.072, -0.105));
+
+      // Flared angled magwell + gracefully curved 2-segment 30-round blued steel MP5 magazine
+      const housing = box(0.054, 0.115, 0.088, camo.secondary, 0, -0.074, -0.155);
+      housing.rotation.x = 0.1;
+      const magTop = box(0.032, 0.135, 0.046, camoId === 'default' ? bluedBarrelMat : camo.accent, 0, -0.155, -0.168);
+      magTop.rotation.x = 0.14;
+      const magBot = box(0.032, 0.145, 0.046, camoId === 'default' ? bluedBarrelMat : camo.accent, 0, -0.268, -0.205);
+      magBot.rotation.x = 0.34;
+      magBot.add(box(0.038, 0.015, 0.052, rubberPadMat, 0, -0.076, 0));
+      g.add(housing, magTop, magBot);
+
+      // Ribbed rubberized MP5SD cylindrical handguard shroud with vent grooves
+      g.add(cyl(0.0285, 0.0285, 0.165, 14, gripMat, 0, -0.002, -0.305));
+      for (let r = 0; r < 5; r++) {
+        const rib = new THREE.Mesh(geoTorus(0.0295, 0.0026, 6, 14), rubberPadMat);
+        rib.position.set(0, -0.002, -0.24 - r * 0.032);
+        g.add(rib);
       }
-      // Side compact weapon light
-      g.add(cyl(0.012, 0.012, 0.075, 8, darkMetalMat, 0.032, -0.005, -0.31));
-      // Dual-rail folding skeleton stock + rubber buttpad
-      g.add(box(0.014, 0.016, 0.22, darkMetalMat, -0.016, 0.016, 0.23));
-      g.add(box(0.014, 0.016, 0.22, darkMetalMat, 0.016, -0.022, 0.23));
-      g.add(box(0.044, 0.11, 0.026, gripMat, 0, -0.02, 0.34));
-      g.add(cyl(0.016, 0.018, 0.11, 10, gripMat, 0, -0.085, -0.25, 0));
-      g.add(buildPicatinnyRail(0.36, 0.045, -0.06), buildTriggerAndGrip(-0.1, 0.05));
+
+      // Heavy integral fluted tactical suppressor with heat-dissipation rings, collar & recessed pitch-black bore
+      g.add(cyl(0.023, 0.023, 0.21, 16, darkMetalMat, 0, 0.002, -0.455));
+      for (let b = 0; b < 5; b++) {
+        g.add(cyl(0.0248, 0.0248, 0.009, 14, steelBarrelMat, 0, 0.002, -0.375 - b * 0.04));
+      }
+      addBoreMuzzle(g, 0, 0.002, -0.562, 0.0225, 0.01, steelBarrelMat);
+
+      // Side compact tactical weapon light + stubby vertical foregrip
+      addTacticalWeaponLight(g, 0.036, -0.006, -0.32, 1);
+      g.add(cyl(0.0155, 0.0175, 0.105, 12, gripMat, 0, -0.082, -0.295, 0));
+      g.add(cyl(0.018, 0.018, 0.012, 12, darkMetalMat, 0, -0.132, -0.295, 0));
+
+      // Dual-rail folding skeleton stock + steel receiver endcap + ribbed rubber buttpad + sling mount
+      g.add(box(0.056, 0.068, 0.026, darkMetalMat, 0, -0.005, 0.132));
+      g.add(box(0.012, 0.015, 0.23, steelBarrelMat, -0.02, 0.018, 0.245));
+      g.add(box(0.012, 0.015, 0.23, steelBarrelMat, 0.02, -0.026, 0.245));
+      g.add(box(0.046, 0.114, 0.028, rubberPadMat, 0, -0.02, 0.362));
+      addSlingMount(g, -0.03, 0.004, 0.145);
+
+      g.add(buildPicatinnyRail(0.35, 0.045, -0.06), buildTriggerAndGrip(-0.1, 0.05));
+      addBackupIronSights(g, 0.046, 0.1, -0.22);
       if (includeSight) {
         holoSight = buildEotechHoloSight(0.09, -0.05, 'standard');
         g.add(holoSight);
       }
       adsOffset.set(0, -0.09, -0.24);
-      muzzleZ = -0.53;
+      muzzleZ = -0.565;
       break;
     }
     case 'shotgun': {
-      // Realistic 12-Gauge Trench Pump Shotgun (Blued receiver, chrome bolt carrier, perforated steel heat shield, walnut ribbed forend & stock, 5 side-saddle 12ga shells)
-      g.add(box(0.062, 0.092, 0.32, camo.primary, 0, -0.012, 0));
-      // Recessed steel ejection port & polished bolt face
-      g.add(box(0.008, 0.03, 0.092, silverSlideMat, 0.03, 0.002, -0.02));
-      g.add(box(0.012, 0.012, 0.024, darkMetalMat, 0.034, -0.016, 0.012));
-      // Heavy cylinder-bore barrel + perforated steel heat shield + choked breacher muzzle
-      g.add(cyl(0.0185, 0.0185, 0.64, 12, steelBarrelMat, 0, 0.016, -0.46));
+      // 12-Gauge Combat Trench Pump Shotgun — Remington 870 / Mossberg 590A1 (Contoured steel receiver, chrome bolt & lifter, perforated heat shield, toothed breacher choke, oiled walnut corncob pump & stock, 6 side-saddle 12ga shells)
+      // Contoured rounded-top steel receiver + takedown pins
+      g.add(box(0.06, 0.086, 0.32, camo.primary, 0, -0.014, 0));
+      g.add(cyl(0.0295, 0.0295, 0.318, 12, camo.primary, 0, 0.02, 0));
+      for (const pz of [-0.04, 0.06]) {
+        const pin = cyl(0.0038, 0.0038, 0.064, 8, gunOilChromeMat, 0, -0.034, pz, 0);
+        pin.rotation.z = Math.PI / 2;
+        g.add(pin);
+      }
+      // Recessed ejection port with polished chrome bolt carrier, extractor claw & bottom shell lifter gate
+      g.add(box(0.008, 0.032, 0.096, boreBlackMat, 0.028, 0.002, -0.02));
+      g.add(box(0.006, 0.028, 0.09, gunOilChromeMat, 0.0305, 0.002, -0.02));
+      g.add(box(0.009, 0.01, 0.024, darkMetalMat, 0.033, -0.015, 0.012));
+      g.add(box(0.034, 0.008, 0.115, gunOilChromeMat, 0, -0.058, -0.028));
+
+      // Heavy 18.5" blued cylinder-bore barrel + perforated steel heat shield + toothed door-breacher choke + 12ga bore
+      g.add(cyl(0.0185, 0.0195, 0.65, 16, bluedBarrelMat, 0, 0.016, -0.465));
       const heatShield = new THREE.Mesh(
-        cacheGeo('sg:shield', () => new THREE.CylinderGeometry(0.0235, 0.0235, 0.42, 12, 1, true, 0, Math.PI)),
+        cacheGeo('sg:shield:v2', () => new THREE.CylinderGeometry(0.024, 0.024, 0.43, 14, 1, true, 0, Math.PI)),
         camo.secondary
       );
       heatShield.rotation.set(0, Math.PI / 2, Math.PI / 2);
-      heatShield.position.set(0, 0.02, -0.36);
+      heatShield.position.set(0, 0.02, -0.365);
       g.add(heatShield);
-      // Cooling vents along heat shield
-      for (let h = 0; h < 6; h++) {
-        g.add(box(0.048, 0.008, 0.014, darkMetalMat, 0, 0.032, -0.21 - h * 0.058));
+      // Perforated cooling slots along steel heat shield + retention band
+      for (let h = 0; h < 7; h++) {
+        g.add(box(0.049, 0.007, 0.014, boreBlackMat, 0, 0.033, -0.19 - h * 0.056));
       }
-      g.add(cyl(0.0225, 0.0205, 0.054, 10, darkMetalMat, 0, 0.016, -0.785));
-      // Full-length tubular magazine + knurled mag cap + barrel clamp
-      g.add(cyl(0.016, 0.016, 0.58, 12, darkMetalMat, 0, -0.024, -0.43));
-      g.add(cyl(0.018, 0.017, 0.032, 10, steelBarrelMat, 0, -0.024, -0.72));
-      g.add(box(0.038, 0.058, 0.026, darkMetalMat, 0, -0.004, -0.66));
-      // Oiled walnut ribbed pump-action forend
-      g.add(cyl(0.03, 0.03, 0.23, 12, camo.wood, 0, -0.026, -0.35));
-      for (let r = 0; r < 6; r++) {
-        const rib = new THREE.Mesh(geoTorus(0.0305, 0.0028, 6, 12), darkMetalMat);
-        rib.position.set(0, -0.026, -0.26 - r * 0.034);
+      g.add(cyl(0.025, 0.025, 0.016, 12, darkMetalMat, 0, 0.018, -0.56));
+      // Aggressive crenellated toothed door-breacher muzzle standoff choke + cavernous 12-gauge bore
+      g.add(cyl(0.0235, 0.021, 0.06, 12, darkMetalMat, 0, 0.016, -0.79));
+      for (let t = 0; t < 6; t++) {
+        const ang = (t / 6) * Math.PI * 2;
+        g.add(box(0.006, 0.006, 0.018, steelBarrelMat, Math.cos(ang) * 0.019, 0.016 + Math.sin(ang) * 0.019, -0.822));
+      }
+      addBoreMuzzle(g, 0, 0.016, -0.82, 0.021, 0.0145, steelBarrelMat);
+
+      // Full-length tubular steel magazine + knurled end cap + twin-bolt barrel clamp + sling mount
+      g.add(cyl(0.016, 0.016, 0.59, 14, darkMetalMat, 0, -0.024, -0.435));
+      g.add(cyl(0.0185, 0.0175, 0.034, 12, gripMat, 0, -0.024, -0.73));
+      g.add(box(0.04, 0.06, 0.028, darkMetalMat, 0, -0.004, -0.665));
+      addSlingMount(g, 0, -0.042, -0.72);
+      // Twin polished steel action slide bars connecting pump forend into receiver
+      g.add(box(0.004, 0.01, 0.24, gunOilChromeMat, -0.024, -0.024, -0.22));
+      g.add(box(0.004, 0.01, 0.24, gunOilChromeMat, 0.024, -0.024, -0.22));
+
+      // Oiled dark-walnut ribbed "corncob" pump-action forend
+      g.add(cyl(0.0305, 0.0305, 0.235, 16, camo.wood, 0, -0.026, -0.36));
+      for (let r = 0; r < 7; r++) {
+        const rib = new THREE.Mesh(geoTorus(0.031, 0.0028, 6, 14), darkMetalMat);
+        rib.position.set(0, -0.026, -0.265 - r * 0.031);
         g.add(rib);
       }
-      // Walnut stock + contoured grip wrist + thick black rubber recoil pad
-      const stock = box(0.054, 0.115, 0.3, camo.wood, 0, -0.048, 0.27);
-      stock.rotation.x = -0.12;
-      const buttPad = box(0.056, 0.12, 0.024, gripMat, 0, -0.066, 0.42);
-      buttPad.rotation.x = -0.12;
-      g.add(stock, buttPad);
-      // 5 Side-Saddle 12-gauge Crimson & Brass Shells mounted in steel carrier plate
-      g.add(box(0.008, 0.056, 0.15, darkMetalMat, 0.032, -0.012, -0.034));
-      for (let i = 0; i < 5; i++) {
-        g.add(cyl(0.009, 0.009, 0.044, 10, shellRedMat, 0.037, -0.005, -0.09 + i * 0.028, 0));
-        g.add(cyl(0.0096, 0.0096, 0.014, 10, brassMat, 0.037, -0.029, -0.09 + i * 0.028, 0));
+
+      // Sculpted oiled dark-walnut Monte Carlo buttstock + curved grip wrist + ventilated rubber recoil pad + trigger guard
+      const wrist = box(0.044, 0.072, 0.11, camo.wood, 0, -0.044, 0.175);
+      wrist.rotation.x = -0.34;
+      const stock = box(0.054, 0.118, 0.29, camo.wood, 0, -0.054, 0.305);
+      stock.rotation.x = -0.1;
+      const buttPad = box(0.056, 0.124, 0.026, rubberPadMat, 0, -0.07, 0.452);
+      buttPad.rotation.x = -0.1;
+      // Trigger guard & curved trigger shoe under shotgun receiver
+      g.add(box(0.015, 0.007, 0.064, darkMetalMat, 0, -0.088, 0.072));
+      g.add(box(0.015, 0.034, 0.008, darkMetalMat, 0, -0.072, 0.042));
+      const sgTrig = box(0.007, 0.026, 0.009, steelBarrelMat, 0, -0.07, 0.078);
+      sgTrig.rotation.x = -0.28;
+      g.add(wrist, stock, buttPad, sgTrig);
+
+      // 6 Side-Saddle 12-gauge Crimson & High-Brass Buckshot Shells on left receiver side (visible in 1st-person & inspect!)
+      g.add(box(0.009, 0.056, 0.185, darkMetalMat, -0.033, -0.012, -0.028));
+      for (let i = 0; i < 6; i++) {
+        const sz = -0.102 + i * 0.029;
+        g.add(cyl(0.0092, 0.0092, 0.044, 12, shellRedMat, -0.039, -0.003, sz, 0));
+        g.add(cyl(0.0098, 0.0098, 0.016, 12, brassMat, -0.039, -0.03, sz, 0));
       }
-      g.add(buildPicatinnyRail(0.24, 0.038, 0));
+      g.add(buildPicatinnyRail(0.24, 0.039, 0));
       if (includeSight) {
         holoSight = buildEotechHoloSight(0.084, -0.02, 'wide');
         g.add(holoSight);
       }
       adsOffset.set(0, -0.084, -0.25);
-      muzzleZ = -0.8;
+      muzzleZ = -0.825;
       break;
     }
     case 'rifle': {
-      // Realistic SCAR-H / 7.62 Battle Rifle (Monolithic upper, side charging handle, quad-rail handguard, gas regulator, muzzle brake, coupled mags, adjustable cheek-riser stock)
-      g.add(box(0.07, 0.086, 0.48, camo.olive, 0, 0.005, -0.06));
-      g.add(box(0.066, 0.062, 0.28, camo.secondary, 0, -0.052, 0));
-      g.add(box(0.064, 0.074, 0.32, camo.primary, 0, -0.002, -0.42));
-      // Handguard side Picatinny rails & cooling cutouts
-      g.add(box(0.072, 0.014, 0.29, darkMetalMat, 0, 0.002, -0.42));
+      // FN SCAR-H 7.62×51mm NATO Battle Rifle (Extruded monolithic upper, slotted charging track, gas regulator, multi-baffle brake, coupled 7.62 mags with exposed brass/copper rounds, folding boot stock)
+      // Extruded monolithic upper receiver with chamfered upper deck & Torx screws
+      g.add(box(0.068, 0.082, 0.5, camo.olive, 0, 0.006, -0.07));
+      g.add(box(0.056, 0.014, 0.495, camo.olive, 0, 0.048, -0.07));
+      // Polymer lower receiver + beveled 7.62 magwell
+      g.add(box(0.062, 0.06, 0.28, camo.secondary, 0, -0.052, 0.005));
+      g.add(box(0.068, 0.042, 0.105, camo.secondary, 0, -0.066, -0.105));
+      // Extended monolithic handguard shroud with side Picatinny rail panels & recessed cooling slots
+      g.add(box(0.064, 0.072, 0.33, camo.primary, 0, -0.001, -0.43));
+      g.add(box(0.073, 0.015, 0.29, darkMetalMat, 0, -0.001, -0.43));
       for (let s = 0; s < 5; s++) {
-        g.add(box(0.074, 0.012, 0.032, gripMat, 0, 0.016, -0.28 - s * 0.055));
+        g.add(box(0.074, 0.012, 0.034, boreBlackMat, 0, 0.017, -0.29 - s * 0.056));
       }
-      // Reciprocating side charging handle + ejection port
-      g.add(box(0.056, 0.012, 0.016, steelBarrelMat, -0.042, 0.024, -0.18));
-      g.add(box(0.006, 0.024, 0.075, steelBarrelMat, 0.036, 0.014, -0.06));
-      // Heavy 7.62 barrel, adjustable gas block & dual-chamber compensator brake
-      g.add(cyl(0.015, 0.015, 0.34, 12, steelBarrelMat, 0, -0.002, -0.66));
-      g.add(box(0.028, 0.044, 0.046, darkMetalMat, 0, 0.012, -0.6));
-      g.add(box(0.032, 0.03, 0.068, darkMetalMat, 0, -0.002, -0.825));
-      g.add(box(0.036, 0.016, 0.014, steelBarrelMat, 0, -0.002, -0.81));
-      g.add(box(0.036, 0.016, 0.014, steelBarrelMat, 0, -0.002, -0.84));
-      // Coupled 7.62 battle rifle magazines with brass rounds peeking at top & clamp band
-      const mag1 = box(0.044, 0.19, 0.078, camo.tan, -0.012, -0.15, -0.11);
-      mag1.rotation.x = -0.12;
-      const mag2 = box(0.044, 0.19, 0.078, camo.tan, 0.034, -0.165, -0.11);
-      mag2.rotation.x = -0.12;
-      mag2.add(cyl(0.0055, 0.0055, 0.058, 6, brassMat, 0, 0.096, 0));
-      g.add(mag1, mag2, box(0.098, 0.034, 0.084, darkMetalMat, 0.011, -0.16, -0.11));
-      // Heavy adjustable battle stock + elevated cheek riser + rubber pad
-      g.add(box(0.058, 0.115, 0.26, camo.olive, 0, -0.022, 0.28));
-      g.add(box(0.062, 0.034, 0.16, gripMat, 0, 0.032, 0.26));
-      g.add(box(0.06, 0.12, 0.022, gripMat, 0, -0.022, 0.415));
-      g.add(buildPicatinnyRail(0.68, 0.052, -0.22), buildTriggerAndGrip(-0.11, 0.09));
+      // Reciprocating left-side charging handle in slotted track + right ejection port & brass deflector
+      g.add(box(0.006, 0.01, 0.15, boreBlackMat, -0.035, 0.022, -0.17));
+      g.add(cyl(0.007, 0.006, 0.042, 10, steelBarrelMat, -0.052, 0.022, -0.19, 0));
+      g.add(box(0.007, 0.024, 0.078, boreBlackMat, 0.034, 0.014, -0.06));
+      g.add(box(0.006, 0.02, 0.07, gunOilChromeMat, 0.035, 0.014, -0.06));
+      g.add(box(0.016, 0.022, 0.02, darkMetalMat, 0.039, 0.014, -0.008));
+
+      // Heavy 16" blued 7.62 barrel, adjustable gas block + knurled gas regulator knob & PWS dual-baffle brake + bore
+      g.add(cyl(0.015, 0.016, 0.36, 14, bluedBarrelMat, 0, -0.001, -0.66));
+      g.add(box(0.028, 0.046, 0.048, darkMetalMat, 0, 0.014, -0.6));
+      g.add(cyl(0.009, 0.009, 0.028, 10, steelBarrelMat, 0, 0.026, -0.63));
+      // Twin-chamber tactical compensator muzzle brake with recessed gas ports
+      g.add(box(0.034, 0.03, 0.074, darkMetalMat, 0, -0.001, -0.83));
+      g.add(box(0.037, 0.016, 0.015, boreBlackMat, 0, -0.001, -0.812));
+      g.add(box(0.037, 0.016, 0.015, boreBlackMat, 0, -0.001, -0.844));
+      addBoreMuzzle(g, 0, -0.001, -0.868, 0.016, 0.01, steelBarrelMat);
+
+      // Right-side weapon light + tactical vertical foregrip
+      addTacticalWeaponLight(g, 0.045, 0.001, -0.46, 1);
+      g.add(cyl(0.016, 0.0175, 0.115, 12, gripMat, 0, -0.092, -0.39, 0));
+
+      // Coupled twin 20-round 7.62 NATO magazines with bolted coupler clamp & gleaming brass/copper-tipped spare round
+      const mag1 = box(0.044, 0.195, 0.08, camo.tan, -0.012, -0.152, -0.11);
+      mag1.rotation.x = -0.1;
+      mag1.add(box(0.047, 0.014, 0.084, darkMetalMat, 0, -0.098, 0));
+      const mag2 = box(0.044, 0.195, 0.08, camo.tan, 0.036, -0.168, -0.11);
+      mag2.rotation.x = -0.1;
+      mag2.add(box(0.047, 0.014, 0.084, darkMetalMat, 0, -0.098, 0));
+      // Gleaming 7.62x51mm brass casing + copper-jacketed spire-point bullet at top of coupled spare mag
+      mag2.add(cyl(0.0062, 0.0062, 0.048, 10, brassMat, 0, 0.096, 0.006));
+      const bulletTip = new THREE.Mesh(cacheGeo('rifle:762tip', () => new THREE.ConeGeometry(0.0056, 0.022, 8)), copperJacketMat);
+      bulletTip.rotation.x = -Math.PI / 2;
+      bulletTip.position.set(0, 0.096, -0.026);
+      mag2.add(bulletTip);
+      g.add(mag1, mag2, box(0.102, 0.036, 0.088, darkMetalMat, 0.012, -0.16, -0.11));
+
+      // Iconic SCAR folding boot stock with side hinge knuckle, elevated cheek riser & thick rubber buttpad
+      g.add(cyl(0.014, 0.014, 0.068, 10, darkMetalMat, 0.034, -0.008, 0.165, 0));
+      g.add(box(0.056, 0.072, 0.25, camo.olive, 0, -0.004, 0.29));
+      const bootToe = box(0.054, 0.062, 0.13, camo.olive, 0, -0.054, 0.35);
+      bootToe.rotation.x = 0.22;
+      g.add(bootToe, box(0.062, 0.032, 0.16, rubberPadMat, 0, 0.034, 0.27));
+      g.add(box(0.06, 0.128, 0.024, rubberPadMat, 0, -0.026, 0.422));
+      addSlingMount(g, -0.032, -0.012, 0.22);
+
+      g.add(buildPicatinnyRail(0.7, 0.054, -0.23), buildTriggerAndGrip(-0.11, 0.09));
+      addBackupIronSights(g, 0.055, 0.11, -0.58);
       if (includeSight) {
         holoSight = buildEotechHoloSight(0.098, -0.06, 'standard');
         g.add(holoSight);
       }
       adsOffset.set(0, -0.098, -0.23);
-      muzzleZ = -0.86;
+      muzzleZ = -0.87;
       break;
     }
     case 'autoshotgun': {
-      // Realistic AA-12 / Drum-Fed Automatic Combat Shotgun (Heavy reinforced receiver, ribbed 20-round steel drum mag, vented shroud, ported breacher muzzle)
-      g.add(box(0.084, 0.124, 0.56, camo.primary, 0, -0.01, -0.08));
-      g.add(box(0.088, 0.012, 0.44, darkMetalMat, 0, 0.028, -0.12));
-      // Side reciprocating bolt & charging knob
-      g.add(box(0.008, 0.026, 0.092, steelBarrelMat, 0.043, 0.006, -0.08));
-      g.add(cyl(0.008, 0.008, 0.032, 8, darkMetalMat, 0.052, 0.006, -0.06, 0));
-      // Heavy 20-round drum magazine with steel center hub & structural ribs
-      g.add(cyl(0.118, 0.118, 0.098, 16, camo.secondary, 0, -0.165, -0.14));
-      g.add(cyl(0.04, 0.04, 0.108, 12, steelBarrelMat, 0, -0.165, -0.14));
+      // AA-12 / Vepr-12 Drum-Fed Automatic Combat Shotgun (Reinforced split chassis, reciprocating bolt & charging handle, 20-rd rotary drum with witness shells, vented shroud, spiky breacher brake)
+      // Bulky reinforced composite & steel split chassis with side reinforcement ribs
+      g.add(box(0.082, 0.12, 0.56, camo.primary, 0, -0.01, -0.08));
+      g.add(box(0.088, 0.014, 0.54, darkMetalMat, 0, 0.024, -0.08));
+      g.add(box(0.088, 0.012, 0.54, darkMetalMat, 0, -0.038, -0.08));
+      // Top cooling louvers + recessed ejection port with chrome bolt & oversized knurled charging handle
+      g.add(box(0.008, 0.028, 0.098, boreBlackMat, 0.04, 0.006, -0.08));
+      g.add(box(0.006, 0.024, 0.09, gunOilChromeMat, 0.042, 0.006, -0.08));
+      const chHandle = cyl(0.0085, 0.0085, 0.038, 10, gripMat, 0.056, 0.006, -0.055, 0);
+      chHandle.rotation.z = Math.PI / 2;
+      g.add(chHandle);
+
+      // Massive 20-round rotary drum magazine with central winding hub, radial flutes & rear witness cutout showing crimson shells
+      g.add(cyl(0.122, 0.122, 0.1, 20, camo.secondary, 0, -0.168, -0.14));
+      g.add(cyl(0.114, 0.114, 0.105, 20, darkMetalMat, 0, -0.168, -0.14));
+      g.add(cyl(0.042, 0.042, 0.116, 14, steelBarrelMat, 0, -0.168, -0.14));
+      g.add(box(0.052, 0.014, 0.122, gunOilChromeMat, 0, -0.168, -0.14));
       for (let r = 0; r < 6; r++) {
-        const spoke = box(0.224, 0.012, 0.104, darkMetalMat, 0, -0.165, -0.14);
+        const spoke = box(0.23, 0.011, 0.108, darkMetalMat, 0, -0.168, -0.14);
         spoke.rotation.z = (r / 6) * Math.PI;
         g.add(spoke);
       }
-      // Ventilated barrel shroud + heavy bore barrel + toothed breacher muzzle brake
-      g.add(box(0.072, 0.086, 0.28, camo.secondary, 0, -0.005, -0.44));
-      for (let v = 0; v < 4; v++) {
-        g.add(box(0.076, 0.018, 0.032, darkMetalMat, 0, 0.002, -0.35 - v * 0.056));
+      // Visible 12-gauge crimson & brass shells peeking through rear drum feed-window
+      for (let k = -1; k <= 1; k++) {
+        const ang = -0.35 + k * 0.28;
+        g.add(cyl(0.01, 0.01, 0.024, 10, shellRedMat, Math.sin(ang) * 0.08, -0.168 + Math.cos(ang) * 0.08, -0.088));
+        g.add(cyl(0.0105, 0.0105, 0.008, 10, brassMat, Math.sin(ang) * 0.08, -0.168 + Math.cos(ang) * 0.08, -0.082));
       }
-      g.add(cyl(0.022, 0.022, 0.34, 12, steelBarrelMat, 0, 0.005, -0.52));
-      g.add(cyl(0.029, 0.026, 0.062, 10, darkMetalMat, 0, 0.005, -0.685));
-      g.add(box(0.058, 0.125, 0.024, gripMat, 0, -0.012, 0.205));
-      g.add(buildPicatinnyRail(0.48, 0.056, -0.12), buildTriggerAndGrip(-0.11, 0.08));
+
+      // Perforated rectangular barrel shroud + heavy 12ga barrel + spiky toothed breacher brake + bore
+      g.add(box(0.072, 0.088, 0.3, camo.secondary, 0, -0.005, -0.45));
+      for (let v = 0; v < 5; v++) {
+        g.add(box(0.076, 0.018, 0.032, boreBlackMat, 0, 0.004, -0.335 - v * 0.054));
+      }
+      g.add(cyl(0.022, 0.023, 0.36, 14, bluedBarrelMat, 0, 0.005, -0.53));
+      // Ported spiky breacher muzzle brake + dark 12ga bore
+      g.add(cyl(0.03, 0.027, 0.068, 12, darkMetalMat, 0, 0.005, -0.695));
+      for (let p = 0; p < 4; p++) {
+        const ang = (p / 4) * Math.PI * 2 + Math.PI / 4;
+        g.add(box(0.007, 0.007, 0.022, steelBarrelMat, Math.cos(ang) * 0.024, 0.005 + Math.sin(ang) * 0.024, -0.732));
+      }
+      addBoreMuzzle(g, 0, 0.005, -0.73, 0.025, 0.016, steelBarrelMat);
+
+      // Side weapon light, tactical angled handstop & heavy padded buttstock
+      addTacticalWeaponLight(g, 0.048, -0.006, -0.44, 1);
+      g.add(box(0.036, 0.036, 0.11, gripMat, 0, -0.056, -0.43));
+      g.add(box(0.074, 0.032, 0.16, rubberPadMat, 0, 0.044, 0.1));
+      g.add(box(0.068, 0.132, 0.028, rubberPadMat, 0, -0.012, 0.21));
+      addSlingMount(g, -0.044, -0.03, 0.12);
+
+      g.add(buildPicatinnyRail(0.5, 0.057, -0.12), buildTriggerAndGrip(-0.11, 0.08));
+      addBackupIronSights(g, 0.058, 0.12, -0.56);
       if (includeSight) {
         holoSight = buildEotechHoloSight(0.102, -0.05, 'wide');
         g.add(holoSight);
       }
       adsOffset.set(0, -0.102, -0.24);
-      muzzleZ = -0.71;
+      muzzleZ = -0.735;
       break;
     }
     case 'sniper': {
-      // Realistic .50 BMG Anti-Materiel Bolt-Action Precision Rifle (Monolithic chassis, bolt handle, fluted barrel, folded steel bipod, baffled muzzle brake, precision scope)
-      g.add(box(0.072, 0.094, 0.54, camo.primary, 0, -0.012, -0.05));
-      // Bolt action receiver cutout, polished steel bolt body & swept bolt knob
-      g.add(box(0.008, 0.028, 0.11, silverSlideMat, 0.036, 0.006, 0.02));
-      const boltArm = cyl(0.006, 0.006, 0.044, 8, steelBarrelMat, 0.054, -0.004, 0.055, 0);
+      // .50 BMG Anti-Materiel Bolt-Action Precision Rifle — Barrett M98B / AI AX50 (Monolithic CNC chassis, fluted chrome bolt & knurled knob, 29" fluted match barrel, folded spring bipod, arrowhead brake, precision skeleton stock, 10x FFP scope)
+      // CNC-machined monolithic aluminum chassis with lightening pockets & steel bedding screws
+      g.add(box(0.07, 0.092, 0.55, camo.primary, 0, -0.012, -0.05));
+      g.add(box(0.074, 0.016, 0.42, darkMetalMat, 0, -0.04, -0.08));
+      // Open bolt-action receiver cutout, gleaming polished bolt body, swept handle & knurled tactical teardrop knob
+      g.add(box(0.01, 0.03, 0.12, boreBlackMat, 0.033, 0.006, 0.02));
+      g.add(cyl(0.014, 0.014, 0.115, 12, gunOilChromeMat, 0.026, 0.006, 0.02));
+      const boltArm = cyl(0.0065, 0.0065, 0.052, 10, steelBarrelMat, 0.052, -0.004, 0.056, 0);
       boltArm.rotation.z = -1.1;
-      const boltKnob = new THREE.Mesh(geoSphere(0.013, 8, 8), darkMetalMat);
-      boltKnob.position.set(0.072, -0.018, 0.055);
+      const boltKnob = new THREE.Mesh(geoSphere(0.0145, 10, 10), gripMat);
+      boltKnob.scale.set(1.2, 0.9, 0.9);
+      boltKnob.position.set(0.075, -0.019, 0.056);
       g.add(boltArm, boltKnob);
-      // Detachable .50 BMG steel box magazine
-      g.add(box(0.048, 0.125, 0.13, darkMetalMat, 0, -0.105, -0.11));
-      // Ventilated match handguard & heavy fluted free-float steel barrel
-      g.add(box(0.056, 0.056, 0.44, camo.secondary, 0, 0.006, -0.46));
-      for (let c = 0; c < 5; c++) {
-        g.add(box(0.06, 0.018, 0.042, darkMetalMat, 0, 0.008, -0.32 - c * 0.078));
+
+      // Heavy detachable 10-round .50 BMG steel box magazine with reinforcement ribs & rubber basepad
+      g.add(box(0.048, 0.132, 0.138, darkMetalMat, 0, -0.108, -0.11));
+      g.add(box(0.052, 0.014, 0.144, rubberPadMat, 0, -0.172, -0.11));
+      g.add(box(0.051, 0.09, 0.016, steelBarrelMat, 0, -0.108, -0.11));
+
+      // Octagonal vented match handguard & long 29" free-floated fluted match-grade blued steel barrel
+      g.add(cyl(0.034, 0.036, 0.45, 8, camo.secondary, 0, 0.006, -0.47));
+      for (let c = 0; c < 6; c++) {
+        g.add(box(0.068, 0.016, 0.038, boreBlackMat, 0, 0.008, -0.29 - c * 0.072));
       }
-      g.add(cyl(0.0185, 0.022, 0.72, 12, steelBarrelMat, 0, 0.008, -0.62));
-      // Folded steel tactical bipod legs tucked along lower handguard
-      g.add(cyl(0.009, 0.009, 0.24, 8, darkMetalMat, -0.036, -0.034, -0.52));
-      g.add(cyl(0.009, 0.009, 0.24, 8, darkMetalMat, 0.036, -0.034, -0.52));
-      g.add(box(0.088, 0.018, 0.024, steelBarrelMat, 0, -0.034, -0.64));
-      // Iconic arrowhead dual-baffle .50 cal muzzle brake
-      g.add(box(0.086, 0.042, 0.082, darkMetalMat, 0, 0.008, -0.96));
-      g.add(box(0.09, 0.02, 0.016, steelBarrelMat, 0, 0.008, -0.94));
-      g.add(box(0.09, 0.02, 0.016, steelBarrelMat, 0, 0.008, -0.975));
-      // Precision skeletonized chassis stock with cheek rest & thick recoil pad
-      g.add(box(0.05, 0.044, 0.3, camo.primary, 0, 0.004, 0.31));
-      g.add(box(0.056, 0.028, 0.14, gripMat, 0, 0.034, 0.29));
-      g.add(box(0.032, 0.022, 0.26, darkMetalMat, 0, -0.064, 0.31));
-      g.add(box(0.056, 0.12, 0.026, gripMat, 0, -0.025, 0.46));
+      g.add(cyl(0.018, 0.0225, 0.74, 16, bluedBarrelMat, 0, 0.008, -0.63));
+      // Longitudinal barrel fluting grooves along exposed match barrel
+      for (let fl = 0; fl < 4; fl++) {
+        const ang = (fl / 4) * Math.PI * 2;
+        g.add(box(0.004, 0.004, 0.42, boreBlackMat, Math.cos(ang) * 0.0185, 0.008 + Math.sin(ang) * 0.0185, -0.72));
+      }
+
+      // Realistic folded spring-loaded tactical bipod legs with notched extensions & serrated rubber feet
+      g.add(box(0.094, 0.02, 0.032, steelBarrelMat, 0, -0.036, -0.66));
+      for (const side of [-1, 1]) {
+        g.add(cyl(0.0095, 0.0085, 0.25, 10, darkMetalMat, side * 0.04, -0.036, -0.53));
+        g.add(cyl(0.0065, 0.0065, 0.09, 8, gunOilChromeMat, side * 0.04, -0.036, -0.44));
+        g.add(cyl(0.013, 0.011, 0.022, 10, rubberPadMat, side * 0.04, -0.036, -0.39));
+      }
+
+      // Iconic Barrett dual-baffle arrowhead .50 BMG muzzle brake with recessed angled gas chambers & bore
+      g.add(box(0.094, 0.044, 0.092, darkMetalMat, 0, 0.008, -0.97));
+      g.add(box(0.098, 0.022, 0.018, boreBlackMat, 0, 0.008, -0.945));
+      g.add(box(0.098, 0.022, 0.018, boreBlackMat, 0, 0.008, -0.985));
+      g.add(box(0.096, 0.046, 0.008, steelBarrelMat, 0, 0.008, -0.965));
+      addBoreMuzzle(g, 0, 0.008, -1.018, 0.0185, 0.013, steelBarrelMat);
+
+      // Precision skeletonized chassis buttstock with adjustable cheekpiece, adjustment wheel, bag-rider strut & thick rubber pad
+      g.add(box(0.048, 0.044, 0.31, camo.primary, 0, 0.004, 0.31));
+      g.add(box(0.056, 0.03, 0.15, rubberPadMat, 0, 0.036, 0.29));
+      g.add(cyl(0.012, 0.012, 0.018, 10, steelBarrelMat, 0, -0.028, 0.36, 0));
+      g.add(box(0.03, 0.02, 0.27, darkMetalMat, 0, -0.068, 0.31));
+      g.add(cyl(0.008, 0.008, 0.068, 8, steelBarrelMat, 0, -0.032, 0.42, 0));
+      g.add(box(0.058, 0.126, 0.028, rubberPadMat, 0, -0.025, 0.468));
+      addSlingMount(g, -0.028, -0.008, 0.38);
+
       if (includeSight) {
         holoSight = buildPrecisionScope(0.098, -0.06);
         g.add(holoSight);
       } else {
-        g.add(cyl(0.028, 0.028, 0.3, 10, camo.secondary, 0, 0.098, -0.06));
+        g.add(cyl(0.028, 0.028, 0.3, 12, camo.secondary, 0, 0.098, -0.06));
       }
-      g.add(buildPicatinnyRail(0.45, 0.042, -0.06), buildTriggerAndGrip(-0.11, 0.08));
+      g.add(buildPicatinnyRail(0.54, 0.042, -0.1), buildTriggerAndGrip(-0.11, 0.08));
       adsOffset.set(0, -0.098, -0.17);
-      muzzleZ = -0.99;
+      muzzleZ = -1.02;
       break;
     }
     case 'lmg': {
-      // Realistic M249 SAW Belt-Fed Squad Automatic Weapon (Stamped receiver, hinged feed cover, olive ammo box, linked brass ammo belt, heat shield, folded bipod, carry handle)
+      // M249 SAW Belt-Fed Squad Automatic Weapon (Riveted stamped receiver, hinged feed cover, 200-rd olive drum box, 8-round curving brass/copper disintegrating-link belt, perforated heat shield, quick-change barrel, folded steel bipod, carry handle, SAW hydraulic stock)
+      // Heavy stamped & riveted steel box receiver + side operating rod track & right charging handle
       g.add(box(0.096, 0.13, 0.56, camo.primary, 0, -0.018, -0.08));
-      // Hinged feed-tray top cover + release latches
-      g.add(box(0.088, 0.026, 0.28, camo.secondary, 0, 0.055, -0.04));
-      g.add(box(0.094, 0.012, 0.032, darkMetalMat, 0, 0.055, 0.095));
-      // Side-mounted olive 200-round ammo box + hanging brass/copper linked belt
-      g.add(box(0.116, 0.164, 0.164, camo.olive, -0.098, -0.105, -0.14));
-      g.add(box(0.12, 0.018, 0.168, darkMetalMat, -0.098, -0.028, -0.14));
-      for (let b = 0; b < 6; b++) {
-        g.add(cyl(0.0058, 0.0058, 0.056, 8, brassMat, -0.068 + b * 0.009, -0.026 + b * 0.011, -0.14));
-        g.add(box(0.008, 0.012, 0.024, darkMetalMat, -0.068 + b * 0.009, -0.026 + b * 0.011, -0.14));
+      for (let rv = 0; rv < 5; rv++) {
+        const rivet = cyl(0.0038, 0.0038, 0.102, 8, gunOilChromeMat, 0, -0.048, 0.08 - rv * 0.095, 0);
+        rivet.rotation.z = Math.PI / 2;
+        g.add(rivet);
       }
-      // Ventilated steel barrel shroud + heavy quick-change barrel + gas cylinder + flash hider
-      g.add(box(0.082, 0.09, 0.32, camo.secondary, 0, -0.01, -0.44));
-      for (let v = 0; v < 5; v++) {
-        g.add(box(0.086, 0.018, 0.032, darkMetalMat, 0, 0.004, -0.32 - v * 0.054));
+      g.add(box(0.01, 0.014, 0.24, boreBlackMat, 0.047, -0.008, -0.08));
+      g.add(box(0.028, 0.018, 0.028, gripMat, 0.058, -0.008, -0.14));
+
+      // Hinged top feed-tray cover with spring release latches & feed pawl ridge
+      g.add(box(0.088, 0.028, 0.29, camo.secondary, 0, 0.056, -0.04));
+      g.add(box(0.098, 0.014, 0.036, steelBarrelMat, 0, 0.056, 0.1));
+      g.add(box(0.094, 0.01, 0.022, darkMetalMat, 0, 0.054, -0.17));
+
+      // Side-mounted 200-round olive-drab SAW polymer ammo box with structural ribs & top latch
+      g.add(box(0.118, 0.168, 0.17, camo.olive, -0.1, -0.106, -0.14));
+      g.add(box(0.124, 0.02, 0.176, darkMetalMat, -0.1, -0.026, -0.14));
+      for (let rib = -1; rib <= 1; rib++) {
+        g.add(box(0.122, 0.135, 0.014, darkMetalMat, -0.1, -0.112, -0.14 + rib * 0.046));
       }
-      g.add(cyl(0.0185, 0.0185, 0.48, 12, steelBarrelMat, 0, 0.012, -0.6));
-      g.add(cyl(0.023, 0.02, 0.056, 10, darkMetalMat, 0, 0.012, -0.84));
-      g.add(cyl(0.014, 0.014, 0.42, 10, darkMetalMat, 0, -0.028, -0.56));
-      // Folded steel bipod legs under handguard
-      g.add(cyl(0.01, 0.01, 0.28, 8, darkMetalMat, -0.044, -0.058, -0.44));
-      g.add(cyl(0.01, 0.01, 0.28, 8, darkMetalMat, 0.044, -0.058, -0.44));
-      // Folding barrel carry handle + heavy SAW stock with steel shoulder wire
-      const carry = new THREE.Mesh(geoCyl(0.01, 0.01, 0.09, 8), gripMat);
-      carry.rotation.z = Math.PI / 2;
-      carry.position.set(0.055, 0.065, -0.26);
-      g.add(carry, box(0.066, 0.125, 0.28, camoId === 'default' ? gripMat : camo.primary, 0, -0.028, 0.29));
-      g.add(box(0.07, 0.13, 0.022, darkMetalMat, 0, -0.028, 0.435));
-      g.add(buildPicatinnyRail(0.32, 0.072, -0.04), buildTriggerAndGrip(-0.11, 0.08));
+      // Articulated 8-round curving linked belt of gleaming brass & copper-tipped 5.56 cartridges with black steel M27 links!
+      for (let b = 0; b < 8; b++) {
+        const t = b / 7;
+        const bx = -0.078 + t * 0.058;
+        const by = -0.032 + Math.sin(t * Math.PI * 0.62) * 0.068;
+        g.add(cyl(0.0054, 0.0054, 0.046, 10, brassMat, bx, by, -0.134));
+        const tip = new THREE.Mesh(cacheGeo('lmg:556tip', () => new THREE.ConeGeometry(0.0046, 0.018, 8)), copperJacketMat);
+        tip.rotation.x = -Math.PI / 2;
+        tip.position.set(bx, by, -0.166);
+        g.add(tip, box(0.008, 0.012, 0.024, darkMetalMat, bx, by, -0.132));
+      }
+
+      // Perforated steel top barrel heat shield + vented lower polymer handguard
+      g.add(box(0.082, 0.088, 0.33, camo.secondary, 0, -0.01, -0.445));
+      for (let v = 0; v < 6; v++) {
+        g.add(box(0.086, 0.016, 0.028, boreBlackMat, 0, 0.006, -0.31 - v * 0.048));
+      }
+      // Heavy quick-change blued barrel, gas regulator block, hooded front sight tower & birdcage flash hider + bore
+      g.add(cyl(0.0185, 0.02, 0.5, 14, bluedBarrelMat, 0, 0.012, -0.61));
+      g.add(box(0.028, 0.048, 0.034, darkMetalMat, 0, 0.028, -0.76));
+      g.add(box(0.004, 0.02, 0.006, tritiumGreenMat, 0, 0.058, -0.76));
+      g.add(cyl(0.0235, 0.02, 0.06, 12, darkMetalMat, 0, 0.012, -0.855));
+      addBoreMuzzle(g, 0, 0.012, -0.885, 0.021, 0.0115, steelBarrelMat);
+      // Under-barrel stainless gas piston cylinder
+      g.add(cyl(0.014, 0.014, 0.44, 12, steelBarrelMat, 0, -0.028, -0.56));
+
+      // Heavy-duty folded steel SAW bipod legs with spiked feet tucked neatly under handguard
+      for (const side of [-1, 1]) {
+        g.add(cyl(0.0105, 0.0095, 0.3, 10, darkMetalMat, side * 0.046, -0.058, -0.45));
+        g.add(box(0.018, 0.022, 0.016, steelBarrelMat, side * 0.046, -0.06, -0.3));
+      }
+
+      // Folding barrel-change carry handle with ribbed grip + heavy SAW buttstock with flip-up steel shoulder wire
+      g.add(box(0.008, 0.048, 0.01, steelBarrelMat, 0.032, 0.05, -0.22));
+      g.add(box(0.008, 0.048, 0.01, steelBarrelMat, 0.032, 0.05, -0.32));
+      const carry = cyl(0.0115, 0.0115, 0.11, 10, gripMat, 0.052, 0.072, -0.27);
+      g.add(carry);
+      g.add(box(0.066, 0.126, 0.285, camoId === 'default' ? gripMat : camo.primary, 0, -0.028, 0.295));
+      g.add(box(0.072, 0.012, 0.13, steelBarrelMat, 0, 0.038, 0.37));
+      g.add(box(0.07, 0.132, 0.026, rubberPadMat, 0, -0.028, 0.444));
+      addSlingMount(g, -0.036, -0.042, 0.34);
+
+      g.add(buildPicatinnyRail(0.32, 0.073, -0.04), buildTriggerAndGrip(-0.11, 0.08));
       if (includeSight) {
         holoSight = buildEotechHoloSight(0.118, -0.04, 'standard');
         g.add(holoSight);
       }
       adsOffset.set(0, -0.118, -0.24);
-      muzzleZ = -0.86;
+      muzzleZ = -0.888;
       break;
     }
     case 'rpg': {
-      // Realistic RPG-7V Anti-Tank Launcher (Steel launch tube, walnut heat-shield wrap, clamping bands, flared rear venturi nozzle, PG-7V warhead)
-      g.add(cyl(0.048, 0.048, 0.94, 12, camo.olive, 0, 0, -0.18));
-      g.add(cyl(0.054, 0.054, 0.34, 12, camo.wood, 0, 0, -0.04));
-      g.add(cyl(0.076, 0.046, 0.2, 12, darkMetalMat, 0, 0, 0.37));
-      g.add(cyl(0.08, 0.078, 0.024, 12, steelBarrelMat, 0, 0, 0.46));
-      [-0.24, -0.52, 0.16].forEach((cz) => {
-        g.add(cyl(0.057, 0.057, 0.042, 12, darkMetalMat, 0, 0, cz));
-        g.add(cyl(0.0585, 0.0585, 0.012, 12, steelBarrelMat, 0, 0, cz));
+      // RPG-7V Anti-Tank Rocket Launcher (Weathered steel launch tube, central combustion bulge, walnut heat-shield panels & bolted steel clamps, flared rear venturi blast nozzle, dual grips, detailed PG-7V warhead)
+      // Main 40mm launch tube + central combustion expansion bulge + flared muzzle collar
+      g.add(cyl(0.047, 0.047, 0.94, 16, camo.olive, 0, 0, -0.18));
+      g.add(cyl(0.055, 0.047, 0.12, 16, camo.olive, 0, 0, 0.06));
+      g.add(cyl(0.055, 0.055, 0.16, 16, camo.olive, 0, 0, -0.08));
+      g.add(cyl(0.047, 0.055, 0.12, 16, camo.olive, 0, 0, -0.22));
+      g.add(cyl(0.054, 0.052, 0.034, 16, bluedBarrelMat, 0, 0, -0.635));
+      // Hollow launch tube bore mouth (visible when warhead is fired!)
+      addBoreMuzzle(g, 0, 0, -0.652, 0.051, 0.041, steelBarrelMat);
+
+      // Oiled dark-walnut twin-shell wooden heat-shield guard panels + 3 bolted steel hose-clamp bands
+      g.add(cyl(0.058, 0.058, 0.34, 16, camo.wood, 0, 0, -0.05));
+      [-0.22, -0.5, 0.13].forEach((cz) => {
+        g.add(cyl(0.0605, 0.0605, 0.038, 16, darkMetalMat, 0, 0, cz));
+        g.add(cyl(0.062, 0.062, 0.01, 16, steelBarrelMat, 0, 0, cz));
+        g.add(box(0.022, 0.016, 0.024, steelBarrelMat, 0, -0.064, cz));
       });
-      // Weathered Surplus Military PG-7V Rocket Warhead
+
+      // Flared conical rear venturi exhaust nozzle + heavy steel blast ring & pitch-black exhaust interior
+      g.add(cyl(0.078, 0.047, 0.21, 16, darkMetalMat, 0, 0, 0.38));
+      g.add(cyl(0.082, 0.08, 0.024, 16, steelBarrelMat, 0, 0, 0.478));
+      g.add(cyl(0.068, 0.068, 0.014, 14, boreBlackMat, 0, 0, 0.486));
+      addSlingMount(g, -0.058, -0.02, -0.48);
+      addSlingMount(g, -0.058, -0.02, 0.14);
+
+      // Firing linkage housing + exposed steel striker hammer above rear grip
+      g.add(box(0.032, 0.036, 0.14, darkMetalMat, 0, -0.052, -0.1));
+      const rpgHammer = box(0.012, 0.028, 0.018, steelBarrelMat, 0, -0.055, -0.022);
+      rpgHammer.rotation.x = -0.35;
+      g.add(rpgHammer);
+
+      // Detailed Surplus Military PG-7V Shaped-Charge Rocket Warhead (`warheadMesh` preserved!)
       warheadMesh = new THREE.Group();
-      const warheadMat = getSharedMat('rpg:warhead:hull', () =>
+      const warheadMat = getSharedMat('rpg:warhead:hull:v2', () =>
         new THREE.MeshStandardMaterial({
-          color: 0x263126,
-          roughness: 0.62,
-          metalness: 0.48,
+          map: getTacticalWeaponHullTexture(0x283427, 0x4b5949),
+          bumpMap: steelBumpTex,
+          bumpScale: 0.0024,
+          color: 0xffffff,
+          roughness: 0.56,
+          metalness: 0.54,
+          envMapIntensity: 0.38,
         })
       );
       const cone = new THREE.Mesh(
-        cacheGeo('rpg:cone:10', () => new THREE.ConeGeometry(0.074, 0.25, 10)),
+        cacheGeo('rpg:cone:16', () => new THREE.ConeGeometry(0.076, 0.255, 16)),
         warheadMat
       );
       cone.rotation.x = -Math.PI / 2;
-      cone.position.set(0, 0, -0.78);
-      const back = cyl(0.074, 0.032, 0.14, 10, darkMetalMat, 0, 0, -0.6);
-      const warheadRing = new THREE.Mesh(geoTorus(0.075, 0.007, 6, 12), brassMat);
-      warheadRing.position.set(0, 0, -0.66);
-      const fuse = cyl(0.009, 0.022, 0.095, 10, steelBarrelMat, 0, 0, -0.92);
+      cone.position.set(0, 0, -0.785);
+      const back = cyl(0.076, 0.034, 0.145, 16, darkMetalMat, 0, 0, -0.605);
+      const warheadBand = new THREE.Mesh(geoTorus(0.0765, 0.0075, 8, 16), brassMat);
+      warheadBand.position.set(0, 0, -0.665);
+      const noseCollar = cyl(0.026, 0.034, 0.036, 14, steelBarrelMat, 0, 0, -0.895);
+      const fuseBody = cyl(0.0105, 0.022, 0.088, 12, gunOilChromeMat, 0, 0, -0.942);
+      const fuseCap = cyl(0.012, 0.012, 0.012, 12, copperJacketMat, 0, 0, -0.985);
       for (let f = 0; f < 4; f++) {
-        const fin = box(0.145, 0.007, 0.064, darkMetalMat, 0, 0, -0.64);
-        fin.rotation.z = (f / 4) * Math.PI;
+        const fin = box(0.148, 0.006, 0.068, steelBarrelMat, 0, 0, -0.64);
+        fin.rotation.z = (f / 4) * Math.PI + Math.PI / 4;
         warheadMesh.add(fin);
       }
-      warheadMesh.add(cone, back, warheadRing, fuse);
+      warheadMesh.add(cone, back, warheadBand, noseCollar, fuseBody, fuseCap);
       g.add(warheadMesh, buildTriggerAndGrip(-0.1, -0.08), buildTriggerAndGrip(-0.1, -0.38));
       if (includeSight) {
         holoSight = buildRpgLadderSight(0.108);
         g.add(holoSight);
       }
       adsOffset.set(0, -0.108, -0.24);
-      muzzleZ = -0.94;
+      muzzleZ = -0.99;
       break;
     }
     case 'railgun': {
-      // M-90 Salvaged Industrial Magnetic Coilgun (Heavy machined receiver, copper-wound accelerator coils, twin steel guide rails, braided power cables — zero wireframe cages!)
-      g.add(box(0.092, 0.112, 0.36, camo.secondary, 0, -0.015, -0.18));
-      g.add(box(0.076, 0.1, 0.24, camo.primary, 0, -0.025, 0.09));
-      g.add(box(0.098, 0.016, 0.26, darkMetalMat, 0, 0.03, -0.18));
-      // Side armored capacitor cylinders & braided insulated power cables
-      g.add(cyl(0.022, 0.022, 0.24, 10, darkMetalMat, -0.056, -0.024, -0.16));
-      g.add(cyl(0.022, 0.022, 0.24, 10, darkMetalMat, 0.056, -0.024, -0.16));
-      g.add(cyl(0.008, 0.008, 0.42, 8, brassMat, -0.052, 0.02, -0.36));
-      g.add(cyl(0.008, 0.008, 0.42, 8, brassMat, 0.052, 0.02, -0.36));
-      g.add(box(0.068, 0.112, 0.024, gripMat, 0, -0.025, 0.22));
+      // M-90 Salvaged Industrial Electromagnetic Coilgun (Cast-steel bolted breech, pressure gauge, armored capacitor banks, braided copper high-voltage conduits, twin brushed-steel magnetic guide rails, 4 copper-wound accelerator coils — ZERO wireframe cages, all `railParts` preserved!)
+      // Heavy bolted cast-steel breech housing + machined heat-sink fins
+      g.add(box(0.094, 0.116, 0.37, camo.secondary, 0, -0.015, -0.175));
+      g.add(box(0.078, 0.104, 0.25, camo.primary, 0, -0.024, 0.09));
+      g.add(box(0.102, 0.018, 0.28, darkMetalMat, 0, 0.032, -0.175));
+      // Side heat-sink cooling fins & analog capacitor pressure dial on left flank
+      for (let f = 0; f < 5; f++) {
+        g.add(box(0.102, 0.008, 0.022, steelBarrelMat, 0, 0.002 - f * 0.014, -0.06));
+      }
+      const gaugeRim = cyl(0.016, 0.016, 0.012, 12, brassMat, -0.052, 0.012, 0.05, 0);
+      gaugeRim.rotation.z = Math.PI / 2;
+      const gaugeFace = cyl(0.012, 0.012, 0.014, 12, opticCoatedGlassMat, -0.053, 0.012, 0.05, 0);
+      gaugeFace.rotation.z = Math.PI / 2;
+      g.add(gaugeRim, gaugeFace);
+
+      // Dual armored cylindrical capacitor banks with bolted steel straps & braided copper HV conduit cables
+      for (const side of [-1, 1]) {
+        g.add(cyl(0.024, 0.024, 0.25, 14, darkMetalMat, side * 0.06, -0.024, -0.16));
+        g.add(cyl(0.026, 0.026, 0.016, 12, steelBarrelMat, side * 0.06, -0.024, -0.08));
+        g.add(cyl(0.026, 0.026, 0.016, 12, steelBarrelMat, side * 0.06, -0.024, -0.24));
+        g.add(cyl(0.014, 0.014, 0.018, 10, copperJacketMat, side * 0.06, -0.024, -0.292));
+        // Heavy braided copper high-voltage feeder conduits running along rails
+        g.add(cyl(0.0085, 0.0085, 0.48, 10, copperJacketMat, side * 0.054, 0.022, -0.39));
+        g.add(cyl(0.011, 0.011, 0.02, 10, darkMetalMat, side * 0.054, 0.022, -0.24));
+        g.add(cyl(0.011, 0.011, 0.02, 10, darkMetalMat, side * 0.054, 0.022, -0.52));
+      }
+      g.add(box(0.072, 0.118, 0.028, rubberPadMat, 0, -0.024, 0.222));
       g.add(buildTriggerAndGrip(-0.11, -0.06));
 
       // Industrial Tungsten-Amber Arc Core (mutated dynamically on charge)
@@ -1302,37 +1861,47 @@ export function buildWeaponViewmodel(weaponId: WeaponId, includeSight = true, ca
         0.005,
         -0.44
       );
-      const topRail = box(0.066, 0.022, 0.68, camo.silver, 0, 0.042, -0.45);
-      topRail.add(box(0.018, 0.006, 0.64, brassMat, 0, -0.012, 0));
-      topRail.add(box(0.072, 0.008, 0.66, darkMetalMat, 0, 0.012, 0));
+      const topRail = box(0.068, 0.022, 0.69, camo.silver, 0, 0.044, -0.455);
+      topRail.add(box(0.022, 0.007, 0.65, copperJacketMat, 0, -0.012, 0));
+      topRail.add(box(0.074, 0.009, 0.67, darkMetalMat, 0, 0.013, 0));
+      for (let b = 0; b < 5; b++) {
+        topRail.add(box(0.078, 0.012, 0.014, steelBarrelMat, 0, 0.002, 0.26 - b * 0.13));
+      }
 
-      const bottomRail = box(0.066, 0.022, 0.68, camo.silver, 0, -0.032, -0.45);
-      bottomRail.add(box(0.018, 0.006, 0.64, brassMat, 0, 0.012, 0));
-      bottomRail.add(box(0.072, 0.008, 0.66, darkMetalMat, 0, -0.012, 0));
+      const bottomRail = box(0.068, 0.022, 0.69, camo.silver, 0, -0.034, -0.455);
+      bottomRail.add(box(0.022, 0.007, 0.65, copperJacketMat, 0, 0.012, 0));
+      bottomRail.add(box(0.074, 0.009, 0.67, darkMetalMat, 0, -0.013, 0));
+      for (let b = 0; b < 5; b++) {
+        bottomRail.add(box(0.078, 0.012, 0.014, steelBarrelMat, 0, -0.002, 0.26 - b * 0.13));
+      }
 
-      // 4 Heavy Copper-Wound Industrial Accelerator Coils with steel clamping brackets
+      // 4 Heavy Copper-Wound Industrial Accelerator Coils with bolted steel clamping yokes
       const coils: THREE.Mesh[] = [];
       for (let i = 0; i < 4; i++) {
         const cm = new THREE.MeshStandardMaterial({
-          color: 0x262b2f,
+          bumpMap: steelBumpTex,
+          bumpScale: 0.002,
+          color: 0x22282d,
           emissive: RAILGUN_SIM_VFX.chargeBaseHex,
           emissiveIntensity: 0.35,
-          metalness: 0.82,
-          roughness: 0.38,
+          metalness: 0.86,
+          roughness: 0.34,
         });
-        const coil = box(0.106, 0.096, 0.038, cm, 0, 0.005, -0.26 - i * 0.14);
-        coil.add(box(0.112, 0.018, 0.042, brassMat, 0, 0.038, 0));
-        coil.add(box(0.112, 0.018, 0.042, brassMat, 0, -0.038, 0));
+        const coil = box(0.11, 0.1, 0.04, cm, 0, 0.005, -0.26 - i * 0.14);
+        coil.add(box(0.116, 0.019, 0.044, copperJacketMat, 0, 0.039, 0));
+        coil.add(box(0.116, 0.019, 0.044, copperJacketMat, 0, -0.039, 0));
+        coil.add(box(0.016, 0.108, 0.046, darkMetalMat, -0.052, 0, 0));
+        coil.add(box(0.016, 0.108, 0.046, darkMetalMat, 0.052, 0, 0));
         coils.push(coil);
         g.add(coil);
       }
 
       // Machined Hexagonal Emitter Ring + Charge Core Orb
       const muzzleRing = new THREE.Mesh(
-        geoTorus(0.078, 0.009, 6, 6),
+        geoTorus(0.078, 0.0095, 6, 6),
         new THREE.MeshBasicMaterial({ color: RAILGUN_SIM_VFX.chargeMidHex, toneMapped: false })
       );
-      muzzleRing.position.set(0, 0.005, -0.8);
+      muzzleRing.position.set(0, 0.005, -0.805);
 
       const muzzleOrb = new THREE.Mesh(
         geoOcta(0.048, 0),
@@ -1343,18 +1912,18 @@ export function buildWeaponViewmodel(weaponId: WeaponId, includeSight = true, ca
           toneMapped: false,
         })
       );
-      muzzleOrb.position.set(0, 0.005, -0.83);
+      muzzleOrb.position.set(0, 0.005, -0.835);
       muzzleOrb.scale.setScalar(0.01);
       muzzleOrb.visible = false;
       g.add(coreBeam, topRail, bottomRail, muzzleRing, muzzleOrb);
       if (includeSight) {
-        g.add(box(0.032, 0.024, 0.085, darkMetalMat, 0, 0.072, -0.1));
+        g.add(box(0.034, 0.024, 0.09, darkMetalMat, 0, 0.072, -0.1));
         holoSight = buildEotechHoloSight(0.116, -0.1, 'rail');
         g.add(holoSight);
       }
       railParts = { topRail, bottomRail, coreBeam, coils, muzzleRing, muzzleOrb };
       adsOffset.set(0, -0.116, -0.23);
-      muzzleZ = -0.84;
+      muzzleZ = -0.845;
       break;
     }
     case 'poopgun': {
@@ -1807,30 +2376,85 @@ export function buildWeaponViewmodel(weaponId: WeaponId, includeSight = true, ca
     }
   }
 
-  // Strip wireframe cages & add weathered survival-horror bandage/tape & soot details on realistic firearms (meme weapons stay silly!)
-  if (!isMeme && camoId === 'default') {
-    const toRemove: THREE.Object3D[] = [];
-    g.traverse((obj) => {
-      if ((obj as THREE.LineSegments).isLineSegments) {
-        toRemove.push(obj);
+  // Strip wireframe cages, add subtle field-worn cloth tape on grips, and bake static gunsmith meshes by material for zero-lag high detail
+  if (!isMeme) {
+    if (camoId === 'default') {
+      const toRemove: THREE.Object3D[] = [];
+      g.traverse((obj) => {
+        if ((obj as THREE.LineSegments).isLineSegments) {
+          toRemove.push(obj);
+        }
+      });
+      for (const lineObj of toRemove) {
+        lineObj.parent?.remove(lineObj);
       }
-    });
-    for (const lineObj of toRemove) {
-      lineObj.parent?.remove(lineObj);
+      // Subtle survivor hockey-tape grip wrap & dried blood smudge tucked flush on grip/handguard
+      const clothWrapMat = getSharedMat('mat:horror_cloth_wrap:v2', () =>
+        new THREE.MeshStandardMaterial({
+          bumpMap: knurlBumpTex,
+          bumpScale: 0.0025,
+          color: 0x5c5548,
+          roughness: 0.94,
+          metalness: 0.02,
+        })
+      );
+      const driedBloodMat = getSharedMat('mat:horror_weapon_blood:v2', () =>
+        new THREE.MeshStandardMaterial({ color: 0x4b1012, roughness: 0.5, metalness: 0.08 })
+      );
+      const wrapPlacement: Record<string, { y: number; z: number; rx: number; w: number; d: number }> = {
+        p17: { y: -0.116, z: 0.049, rx: 0.29, w: 0.045, d: 0.06 },
+        deagle: { y: -0.126, z: 0.056, rx: 0.29, w: 0.045, d: 0.06 },
+        carbine: { y: -0.126, z: 0.081, rx: 0.29, w: 0.045, d: 0.06 },
+        smg: { y: -0.116, z: 0.051, rx: 0.29, w: 0.045, d: 0.06 },
+        shotgun: { y: -0.046, z: 0.185, rx: -0.34, w: 0.049, d: 0.036 },
+        rifle: { y: -0.126, z: 0.091, rx: 0.29, w: 0.045, d: 0.06 },
+        autoshotgun: { y: -0.126, z: 0.081, rx: 0.29, w: 0.045, d: 0.06 },
+        sniper: { y: -0.126, z: 0.081, rx: 0.29, w: 0.045, d: 0.06 },
+        lmg: { y: -0.126, z: 0.081, rx: 0.29, w: 0.045, d: 0.06 },
+        rpg: { y: -0.116, z: -0.079, rx: 0.29, w: 0.045, d: 0.06 },
+        railgun: { y: -0.126, z: -0.059, rx: 0.29, w: 0.045, d: 0.06 },
+      };
+      const wp = wrapPlacement[weaponId];
+      if (wp) {
+        const wrapBand1 = box(wp.w, 0.018, wp.d, clothWrapMat, 0, wp.y, wp.z);
+        wrapBand1.rotation.x = wp.rx;
+        const wrapBand2 = box(wp.w + 0.001, 0.011, wp.d + 0.001, driedBloodMat, 0.0005, wp.y - 0.014, wp.z + (wp.rx > 0 ? 0.004 : -0.004));
+        wrapBand2.rotation.x = wp.rx;
+        g.add(wrapBand1, wrapBand2);
+      }
     }
-    // Weathered cloth wrap & stained grip tape across receiver/foregrip for scavenged survival-horror look
-    const clothWrapMat = getSharedMat('mat:horror_cloth_wrap', () =>
-      new THREE.MeshStandardMaterial({ color: 0x6b6456, roughness: 0.96, metalness: 0.02 })
+
+    // Batch all static gunsmith sub-meshes per material so 100+ sculpted firearm parts render in ~6-10 draw calls!
+    const weaponSkip = new Set<THREE.Object3D>();
+    if (holoSight) weaponSkip.add(holoSight);
+    if (warheadMesh) weaponSkip.add(warheadMesh);
+    if (railParts) {
+      weaponSkip.add(railParts.topRail);
+      weaponSkip.add(railParts.bottomRail);
+      weaponSkip.add(railParts.coreBeam);
+      weaponSkip.add(railParts.muzzleRing);
+      weaponSkip.add(railParts.muzzleOrb);
+      for (const c of railParts.coils) weaponSkip.add(c);
+    }
+    const wpnDynSlots = new Map<THREE.Material, string>();
+    const wpnDynLookup: Record<string, THREE.Material> = {};
+    if (camoId !== 'default') {
+      wpnDynSlots.set(camo.primary, 'p');
+      wpnDynSlots.set(camo.secondary, 's');
+      wpnDynSlots.set(camo.accent, 'a');
+      wpnDynSlots.set(camo.glowStrip, 'g');
+      wpnDynLookup.p = camo.primary;
+      wpnDynLookup.s = camo.secondary;
+      wpnDynLookup.a = camo.accent;
+      wpnDynLookup.g = camo.glowStrip;
+    }
+    bakeRigidBoneStaticMeshes(
+      g,
+      weaponSkip,
+      `wpn:v3:${weaponId}:${includeSight ? 1 : 0}:${camoId === 'default' ? 'def' : 'camo'}`,
+      wpnDynSlots,
+      wpnDynLookup
     );
-    const driedBloodMat = getSharedMat('mat:horror_weapon_blood', () =>
-      new THREE.MeshStandardMaterial({ color: 0x4f1212, roughness: 0.58, metalness: 0.08 })
-    );
-    const isHandgun = weaponId === 'p17' || weaponId === 'deagle';
-    const wrapBand1 = box(isHandgun ? 0.046 : 0.072, isHandgun ? 0.014 : 0.018, 0.026, clothWrapMat, 0, isHandgun ? -0.095 : -0.005, isHandgun ? 0.048 : -0.22);
-    wrapBand1.rotation.x = isHandgun ? -0.22 : 0.14;
-    const wrapBand2 = box(isHandgun ? 0.047 : 0.074, isHandgun ? 0.012 : 0.016, 0.018, driedBloodMat, 0.001, isHandgun ? -0.112 : -0.008, isHandgun ? 0.052 : -0.195);
-    wrapBand2.rotation.x = isHandgun ? -0.22 : -0.12;
-    g.add(wrapBand1, wrapBand2);
   }
 
   const skinKit = attachWeaponSkinKit(g, weaponId, camoId, camo);

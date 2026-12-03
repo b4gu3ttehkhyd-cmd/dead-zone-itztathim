@@ -2260,40 +2260,57 @@ export function getOperatorPixelMaskTexture(role: OperatorRole, accentHex?: numb
 const weaponHullCache = new Map<string, THREE.CanvasTexture>();
 
 export function getTacticalWeaponHullTexture(baseHex = 0x1a1e21, _accentHex = 0x454b4e): THREE.CanvasTexture {
-  const key = `horror_v2_${baseHex.toString(16)}`;
+  const key = `horror_v3_${baseHex.toString(16)}`;
   const cached = weaponHullCache.get(key);
   if (cached) return cached;
 
   const baseCss = `#${baseHex.toString(16).padStart(6, '0')}`;
   const tex = makeCanvasTex(
-    128,
-    128,
+    256,
+    256,
     (ctx, w, h) => {
-      // Dark scarred parkerized steel / blued iron base
+      // Deep parkerized / anodized gunmetal base with subtle directional sheen
+      const baseGrad = ctx.createLinearGradient(0, 0, 0, h);
+      baseGrad.addColorStop(0, baseCss);
+      baseGrad.addColorStop(0.5, baseCss);
+      baseGrad.addColorStop(1, '#0c0f12');
       ctx.fillStyle = baseCss;
       ctx.fillRect(0, 0, w, h);
 
-      // Short anisotropic parkerized steel scratches & subtle mottled gun-oil sheen (prevents spherical UV banding)
-      for (let i = 0; i < 180; i++) {
-        const sx = (i * 37 + 7) % w;
-        const sy = (i * 59 + 13) % h;
-        const sw = 5 + (i % 16);
-        ctx.fillStyle = i % 3 === 0 ? 'rgba(205, 210, 200, 0.065)' : 'rgba(0, 0, 0, 0.16)';
+      // Fine CNC longitudinal brushed milling grain
+      for (let i = 0; i < 620; i++) {
+        const sx = (i * 53 + 11) % w;
+        const sy = (i * 37 + 7) % h;
+        const sw = 10 + (i % 34);
+        ctx.fillStyle =
+          i % 4 === 0
+            ? 'rgba(218, 224, 230, 0.065)'
+            : i % 4 === 1
+              ? 'rgba(160, 170, 180, 0.04)'
+              : 'rgba(0, 0, 0, 0.14)';
         ctx.fillRect(sx, sy, sw, 1);
       }
 
-      // Corroded rust pitting, oil smudges, and faint dried blood flecks
-      for (let r = 0; r < 26; r++) {
-        const rx = (r * 47 + 13) % w;
-        const ry = (r * 61 + 21) % h;
-        const rad = 5 + (r % 11);
+      // Subtle parkerized phosphate micro-speckle
+      for (let i = 0; i < 1200; i++) {
+        const px = (i * 97 + 19) % w;
+        const py = (i * 131 + 29) % h;
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 255, 255, 0.032)' : 'rgba(0, 0, 0, 0.08)';
+        ctx.fillRect(px, py, 1.5, 1.5);
+      }
+
+      // Gun-oil mottling, gunpowder carbon fouling, subtle wear & faint dried blood flecks
+      for (let r = 0; r < 34; r++) {
+        const rx = (r * 71 + 17) % w;
+        const ry = (r * 89 + 23) % h;
+        const rad = 10 + (r % 22);
         const g = ctx.createRadialGradient(rx, ry, 1, rx, ry, rad);
-        if (r % 5 === 0) {
-          g.addColorStop(0, 'rgba(92, 18, 18, 0.36)');
-        } else if (r % 2 === 0) {
-          g.addColorStop(0, 'rgba(96, 46, 22, 0.34)');
+        if (r % 7 === 0) {
+          g.addColorStop(0, 'rgba(84, 14, 16, 0.28)');
+        } else if (r % 3 === 0) {
+          g.addColorStop(0, 'rgba(64, 48, 38, 0.16)');
         } else {
-          g.addColorStop(0, 'rgba(4, 6, 8, 0.42)');
+          g.addColorStop(0, 'rgba(4, 6, 9, 0.34)');
         }
         g.addColorStop(1, 'rgba(0, 0, 0, 0)');
         ctx.fillStyle = g;
@@ -2302,18 +2319,40 @@ export function getTacticalWeaponHullTexture(baseHex = 0x1a1e21, _accentHex = 0x
         ctx.fill();
       }
 
-      // Machined receiver seams, rivets & battle-worn metallic gouges
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.65)';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(3, 3, w - 6, h - 6);
-      ctx.strokeStyle = 'rgba(205, 208, 198, 0.2)';
+      // Precision milled receiver edge bevels, recessed seam & subtle worn silver edge highlights
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.58)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+      ctx.strokeStyle = 'rgba(204, 212, 220, 0.15)';
       ctx.lineWidth = 1;
-      for (let s = 0; s < 16; s++) {
-        const sx = (s * 29 + 7) % w;
-        const sy = (s * 41 + 9) % h;
+      ctx.strokeRect(6, 6, w - 12, h - 12);
+
+      // Subtle machined pin recesses in corners
+      const pins = [
+        [18, 18],
+        [w - 18, 18],
+        [18, h - 18],
+        [w - 18, h - 18],
+      ];
+      for (const [px, py] of pins) {
+        ctx.fillStyle = 'rgba(5, 7, 9, 0.65)';
+        ctx.beginPath();
+        ctx.arc(px, py, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(195, 204, 212, 0.22)';
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+      }
+
+      // Fine holster/combat metallic edge scratches
+      ctx.strokeStyle = 'rgba(215, 222, 228, 0.2)';
+      ctx.lineWidth = 0.9;
+      for (let s = 0; s < 22; s++) {
+        const sx = (s * 43 + 13) % w;
+        const sy = (s * 67 + 19) % h;
         ctx.beginPath();
         ctx.moveTo(sx, sy);
-        ctx.lineTo(sx + 10 + (s % 12), sy + ((s % 3) - 1) * 4);
+        ctx.lineTo(sx + 10 + (s % 18), sy + ((s % 3) - 1) * 3);
         ctx.stroke();
       }
     },
@@ -2819,30 +2858,48 @@ let cachedRealisticWoodTex: THREE.CanvasTexture | null = null;
 export function getRealisticWoodTexture(): THREE.CanvasTexture {
   if (cachedRealisticWoodTex) return cachedRealisticWoodTex;
   const tex = makeCanvasTex(
-    128,
-    128,
+    256,
+    256,
     (ctx, w, h) => {
-      // Deep oiled dark walnut stock wood with realistic grain & combat scratches
+      // Deep hand-rubbed oiled walnut stock wood with cathedral grain, fine pores & field scratches
       const base = ctx.createLinearGradient(0, 0, w, 0);
-      base.addColorStop(0, '#2c190f');
-      base.addColorStop(0.5, '#3b2214');
-      base.addColorStop(1, '#26150c');
+      base.addColorStop(0, '#2a160c');
+      base.addColorStop(0.32, '#412313');
+      base.addColorStop(0.68, '#351c0f');
+      base.addColorStop(1, '#24120a');
       ctx.fillStyle = base;
       ctx.fillRect(0, 0, w, h);
 
       for (let y = 0; y < h; y += 2) {
-        const wave = Math.sin(y * 0.14) * 6;
-        ctx.strokeStyle = y % 6 === 0 ? 'rgba(18, 9, 5, 0.46)' : 'rgba(92, 54, 30, 0.24)';
-        ctx.lineWidth = 1.2;
+        const wave = Math.sin(y * 0.085) * 11 + Math.cos(y * 0.032) * 5;
+        ctx.strokeStyle =
+          y % 8 === 0
+            ? 'rgba(15, 7, 3, 0.56)'
+            : y % 4 === 0
+              ? 'rgba(104, 58, 28, 0.3)'
+              : 'rgba(62, 34, 16, 0.26)';
+        ctx.lineWidth = y % 8 === 0 ? 1.7 : 1.0;
         ctx.beginPath();
         ctx.moveTo(0, y);
         ctx.bezierCurveTo(w * 0.33, y + wave, w * 0.66, y - wave, w, y);
         ctx.stroke();
       }
-      // Subtle nicks & oil patina
-      for (let i = 0; i < 40; i++) {
-        ctx.fillStyle = i % 2 === 0 ? 'rgba(12, 6, 3, 0.35)' : 'rgba(130, 84, 52, 0.16)';
-        ctx.fillRect((i * 37) % w, (i * 53) % h, 4 + (i % 8), 1);
+      // Dark walnut pores & oil patina
+      for (let i = 0; i < 240; i++) {
+        ctx.fillStyle = i % 3 === 0 ? 'rgba(10, 4, 2, 0.42)' : 'rgba(136, 86, 48, 0.16)';
+        ctx.fillRect((i * 53) % w, (i * 79) % h, 6 + (i % 14), 1);
+      }
+      // Subtle weathered combat nicks & dark sweat patina
+      for (let i = 0; i < 16; i++) {
+        const gx = (i * 67 + 19) % w;
+        const gy = (i * 97 + 11) % h;
+        const grad = ctx.createRadialGradient(gx, gy, 2, gx, gy, 22);
+        grad.addColorStop(0, 'rgba(12, 6, 3, 0.28)');
+        grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(gx, gy, 22, 0, Math.PI * 2);
+        ctx.fill();
       }
     },
     2,
@@ -2856,15 +2913,15 @@ let cachedStippledGripTex: THREE.CanvasTexture | null = null;
 export function getStippledGripTexture(): THREE.CanvasTexture {
   if (cachedStippledGripTex) return cachedStippledGripTex;
   const tex = makeCanvasTex(
-    64,
-    64,
+    128,
+    128,
     (ctx, w, h) => {
       ctx.fillStyle = '#14171a';
       ctx.fillRect(0, 0, w, h);
-      // Diamond polymer checkering pattern
-      ctx.strokeStyle = 'rgba(4, 6, 8, 0.85)';
-      ctx.lineWidth = 1.1;
-      for (let i = -w; i < w * 2; i += 6) {
+      // High-definition tactical diamond polymer checkering & pyramid stippling
+      ctx.strokeStyle = 'rgba(3, 4, 6, 0.92)';
+      ctx.lineWidth = 1.4;
+      for (let i = -w; i < w * 2; i += 8) {
         ctx.beginPath();
         ctx.moveTo(i, 0);
         ctx.lineTo(i + h, h);
@@ -2874,18 +2931,135 @@ export function getStippledGripTexture(): THREE.CanvasTexture {
         ctx.lineTo(i + h, 0);
         ctx.stroke();
       }
-      for (let y = 2; y < h; y += 6) {
-        for (let x = 2; x < w; x += 6) {
-          ctx.fillStyle = 'rgba(96, 104, 112, 0.22)';
-          ctx.fillRect(x, y, 2, 2);
+      for (let y = 2; y < h; y += 8) {
+        for (let x = 2; x < w; x += 8) {
+          ctx.fillStyle = 'rgba(104, 114, 124, 0.28)';
+          ctx.fillRect(x, y, 2.5, 2.5);
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+          ctx.fillRect(x + 3, y + 3, 2, 2);
         }
       }
     },
-    3,
-    3
+    4,
+    4
   );
   cachedStippledGripTex = tex;
   return tex;
 }
+
+function makeLinearBumpTex(
+  w: number,
+  h: number,
+  draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
+  repX = 1,
+  repY = repX
+): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+  draw(ctx, w, h);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  if (repX !== 1 || repY !== 1) tex.repeat.set(repX, repY);
+  return tex;
+}
+
+let cachedSteelBumpTex: THREE.CanvasTexture | null = null;
+export function getBrushedSteelBumpTexture(): THREE.CanvasTexture {
+  if (cachedSteelBumpTex) return cachedSteelBumpTex;
+  cachedSteelBumpTex = makeLinearBumpTex(
+    256,
+    256,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#808080';
+      ctx.fillRect(0, 0, w, h);
+      // Fine CNC brushed steel micro-grooves
+      for (let i = 0; i < 900; i++) {
+        const sx = (i * 41 + 13) % w;
+        const sy = (i * 29 + 7) % h;
+        const sw = 12 + (i % 38);
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(225,225,225,0.16)' : 'rgba(28,28,28,0.18)';
+        ctx.fillRect(sx, sy, sw, 1);
+      }
+      // Subtle machined chamfer seam & tiny battle scratches
+      ctx.strokeStyle = 'rgba(30,30,30,0.55)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+      ctx.strokeStyle = 'rgba(215,215,215,0.28)';
+      ctx.lineWidth = 1;
+      for (let s = 0; s < 24; s++) {
+        const sx = (s * 59 + 11) % w;
+        const sy = (s * 73 + 17) % h;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + 8 + (s % 16), sy + ((s % 3) - 1) * 3);
+        ctx.stroke();
+      }
+    },
+    2,
+    2
+  );
+  return cachedSteelBumpTex;
+}
+
+let cachedKnurledBumpTex: THREE.CanvasTexture | null = null;
+export function getKnurledGripBumpTexture(): THREE.CanvasTexture {
+  if (cachedKnurledBumpTex) return cachedKnurledBumpTex;
+  cachedKnurledBumpTex = makeLinearBumpTex(
+    128,
+    128,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#383838';
+      ctx.fillRect(0, 0, w, h);
+      // Raised 3D pyramid diamonds for crisp specular stippling & knurling
+      for (let y = 0; y < h; y += 8) {
+        for (let x = 0; x < w; x += 8) {
+          ctx.fillStyle = '#d4d4d4';
+          ctx.beginPath();
+          ctx.moveTo(x + 4, y + 1);
+          ctx.lineTo(x + 7, y + 4);
+          ctx.lineTo(x + 4, y + 7);
+          ctx.lineTo(x + 1, y + 4);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(x + 3.2, y + 3.2, 1.6, 1.6);
+        }
+      }
+    },
+    4,
+    4
+  );
+  return cachedKnurledBumpTex;
+}
+
+let cachedWoodBumpTex: THREE.CanvasTexture | null = null;
+export function getWoodGrainBumpTexture(): THREE.CanvasTexture {
+  if (cachedWoodBumpTex) return cachedWoodBumpTex;
+  cachedWoodBumpTex = makeLinearBumpTex(
+    256,
+    256,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#848484';
+      ctx.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 2) {
+        const wave = Math.sin(y * 0.085) * 11 + Math.cos(y * 0.032) * 5;
+        ctx.strokeStyle = y % 6 === 0 ? 'rgba(26,26,26,0.58)' : 'rgba(218,218,218,0.22)';
+        ctx.lineWidth = y % 6 === 0 ? 1.5 : 1;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.bezierCurveTo(w * 0.33, y + wave, w * 0.66, y - wave, w, y);
+        ctx.stroke();
+      }
+    },
+    2,
+    2
+  );
+  return cachedWoodBumpTex;
+}
+
 
 
