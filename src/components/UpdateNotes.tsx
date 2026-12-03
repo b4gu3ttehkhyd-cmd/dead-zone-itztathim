@@ -13,15 +13,15 @@ export interface GameUpdateSection {
 export const LATEST_UPDATE_HEADLINE = GAME_UPDATE_TITLE;
 
 export const LATEST_UPDATE_HIGHLIGHTS: string[] = [
-  'Major FPS & Healbot Lag Overhaul: Replaced the Healbot’s double-sided PBR mist sphere with a lightweight single-sided shader, throttled Healbot hit FX/HUD updates, cut per-pixel PBR scene PointLights from 7 down to 3, disabled wasted pitch-dark shadow passes, and pooled audio noise buffers to dramatically reduce lag and micro-stutter.',
-  'Hold [K] 5s Auto-Rush Mode: Hold K (or the Mobile RUSH button) for 5 seconds to lock Auto-Rush ON with a live progress bar—every wave automatically spawns all monsters at once in smooth bursts until you tap K or click the HUD toggle to turn it off.',
-  '7-Channel Audio Volume Mixer: Added individual live volume sliders in Settings (Menu & Pause) for Master, Music & Soundtracks, Gunshots & Weapons, Monsters & Screams, Explosions & Combat FX, Horror Ambience, and Upgrades/Doors/Alerts with automatic saving.',
+  'Vertical & Horizontal Weapon Recoil: Added distinct per-weapon vertical climb and horizontal kick/sway across all 15 firearms with smooth aim-recovery damping.',
+  'M249 Fire-Rate Rebalance: Tuned the M249 Heavy LMG fire interval from 0.082s to 0.096s for punchier control and sustained recoil readability.',
+  'Bluetooth Headset Rapid-Fire Audio Protection: Added lookahead gunshot scheduling, crack-layer voice shedding, softer saturation curves, stricter master headroom/limiting, and automatic audio-clock stall/device recovery so fast firing stays crisp without Bluetooth jitter or audio dropouts.',
 ];
 
 export const LATEST_BUG_FIXES: string[] = [
-  'Fixed severe FPS drops when deploying or standing near Healing Turrets caused by double-sided transparent PBR overdraw and synchronous full-HUD re-renders on every zombie swipe.',
-  'Fixed rhythmic frame-time stutter spikes by skipping invisible shadow-map passes in pitch-dark survival-horror lighting, simplifying weapon viewmodel shaders, and throttling active-combat HUD updates.',
-  'Fixed per-sound audio buffer allocation spikes during footsteps, hits, reloads, and explosions by pooling noise buffers and reusing a single cached hall-reverb convolver.',
+  'Fixed a Bluetooth earphones/headset audio bug where rapid-fire shooting caused high-frequency jitter noise followed by the game audio cutting off completely.',
+  'Fixed rapid-fire voice piling by capping concurrent active SFX voices (24 max), enforcing 8ms WebAudio lookahead scheduling, and eliminating per-note/per-stinger WaveShaperNode allocations.',
+  'Added automatic AudioContext resume recovery on Bluetooth codec/device switches, stalled audio clocks, and window focus transitions.',
 ];
 
 export const BUG_FIX_HEADLINE = 'Complete Bug Fixes Log (From the Start)';
@@ -91,6 +91,18 @@ export const BUG_FIX_SECTIONS: GameUpdateSection[] = [
 ];
 
 export const GAME_UPDATE_SECTIONS: GameUpdateSection[] = [
+  {
+    id: 'update-79-recoil-and-bluetooth-audio',
+    category: 'UPDATE #79 · RECOIL PHYSICS & BLUETOOTH AUDIO STABILITY',
+    title: 'Vertical & Horizontal Recoil, M249 Tuning & Bluetooth Rapid-Fire Fix',
+    summary:
+      'Added calibrated vertical and horizontal recoil for all 15 weapons, tuned M249 fire rate, and eliminated rapid-fire Bluetooth audio jitter noise and sudden sound dropouts.',
+    changes: [
+      'All-Weapon Vertical & Horizontal Recoil: Added per-weapon vertical climb and alternating/randomized horizontal kick across pistols, SMGs, rifles, shotguns, sniper, railgun, and special launchers with responsive spring recovery.',
+      'M249 Fire-Rate Tuning: Slightly lowered the M249 LMG fire rate from 0.082s to 0.096s for improved recoil control and cleaner rapid-fire cadence.',
+      'Bluetooth Rapid-Fire Jitter & Cutoff Fix: Added 8ms audio lookahead scheduling, rapid-spray crack/tail voice shedding, a 24-voice SFX cap, 2x oversampled soft saturation with -5.5 dB master headroom limiting, and automatic Bluetooth device-change/stalled-clock recovery.',
+    ],
+  },
   {
     id: 'update-76-fps-autorush-audio-mixer',
     category: 'UPDATE #76 · PERFORMANCE, AUTO-RUSH & AUDIO MIXER',

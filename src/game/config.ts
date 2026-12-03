@@ -1,9 +1,9 @@
 import type { CoopChatMessage, MultiplayerLobbyState } from './multiplayerTypes';
 
-export const GAME_UPDATE_NUMBER = 77;
+export const GAME_UPDATE_NUMBER = 79;
 export const GAME_VERSION_LABEL = `v.${GAME_UPDATE_NUMBER}`;
 export const GAME_UPDATE_TITLE =
-  'Update #77: Monster Crowd FPS, Draw-Call Batching & Rig Pooling Overhaul';
+  'Update #79: Weapon Recoil Physics, M249 Tuning & Bluetooth Rapid-Fire Audio Fix';
 
 export type VersionMismatchSource = 'cloud' | 'server' | 'coop_host' | 'coop_guest' | 'admin_preview';
 
@@ -125,6 +125,7 @@ export interface WeaponDef {
   adsFov: number;
   recoil: number;
   recoilPitch: number;
+  recoilYaw: number;
   blastRadius?: number;
   isLauncher?: boolean;
   isRailgun?: boolean;
@@ -182,7 +183,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     spread: 0.004,
     adsFov: 54,
     recoil: 0.018,
-    recoilPitch: 0.0028,
+    recoilPitch: 0.013,
+    recoilYaw: 0.0055,
     headshotMult: 2.0,
   },
   deagle: {
@@ -202,7 +204,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     spread: 0.003,
     adsFov: 50,
     recoil: 0.055,
-    recoilPitch: 0.0098,
+    recoilPitch: 0.036,
+    recoilYaw: 0.014,
     headshotMult: 2.5,
   },
   carbine: {
@@ -222,7 +225,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     spread: 0.005,
     adsFov: 48,
     recoil: 0.022,
-    recoilPitch: 0.0035,
+    recoilPitch: 0.014,
+    recoilYaw: 0.0075,
     headshotMult: 2.0,
   },
   smg: {
@@ -242,7 +246,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     spread: 0.01,
     adsFov: 50,
     recoil: 0.016,
-    recoilPitch: 0.0025,
+    recoilPitch: 0.0095,
+    recoilYaw: 0.0085,
     headshotMult: 1.9,
   },
   shotgun: {
@@ -262,7 +267,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     spread: 0.048,
     adsFov: 52,
     recoil: 0.085,
-    recoilPitch: 0.014,
+    recoilPitch: 0.044,
+    recoilYaw: 0.016,
     isShotgun: true,
     range: 26,
     headshotMult: 1.7,
@@ -284,7 +290,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     spread: 0.004,
     adsFov: 44,
     recoil: 0.03,
-    recoilPitch: 0.0048,
+    recoilPitch: 0.0185,
+    recoilYaw: 0.0095,
     headshotMult: 2.1,
   },
   autoshotgun: {
@@ -304,7 +311,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     spread: 0.021,
     adsFov: 50,
     recoil: 0.055,
-    recoilPitch: 0.009,
+    recoilPitch: 0.028,
+    recoilYaw: 0.013,
     isShotgun: true,
     range: 28,
     headshotMult: 1.65,
@@ -326,7 +334,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     spread: 0.0006,
     adsFov: 28,
     recoil: 0.095,
-    recoilPitch: 0.016,
+    recoilPitch: 0.052,
+    recoilYaw: 0.018,
     headshotMult: 3.0,
   },
   lmg: {
@@ -337,7 +346,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     desc: '100-round belt-fed suppression gun dragged from the quarantine barricade.',
     cost: 4200,
     damage: 36,
-    fireRate: 0.082,
+    fireRate: 0.096,
     magSize: 100,
     maxReserve: 500,
     reloadTime: 3.2,
@@ -346,7 +355,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     spread: 0.009,
     adsFov: 48,
     recoil: 0.025,
-    recoilPitch: 0.0038,
+    recoilPitch: 0.0155,
+    recoilYaw: 0.0115,
     headshotMult: 2.0,
   },
   rpg: {
@@ -367,7 +377,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     spread: 0.0015,
     adsFov: 46,
     recoil: 0.12,
-    recoilPitch: 0.02,
+    recoilPitch: 0.058,
+    recoilYaw: 0.02,
     isLauncher: true,
   },
   railgun: {
@@ -388,7 +399,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     spread: 0.0004,
     adsFov: 42,
     recoil: 0.11,
-    recoilPitch: 0.015,
+    recoilPitch: 0.046,
+    recoilYaw: 0.017,
     isRailgun: true,
     headshotMult: 2.2,
   },
@@ -410,7 +422,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     spread: 0.014,
     adsFov: 50,
     recoil: 0.055,
-    recoilPitch: 0.009,
+    recoilPitch: 0.024,
+    recoilYaw: 0.012,
     isPoopGun: true,
     headshotMult: 2.0,
   },
@@ -432,7 +445,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     spread: 0.015,
     adsFov: 50,
     recoil: 0.048,
-    recoilPitch: 0.008,
+    recoilPitch: 0.021,
+    recoilYaw: 0.011,
     isChickenGun: true,
     headshotMult: 1.9,
   },
@@ -454,7 +468,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     spread: 0.002,
     adsFov: 48,
     recoil: 0.095,
-    recoilPitch: 0.014,
+    recoilPitch: 0.042,
+    recoilYaw: 0.016,
     isVineBoom: true,
     headshotMult: 2.2,
   },
@@ -476,7 +491,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     spread: 0.006,
     adsFov: 46,
     recoil: 0.11,
-    recoilPitch: 0.016,
+    recoilPitch: 0.048,
+    recoilYaw: 0.018,
     isJupiterGun: true,
     headshotMult: 2.1,
   },

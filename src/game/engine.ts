@@ -156,6 +156,14 @@ import {
   createEmptyZombiePose,
   selectBloodParticleHex,
 } from './horrorAnimation';
+import {
+  addRecoilImpulse,
+  compensateRecoil,
+  createRecoilState,
+  RecoilState,
+  resetRecoilState,
+  stepRecoil,
+} from './recoil';
 
 const STATS_KEY = 'deadzone3d_stats_v2';
 const CAMOS_STORAGE_KEY = 'dz3d_camos_v1';
@@ -480,7 +488,7 @@ export class DeadZoneEngine {
   private cAdsDownAt = 0;
   private cAdsWasActive = false;
   private recoilOffset = 0;
-  private sustainedRecoil = 0;
+  private recoilState: RecoilState = createRecoilState();
   private railgunCharge = 0;
   private wasChargingRail = false;
   private equipAnim = 0;
@@ -2587,6 +2595,7 @@ export class DeadZoneEngine {
     const reloadTime = Math.max(0.4, +( (base.reloadTime * Math.pow(0.87, u.reloadTime)) / perks.reloadSpeedMult ).toFixed(2));
     const recoil = base.recoil * Math.pow(0.84, u.recoil) * perks.recoilMult;
     const recoilPitch = base.recoilPitch * Math.pow(0.84, u.recoil) * perks.recoilMult;
+    const recoilYaw = base.recoilYaw * Math.pow(0.84, u.recoil) * perks.recoilMult;
     const range = base.isShotgun ? Math.round((base.range || 26) * (1 + u.range * 0.22)) : 140;
     const headshotMult = +((base.headshotMult || 2.0) * perks.headshotMult).toFixed(2);
     return {
@@ -2599,6 +2608,7 @@ export class DeadZoneEngine {
       reloadTime,
       recoil,
       recoilPitch,
+      recoilYaw,
       range,
       headshotMult,
       masteryRank,
@@ -2677,6 +2687,8 @@ export class DeadZoneEngine {
     this.yaw = 0;
     this.pitch = 0;
     this.velY = 0;
+    this.recoilOffset = 0;
+    resetRecoilState(this.recoilState);
 
     this.credits = 200;
     this.score = 0;
@@ -2860,6 +2872,8 @@ export class DeadZoneEngine {
     this.yaw = 0;
     this.pitch = 0;
     this.velY = 0;
+    this.recoilOffset = 0;
+    resetRecoilState(this.recoilState);
 
     this.credits = Math.max(0, Math.floor(saved.credits));
     this.score = Math.max(0, Math.floor(saved.score));
@@ -5116,8 +5130,11 @@ export class DeadZoneEngine {
   public applyMobileLook(dx: number, dy: number): void {
     if (this.screen !== 'playing') return;
     const sens = (this.isAds ? 0.0032 : 0.0054) * this.mobileSensitivity;
-    this.yaw -= dx * sens;
+    const dYaw = -dx * sens;
+    const prevPitch = this.pitch;
+    this.yaw += dYaw;
     this.pitch = THREE.MathUtils.clamp(this.pitch - dy * sens, -Math.PI / 2 + 0.08, Math.PI / 2 - 0.08);
+    compensateRecoil(this.recoilState, this.pitch - prevPitch, dYaw);
     const swayScale = this.isAds ? 0.00022 : 0.0006;
     this.weaponSwayX = THREE.MathUtils.clamp(this.weaponSwayX - dx * swayScale, -0.045, 0.045);
     this.weaponSwayY = THREE.MathUtils.clamp(this.weaponSwayY + dy * swayScale, -0.035, 0.035);
@@ -6910,6 +6927,9 @@ export class DeadZoneEngine {
     this.inspectAnim = 0;
     this.railgunCharge = 0;
     this.wasChargingRail = false;
+    this.recoilState.pendingPitch = 0;
+    this.recoilState.pendingYaw = 0;
+    this.recoilState.viewYawKick = 0;
     const camoId = this.weaponCamos[id] ?? 'default';
     this.weaponRig = buildWeaponViewmodel(id, true, camoId);
     this.weaponHolder.add(this.weaponRig.root);
@@ -7144,11 +7164,12 @@ export class DeadZoneEngine {
     }
     const rateMult = (this.rapidFireTimer > 0 ? 0.52 : 1) * (this.isOverdriveEventActive() ? 0.72 : 1);
     this.fireCooldown = zeroCd ? 0.035 : stats.fireRate * rateMult;
-    if (!infAmmo) {
-      this.recoilOffset = Math.min(0.16, this.recoilOffset + stats.recoil);
-      this.sustainedRecoil = Math.min(1, this.sustainedRecoil + 0.14);
-      this.pitch = Math.min(Math.PI / 2 - 0.05, this.pitch + stats.recoilPitch * (1 + this.sustainedRecoil * 0.65));
-    }
+    this.recoilOffset = Math.min(0.16, this.recoilOffset + stats.recoil);
+    addRecoilImpulse(this.recoilState, {
+      recoilPitch: stats.recoilPitch,
+      recoilYaw: stats.recoilYaw,
+      isAds: this.isAds,
+    });
 
     const themeProfile = WEAPON_THEME_PROFILES[id];
     const hasElementalMod = this.ammoMod !== 'none';
@@ -7165,9 +7186,7 @@ export class DeadZoneEngine {
       this.localSwatRig.muzzleFlash.visible = true;
       this.localSwatFlashTimer = 0.06;
     }
-    if (!infAmmo) {
-      this.addCameraShake(stats.isShotgun || stats.isLauncher ? 0.14 : stats.recoil * 0.75);
-    }
+    this.addCameraShake(stats.isShotgun || stats.isLauncher ? 0.14 : stats.recoil * 0.75);
     this.sfx.playShoot(id, this.abilityActiveId === 'overdrive');
 
     this.camera.updateMatrixWorld(true);
@@ -7557,11 +7576,14 @@ export class DeadZoneEngine {
       this.weaponAmmo[id] -= 1;
     }
     this.fireCooldown = zeroCd ? 0.05 : stats.fireRate;
-    if (!infAmmo) {
-      this.recoilOffset = Math.min(0.24, this.recoilOffset + stats.recoil * power * 1.35);
-      this.pitch = Math.min(Math.PI / 2 - 0.05, this.pitch + stats.recoilPitch * power * 1.25);
-      this.addCameraShake(0.28 + chargeAmount * 0.45);
-    }
+    this.recoilOffset = Math.min(0.24, this.recoilOffset + stats.recoil * power * 1.35);
+    addRecoilImpulse(this.recoilState, {
+      recoilPitch: stats.recoilPitch,
+      recoilYaw: stats.recoilYaw,
+      isAds: this.isAds,
+      power: power * 1.15,
+    });
+    this.addCameraShake(0.28 + chargeAmount * 0.45);
 
     this.muzzleFlashGroup.visible = true;
     this.muzzleFlashGroup.rotation.z = Math.random() * Math.PI * 2;
@@ -11440,6 +11462,17 @@ export class DeadZoneEngine {
       }
     }
 
+    const isFiring = allowLocalControl && (this.mouseDown || this.fFireDown || this.mobileFireDown);
+    const recoilStep = stepRecoil(this.recoilState, dt, isFiring);
+    if (allowLocalControl && (recoilStep.deltaPitch !== 0 || recoilStep.deltaYaw !== 0)) {
+      this.pitch = THREE.MathUtils.clamp(
+        this.pitch + recoilStep.deltaPitch,
+        -Math.PI / 2 + 0.08,
+        Math.PI / 2 - 0.08
+      );
+      this.yaw += recoilStep.deltaYaw;
+    }
+
     // Smooth camera shake decay + landing dip + orientation, 3rd-person SWAT over-shoulder camera, & ADS FOV
     this.cameraShake = THREE.MathUtils.damp(this.cameraShake, 0, 9.5, dt);
     this.landingDip = THREE.MathUtils.damp(this.landingDip, 0, 13, dt);
@@ -11596,9 +11629,7 @@ export class DeadZoneEngine {
     }
 
     // Rich procedural weapon animations: heavy sprint pump, stride figure-8 bob, mouse sway, draw arc, 3-stage reload, melee bash, grenade dip, recoil & ARC-9 Railgun mechanics
-    const isFiring = allowLocalControl && (this.mouseDown || this.fFireDown || this.mobileFireDown);
     this.recoilOffset = Math.max(0, this.recoilOffset - dt * 0.58);
-    if (!isFiring) this.sustainedRecoil = Math.max(0, this.sustainedRecoil - dt * 2.4);
     this.equipAnim = Math.max(0, this.equipAnim - dt * 3.4);
     this.meleeAnim = Math.max(0, this.meleeAnim - dt * 3.6);
     this.throwAnim = Math.max(0, this.throwAnim - dt * 3.2);
@@ -11720,6 +11751,7 @@ export class DeadZoneEngine {
       idleBreathX -
       fpStrafeAmt * (this.isAds ? 0.004 : 0.018) +
       this.weaponSwayX * swayMult +
+      this.recoilState.viewYawKick * (this.isAds ? -0.14 : -0.28) +
       meleeOffX +
       sprintTilt * -0.075 +
       (Math.random() - 0.5) * chargeShake;
@@ -11763,6 +11795,7 @@ export class DeadZoneEngine {
       inspRotX;
     const targetRotY =
       meleeRotY +
+      this.recoilState.viewYawKick * (this.isAds ? 0.55 : 0.95) +
       sprintTilt * (0.48 + wpStride * 0.14) +
       walkMoveSwing * (1 - sprintTilt) * (wpStride * 0.068) -
       this.weaponSwayX * (this.isAds ? 0.35 : 2.45) +
@@ -16184,8 +16217,11 @@ export class DeadZoneEngine {
       ) {
         dmx = e.movementX;
         dmy = e.movementY;
-        this.yaw -= dmx * sens;
+        const dYaw = -dmx * sens;
+        const prevPitch = this.pitch;
+        this.yaw += dYaw;
         this.pitch = THREE.MathUtils.clamp(this.pitch - dmy * sens, -Math.PI / 2 + 0.08, Math.PI / 2 - 0.08);
+        compensateRecoil(this.recoilState, this.pitch - prevPitch, dYaw);
       }
     } else if (this.dragLooking || e.buttons === 1 || e.target === this.renderer.domElement) {
       if (this.hasLastMouse) {
@@ -16194,8 +16230,11 @@ export class DeadZoneEngine {
         if (Math.abs(rawDx) < 140 && Math.abs(rawDy) < 140) {
           dmx = rawDx * 1.45;
           dmy = rawDy * 1.45;
-          this.yaw -= dmx * sens;
+          const dYaw = -dmx * sens;
+          const prevPitch = this.pitch;
+          this.yaw += dYaw;
           this.pitch = THREE.MathUtils.clamp(this.pitch - dmy * sens, -Math.PI / 2 + 0.08, Math.PI / 2 - 0.08);
+          compensateRecoil(this.recoilState, this.pitch - prevPitch, dYaw);
         }
       }
     }

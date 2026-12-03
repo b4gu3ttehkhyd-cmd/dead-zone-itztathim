@@ -8,9 +8,9 @@ import {
   sanitizeAudioVolumes,
 } from './config';
 
-test('GAME_UPDATE_NUMBER is updated to 77', () => {
-  assert.equal(GAME_UPDATE_NUMBER, 77);
-  assert.equal(GAME_VERSION_LABEL, 'v.77');
+test('GAME_UPDATE_NUMBER is updated to 79', () => {
+  assert.equal(GAME_UPDATE_NUMBER, 79);
+  assert.equal(GAME_VERSION_LABEL, 'v.79');
 });
 
 test('sanitizeAudioVolumes clamps, rounds, and falls back safely for every audio category', () => {
