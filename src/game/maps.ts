@@ -991,9 +991,9 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
   dirLight.shadow.bias = -0.0008;
   scene.add(ambientLight, hemiLight, dirLight);
 
-  // Fixed 4-slot dynamic PointLight pool (always mounted so shader recompilation never stalls mid-wave)
+  // Fixed 2-slot dynamic PointLight pool (always mounted so shader recompilation never stalls mid-wave, while keeping PBR fragment light cost low)
   const pooledLights: THREE.PointLight[] = [];
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 2; i++) {
     const pl = new THREE.PointLight(0xe8dfc4, 0, 26, 1.55);
     pl.position.set(0, -100, 0);
     scene.add(pl);
@@ -4611,10 +4611,6 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     const ambBoost = 0.8 + nDay * 0.16 - nNight * 0.18;
     const hemiBoost = 0.82 + nDay * 0.16 - nNight * 0.16;
 
-    const wantsShadows = q > 0.3;
-    if (renderer.shadowMap.enabled !== wantsShadows) renderer.shadowMap.enabled = wantsShadows;
-    if (dirLight.castShadow !== wantsShadows) dirLight.castShadow = wantsShadows;
-
     dirLight.color.copy(scratchDir);
     ambientLight.color.copy(scratchAmb);
     hemiLight.color.copy(scratchHemiSky);
@@ -4624,6 +4620,11 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     ambientLight.intensity = (0.018 + q * 0.018) * ambBoost;
     hemiLight.intensity = (0.026 + q * 0.026) * hemiBoost;
     renderer.toneMappingExposure = 0.86 + nDay * 0.03;
+
+    // Skip expensive full-scene shadow map passes during pitch-dark horror lighting where directional shadows are virtually invisible
+    const wantsShadows = q > 0.72 && dirLight.intensity >= 0.14;
+    if (renderer.shadowMap.enabled !== wantsShadows) renderer.shadowMap.enabled = wantsShadows;
+    if (dirLight.castShadow !== wantsShadows) dirLight.castShadow = wantsShadows;
 
     (spores.material as THREE.PointsMaterial).color.copy(scratchSpore);
     return nNight;

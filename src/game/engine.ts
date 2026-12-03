@@ -18,6 +18,15 @@ import {
   evaluateFlashlightSputterBurst,
 } from './horrorAtmosphere';
 import {
+  MAX_EQUIPPED_WEAPONS,
+  buildDefaultHotbarFromOwned,
+  equipWeaponToHotbarSlot,
+  getHotbarSlotIndexFromKeyCode,
+  sanitizeEquippedHotbar,
+  swapHotbarSlots,
+  unequipWeaponFromHotbar,
+} from './weaponInventory';
+import {
   ABILITIES,
   AbilityId,
   AMMO_MODS,
@@ -25,6 +34,7 @@ import {
   ARMOR_ORDER,
   ARMOR_TIERS,
   ArmorId,
+  AudioCategory,
   BIO_PERKS,
   BioPerkId,
   BountyState,
@@ -307,6 +317,8 @@ interface HealingTurretEntity {
   disabled: boolean;
   animTime: number;
   healFxAccum: number;
+  lastHitFxAt?: number;
+  losKey?: string;
   pendingLocalUntil?: number;
   placedAt?: number;
   resentOnce?: boolean;
@@ -333,13 +345,11 @@ export class DeadZoneEngine {
   private flashlightRig = new THREE.Group();
   private weaponRig: WeaponViewRig | null = null;
   private muzzleFlashGroup = new THREE.Group();
-  private muzzleLight = new THREE.PointLight(0xff2438, 0, 18, 1.5);
   private muzzleCoreMat!: THREE.MeshBasicMaterial;
   private muzzleWireMat!: THREE.LineBasicMaterial;
   private muzzleHaloSprite!: THREE.Sprite;
   private muzzleFlashTimer = 0;
   private flashlight: THREE.SpotLight;
-  private flashlightFill: THREE.PointLight;
   private flashlightTarget = new THREE.Object3D();
   private flashlightBeamMesh: THREE.Mesh;
   private flashlightBeamMat: THREE.MeshBasicMaterial;
@@ -452,6 +462,7 @@ export class DeadZoneEngine {
 
   private currentWeapon: WeaponId = 'p17';
   private ownedWeapons!: Record<WeaponId, boolean>;
+  private equippedHotbar: WeaponId[] = ['p17'];
   private weaponAmmo!: Record<WeaponId, number>;
   private weaponReserve!: Record<WeaponId, number>;
   private weaponUpgrades!: Record<WeaponId, WeaponUpgradeState>;
@@ -526,13 +537,17 @@ export class DeadZoneEngine {
   private deterrentMusicActive = false;
   private deterrentMusicHold = 0;
   private horrorFlicker = 1;
-  private readonly flashlightBaseIntensity = 158;
-  private readonly flashlightFillBaseIntensity = 0.95;
+  private readonly flashlightBaseIntensity = 166;
   private flashlightFlickerTimer = 0;
   private flashlightFlickerDur = 0;
   private flashlightFlickerSeed = 1.3;
   private nextFlashlightFlickerCd = 5.5;
   private monsterScreamCd = 4.5;
+  private autoRushEnabled = false;
+  private kHoldActive = false;
+  private kHoldTimer = 0;
+  private autoRushDrainAccum = 0;
+  private static readonly AUTO_RUSH_HOLD_SEC = 5.0;
   private padVelX = 0;
   private padVelZ = 0;
   private jumpPadCd = 0;
@@ -1111,33 +1126,31 @@ export class DeadZoneEngine {
     flashBurst.scale.set(1.25, 1.25, 1.8);
     flashBurst.position.z = -0.05;
     this.muzzleHaloSprite = createBloomHalo(BLOOM_TEXTURES.amber, 0.48, 0.82);
-    this.muzzleFlashGroup.add(flashCone, flashBurst, this.muzzleHaloSprite, this.muzzleLight);
+    this.muzzleFlashGroup.add(flashCone, flashBurst, this.muzzleHaloSprite);
     this.muzzleFlashGroup.visible = false;
     this.weaponHolder.add(this.muzzleFlashGroup);
 
     // Weapon-mounted high-lumen survival-horror tactical flashlight: swings 1:1 with the gun and cuts a bright, wide, long-reach beam through pitch darkness
     this.flashlightRig.position.copy(this.weaponHolder.position);
-    this.flashlight = new THREE.SpotLight(0xf2f8ff, this.flashlightBaseIntensity, 118, Math.PI / 3.1, 0.65, 0.94);
+    this.flashlight = new THREE.SpotLight(0xf2f8ff, this.flashlightBaseIntensity, 118, Math.PI / 2.95, 0.72, 0.92);
     this.flashlight.position.set(0.035, -0.015, -0.24);
     this.flashlightTarget.position.set(0, -0.02, -32);
-    this.flashlightFill = new THREE.PointLight(0xdceaf5, this.flashlightFillBaseIntensity, 8.2, 1.6);
-    this.flashlightFill.position.set(0.02, 0.01, -0.68);
     this.flashlightBeamMat = new THREE.MeshBasicMaterial({
       color: 0xe2f0fa,
       transparent: true,
       opacity: 0.062,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
-      side: THREE.DoubleSide,
+      side: THREE.FrontSide,
     });
-    const beamGeo = new THREE.ConeGeometry(3.25, 14.8, 20, 1, true);
+    const beamGeo = new THREE.ConeGeometry(3.25, 14.8, 12, 1, true);
     beamGeo.translate(0, -7.4, 0);
     beamGeo.rotateX(Math.PI / 2);
     this.flashlightBeamMesh = new THREE.Mesh(beamGeo, this.flashlightBeamMat);
     this.flashlightBeamMesh.position.set(0.035, -0.015, -0.32);
     this.flashlightBeamMesh.rotation.set(0, 0, 0);
     this.flashlightBeamMesh.frustumCulled = false;
-    this.flashlightRig.add(this.flashlight, this.flashlightTarget, this.flashlightFill, this.flashlightBeamMesh);
+    this.flashlightRig.add(this.flashlight, this.flashlightTarget, this.flashlightBeamMesh);
     this.camera.add(this.flashlightRig);
     this.flashlight.target = this.flashlightTarget;
 
@@ -1891,6 +1904,7 @@ export class DeadZoneEngine {
       ownedArmors: { ...this.ownedArmors },
       currentWeapon: this.currentWeapon,
       ownedWeapons: { ...this.ownedWeapons },
+      equippedHotbar: [...this.equippedHotbar],
       weaponAmmo: { ...this.weaponAmmo },
       weaponReserve: { ...this.weaponReserve },
       weaponUpgrades,
@@ -1940,6 +1954,7 @@ export class DeadZoneEngine {
       ownedArmors,
       currentWeapon: 'p17',
       ownedWeapons,
+      equippedHotbar: ['p17'],
       weaponAmmo,
       weaponReserve,
       weaponUpgrades,
@@ -2032,7 +2047,11 @@ export class DeadZoneEngine {
 
     const targetWeapon =
       saved.currentWeapon && this.ownedWeapons[saved.currentWeapon] ? saved.currentWeapon : 'p17';
-    this.equipWeapon(targetWeapon, true);
+    this.equippedHotbar = saved.equippedHotbar?.length
+      ? sanitizeEquippedHotbar(saved.equippedHotbar, this.ownedWeapons, targetWeapon)
+      : buildDefaultHotbarFromOwned(this.ownedWeapons, targetWeapon);
+    const activeStart = this.equippedHotbar.includes(targetWeapon) ? targetWeapon : this.equippedHotbar[0];
+    this.equipWeapon(activeStart, true);
     this.sendLocalNetState(false);
     this.sendLocalCoopLoadout(true, true);
     this.showBanner('CO-OP DATA RESTORED', `Restored ${this.score.toLocaleString()} Pts & $${this.credits.toLocaleString()} Credits!`, 'cyan');
@@ -2295,7 +2314,13 @@ export class DeadZoneEngine {
   public exportSavedRun(): SavedRunSnapshot | null {
     const isCoop = this.isCoopActive() || this.activeRunMode === 'coop' || Boolean(this.coopState.roomCode);
     if (this.isCoopClient() || (this.coopState.roomCode && !this.coopState.isHost)) return null;
-    if (this.screen !== 'playing' && this.screen !== 'paused' && this.screen !== 'shop' && this.screen !== 'npc') {
+    if (
+      this.screen !== 'playing' &&
+      this.screen !== 'paused' &&
+      this.screen !== 'shop' &&
+      this.screen !== 'npc' &&
+      this.screen !== 'inventory'
+    ) {
       return null;
     }
     if (!this.activeSaveId) {
@@ -2347,6 +2372,7 @@ export class DeadZoneEngine {
       ownedArmors: { ...this.ownedArmors },
       currentWeapon: this.currentWeapon,
       ownedWeapons: { ...this.ownedWeapons },
+      equippedHotbar: [...this.equippedHotbar],
       weaponAmmo: { ...this.weaponAmmo },
       weaponReserve: { ...this.weaponReserve },
       weaponUpgrades,
@@ -2533,6 +2559,7 @@ export class DeadZoneEngine {
       this.weaponReserve[id] = w.maxReserve;
       this.weaponUpgrades[id] = { damage: 0, fireRate: 0, magSize: 0, reloadTime: 0, recoil: 0, range: 0 };
     }
+    this.equippedHotbar = ['p17'];
   }
 
   public getWeaponStats(id: WeaponId) {
@@ -2962,7 +2989,11 @@ export class DeadZoneEngine {
 
     const startWeapon =
       saved.currentWeapon && this.ownedWeapons[saved.currentWeapon] ? saved.currentWeapon : 'p17';
-    this.equipWeapon(startWeapon, true);
+    this.equippedHotbar = saved.equippedHotbar?.length
+      ? sanitizeEquippedHotbar(saved.equippedHotbar, this.ownedWeapons, startWeapon)
+      : buildDefaultHotbarFromOwned(this.ownedWeapons, startWeapon);
+    const resolvedStart = this.equippedHotbar.includes(startWeapon) ? startWeapon : this.equippedHotbar[0];
+    this.equipWeapon(resolvedStart, true);
 
     this.keys.clear();
     this.hasLastMouse = false;
@@ -3050,7 +3081,7 @@ export class DeadZoneEngine {
 
   public resumeGame(): void {
     if (this.docsCoverActive) return;
-    if (this.screen === 'paused' || this.screen === 'shop' || this.screen === 'npc') {
+    if (this.screen === 'paused' || this.screen === 'shop' || this.screen === 'npc' || this.screen === 'inventory') {
       const wasPaused = this.screen === 'paused';
       this.hasLastMouse = false;
       this.screen = 'playing';
@@ -3083,7 +3114,7 @@ export class DeadZoneEngine {
       this.fFireDown = false;
       this.isAds = false;
       this.sfx.stopAmbientMusic();
-      if (this.screen === 'playing' || this.screen === 'shop' || this.screen === 'npc') {
+      if (this.screen === 'playing' || this.screen === 'shop' || this.screen === 'npc' || this.screen === 'inventory') {
         this.screen = 'paused';
         this.exitPointerLock();
         if (this.isCoopActive()) this.net.sendPause(true);
@@ -3097,7 +3128,15 @@ export class DeadZoneEngine {
   }
 
   public openShop(tab?: ShopTab): void {
-    if (this.screen !== 'playing' && this.screen !== 'shop' && this.screen !== 'npc' && this.screen !== 'paused') return;
+    if (
+      this.screen !== 'playing' &&
+      this.screen !== 'shop' &&
+      this.screen !== 'npc' &&
+      this.screen !== 'inventory' &&
+      this.screen !== 'paused'
+    ) {
+      return;
+    }
     if (this.isCoopActive() && this.coopState.pausedBy) {
       if (this.coopState.pausedBy.id !== this.coopState.selfId) {
         this.showToast(`Paused by ${this.coopState.pausedBy.name}`, 2);
@@ -3116,13 +3155,49 @@ export class DeadZoneEngine {
     this.emitHud();
   }
 
+  public openInventory(): void {
+    if (
+      this.screen !== 'playing' &&
+      this.screen !== 'inventory' &&
+      this.screen !== 'shop' &&
+      this.screen !== 'npc' &&
+      this.screen !== 'paused'
+    ) {
+      return;
+    }
+    if (this.isCoopActive() && this.coopState.pausedBy) {
+      if (this.coopState.pausedBy.id !== this.coopState.selfId) {
+        this.showToast(`Paused by ${this.coopState.pausedBy.name}`, 2);
+        return;
+      }
+      this.net.sendPause(false);
+    }
+    this.equippedHotbar = sanitizeEquippedHotbar(this.equippedHotbar, this.ownedWeapons, this.currentWeapon);
+    this.screen = 'inventory';
+    this.keys.clear();
+    this.mouseDown = false;
+    this.fFireDown = false;
+    this.mobileFireDown = false;
+    this.isAds = false;
+    this.exitPointerLock();
+    this.emitHud();
+  }
+
   public setShopTab(tab: ShopTab): void {
     this.shopTab = tab;
     this.emitHud();
   }
 
   public openNpcMenu(): void {
-    if (this.screen !== 'playing' && this.screen !== 'npc' && this.screen !== 'shop' && this.screen !== 'paused') return;
+    if (
+      this.screen !== 'playing' &&
+      this.screen !== 'npc' &&
+      this.screen !== 'shop' &&
+      this.screen !== 'inventory' &&
+      this.screen !== 'paused'
+    ) {
+      return;
+    }
     if (this.isCoopActive()) {
       this.showToast('AI Squad Mate is disabled in Co-op mode', 2.2);
       return;
@@ -3138,7 +3213,7 @@ export class DeadZoneEngine {
   }
 
   public togglePause(): void {
-    if (this.screen === 'playing' || this.screen === 'shop' || this.screen === 'npc') {
+    if (this.screen === 'playing' || this.screen === 'shop' || this.screen === 'npc' || this.screen === 'inventory') {
       this.screen = 'paused';
       this.keys.clear();
       this.mouseDown = false;
@@ -4890,7 +4965,6 @@ export class DeadZoneEngine {
   public toggleFlashlight(): void {
     this.flashlightOn = !this.flashlightOn;
     this.flashlight.visible = this.flashlightOn;
-    this.flashlightFill.visible = this.flashlightOn;
     this.flashlightBeamMesh.visible = this.flashlightOn && !this.thirdPerson && !this.localDowned;
     if (this.localSwatRig?.flashlightLens) this.localSwatRig.flashlightLens.visible = this.flashlightOn;
     if (this.localSwatRig?.flashlightBeam) this.localSwatRig.flashlightBeam.visible = this.flashlightOn;
@@ -4914,6 +4988,16 @@ export class DeadZoneEngine {
 
   public setSfxEnabled(enabled: boolean): void {
     this.sfx.setSfxEnabled(enabled);
+    this.emitHud();
+  }
+
+  public setAudioVolume(category: AudioCategory, pct: number): void {
+    this.sfx.setAudioVolume(category, pct);
+    this.emitHud();
+  }
+
+  public resetAudioVolumes(): void {
+    this.sfx.resetAudioVolumes();
     this.emitHud();
   }
 
@@ -5176,7 +5260,16 @@ export class DeadZoneEngine {
   public buyOrEquipWeapon(id: WeaponId): void {
     const w = WEAPONS[id];
     if (this.ownedWeapons[id]) {
-      this.equipWeapon(id);
+      if (!this.equippedHotbar.includes(id)) {
+        if (this.equippedHotbar.length < MAX_EQUIPPED_WEAPONS) {
+          this.equippedHotbar = [...this.equippedHotbar, id];
+          this.equipWeapon(id);
+        } else {
+          this.showToast(`Hotbar full (10/10) — press [\`] to swap ${w.shortName} in`, 2.6);
+        }
+      } else {
+        this.equipWeapon(id);
+      }
       this.emitHud();
       return;
     }
@@ -5189,9 +5282,64 @@ export class DeadZoneEngine {
     const stats = this.getWeaponStats(id);
     this.weaponAmmo[id] = stats.magSize;
     this.weaponReserve[id] = stats.maxReserve;
-    this.equipWeapon(id);
     this.sfx.playPowerup();
-    this.showToast(`Purchased ${w.name}!`);
+    if (this.equippedHotbar.length < MAX_EQUIPPED_WEAPONS) {
+      this.equippedHotbar = [...this.equippedHotbar, id];
+      this.equipWeapon(id);
+      this.showToast(`Purchased & equipped ${w.name}!`);
+    } else {
+      this.showToast(`Purchased ${w.name}! Stored in Inventory (press [\`] to equip)`, 2.8);
+      this.emitHud();
+    }
+  }
+
+  public equipToHotbarSlot(weaponId: WeaponId, targetSlotIndex?: number): void {
+    if (!this.ownedWeapons[weaponId]) return;
+    const res = equipWeaponToHotbarSlot(this.equippedHotbar, this.ownedWeapons, weaponId, targetSlotIndex);
+    if (!res.changed) {
+      if (this.equippedHotbar.length >= MAX_EQUIPPED_WEAPONS && !this.equippedHotbar.includes(weaponId)) {
+        this.showToast('Hotbar full (10/10) — drag onto a numbered slot to swap', 2.4);
+      }
+      return;
+    }
+    this.equippedHotbar = res.hotbar;
+    if (!this.equippedHotbar.includes(this.currentWeapon)) {
+      this.equipWeapon(this.equippedHotbar[0], true);
+    }
+    this.sfx.playDoor();
+    this.emitHud();
+  }
+
+  public unequipFromHotbar(weaponId: WeaponId): void {
+    const res = unequipWeaponFromHotbar(this.equippedHotbar, weaponId);
+    if (!res.removed) {
+      if (res.reason === 'last_weapon') {
+        this.showToast('Keep at least 1 weapon equipped', 2.0);
+      }
+      return;
+    }
+    this.equippedHotbar = res.hotbar;
+    if (!this.equippedHotbar.includes(this.currentWeapon)) {
+      this.equipWeapon(this.equippedHotbar[0], true);
+    }
+    this.sfx.playDoor();
+    this.emitHud();
+  }
+
+  public swapHotbarPositions(fromIndex: number, toIndex: number): void {
+    const next = swapHotbarSlots(this.equippedHotbar, fromIndex, toIndex);
+    this.equippedHotbar = next;
+    this.sfx.playDoor();
+    this.emitHud();
+  }
+
+  public resetHotbarOrder(): void {
+    this.equippedHotbar = buildDefaultHotbarFromOwned(this.ownedWeapons, this.currentWeapon);
+    if (!this.equippedHotbar.includes(this.currentWeapon)) {
+      this.equipWeapon(this.equippedHotbar[0], true);
+    }
+    this.sfx.playDoor();
+    this.emitHud();
   }
 
   public upgradeWeapon(id: WeaponId, stat: UpgradeStat): void {
@@ -6326,6 +6474,13 @@ export class DeadZoneEngine {
       this.weaponAmmo[id] = stats.magSize;
       this.weaponReserve[id] = stats.maxReserve;
     }
+    // Preserve player's current hotbar order and fill open slots up to 10 weapons
+    const mergedHotbar = sanitizeEquippedHotbar(this.equippedHotbar, this.ownedWeapons, this.currentWeapon);
+    for (const id of WEAPON_ORDER) {
+      if (mergedHotbar.length >= MAX_EQUIPPED_WEAPONS) break;
+      if (!mergedHotbar.includes(id)) mergedHotbar.push(id);
+    }
+    this.equippedHotbar = mergedHotbar;
 
     // 2. Unlock all 8 armor tiers & equip Tier VII Omega Exosuit
     this.ownedArmors = {
@@ -6766,10 +6921,11 @@ export class DeadZoneEngine {
   }
 
   private cycleWeapon(dir: number): void {
-    const owned = WEAPON_ORDER.filter((id) => this.ownedWeapons[id]);
-    if (owned.length <= 1) return;
-    const idx = owned.indexOf(this.currentWeapon);
-    const next = owned[(idx + dir + owned.length) % owned.length];
+    const equipped = this.equippedHotbar.filter((id) => this.ownedWeapons[id]);
+    if (equipped.length <= 1) return;
+    const idx = equipped.indexOf(this.currentWeapon);
+    const baseIdx = idx >= 0 ? idx : 0;
+    const next = equipped[(baseIdx + dir + equipped.length) % equipped.length];
     this.equipWeapon(next);
   }
 
@@ -7000,8 +7156,6 @@ export class DeadZoneEngine {
     this.muzzleCoreMat.color.setHex(coreFlashHex);
     this.muzzleWireMat.color.setHex(primaryFlashHex);
     (this.muzzleHaloSprite.material as THREE.SpriteMaterial).color.setHex(primaryFlashHex);
-    this.muzzleLight.color.setHex(primaryFlashHex);
-    this.muzzleLight.intensity = 20 * themeProfile.muzzleScale;
     this.muzzleFlashTimer = 0.055;
     if (this.thirdPerson) {
       this.localSwatRig.muzzleFlash.visible = true;
@@ -7018,6 +7172,9 @@ export class DeadZoneEngine {
       : this.weaponRig
         ? this.tmpV5.copy(this.weaponRig.muzzlePoint).applyMatrix4(this.weaponHolder.matrixWorld)
         : this.camera.getWorldPosition(this.tmpV5);
+    if (this.explosionLightTimer <= 0.06) {
+      this.triggerExplosionLight(muzzleWorld, primaryFlashHex, 7.5, 20 * themeProfile.muzzleScale, 0.06);
+    }
 
     if (!stats.isLauncher && !stats.isPoopGun && !stats.isChickenGun && !stats.isVineBoom && !stats.isJupiterGun) {
       this.spawnShellCasing(!!stats.isShotgun);
@@ -7410,8 +7567,6 @@ export class DeadZoneEngine {
     this.muzzleCoreMat.color.setHex(isOver ? RAILGUN_SIM_VFX.beamOverCoreHex : RAILGUN_SIM_VFX.beamCoreHex);
     this.muzzleWireMat.color.setHex(blastColorHex);
     (this.muzzleHaloSprite.material as THREE.SpriteMaterial).color.setHex(blastColorHex);
-    this.muzzleLight.color.setHex(blastColorHex);
-    this.muzzleLight.intensity = 42 + chargeAmount * 48;
     this.muzzleFlashTimer = 0.14;
     if (this.thirdPerson) {
       this.localSwatRig.muzzleFlash.visible = true;
@@ -7426,6 +7581,9 @@ export class DeadZoneEngine {
       : this.weaponRig
         ? this.tmpV5.copy(this.weaponRig.muzzlePoint).applyMatrix4(this.weaponHolder.matrixWorld)
         : origin;
+    if (this.explosionLightTimer <= 0.14) {
+      this.triggerExplosionLight(muzzleWorld, blastColorHex, 11, 42 + chargeAmount * 48, 0.14);
+    }
     const dir = this.tmpV7.copy(this.tmpUnitFwd).applyQuaternion(this.camera.getWorldQuaternion(this.tmpQ)).normalize();
     const { minWallDist } = this.getThirdPersonMinDists(origin, dir);
     const rayStart = minWallDist > 0 ? this.tmpV8.copy(origin).addScaledVector(dir, minWallDist) : origin;
@@ -8187,9 +8345,12 @@ export class DeadZoneEngine {
     const fillColor = pct > 0.5 ? 0x10b981 : pct > 0.25 ? 0xf59e0b : 0xef4444;
     (ht.rig.hpBarFill.material as THREE.MeshBasicMaterial).color.setHex(fillColor);
 
-    this.spawnParticles(new THREE.Vector3(ht.pos.x, 1.1, ht.pos.z), 0x10b981, 3);
-    this.spawnParticles(new THREE.Vector3(ht.pos.x, 0.9, ht.pos.z), 0xfef08a, 2);
-    this.sfx.playHit();
+    const nowMs = performance.now();
+    if (nowMs - (ht.lastHitFxAt ?? 0) >= 140) {
+      ht.lastHitFxAt = nowMs;
+      this.spawnParticles(this.tmpV6.set(ht.pos.x, ht.pos.y + 1.1, ht.pos.z), 0x10b981, 2);
+      this.sfx.playHit();
+    }
 
     if (ht.hp <= 0) {
       ht.disabled = true;
@@ -8199,14 +8360,16 @@ export class DeadZoneEngine {
       ht.rig.head.rotation.x = 0.38;
       (ht.rig.statusLed.material as THREE.MeshBasicMaterial).color.setHex(0xef4444);
       (ht.rig.hpBarFill.material as THREE.MeshBasicMaterial).color.setHex(0xef4444);
-      this.spawnParticles(new THREE.Vector3(ht.pos.x, 1.1, ht.pos.z), 0xef4444, 18);
-      this.spawnParticles(new THREE.Vector3(ht.pos.x, 1.3, ht.pos.z), 0x334155, 12);
+      this.spawnParticles(this.tmpV6.set(ht.pos.x, ht.pos.y + 1.1, ht.pos.z), 0xef4444, 14);
+      this.spawnParticles(this.tmpV6.set(ht.pos.x, ht.pos.y + 1.3, ht.pos.z), 0x334155, 10);
       this.sfx.playExplosion(0.35);
       this.addCameraShake(0.08);
       const repairCost = Math.ceil(ht.maxHp * 0.5);
       this.showToast(`Healing Turret Breached! (Approach & press [E] to repair for $${repairCost})`, 3.5);
+      this.emitHud();
+      return;
     }
-    this.emitHud();
+    this.hudDirty = true;
   }
 
   // =========================================================================
@@ -8521,11 +8684,63 @@ export class DeadZoneEngine {
       const st = this.getWeaponStats(picked);
       this.weaponAmmo[picked] = st.magSize;
       this.weaponReserve[picked] = st.maxReserve;
-      this.equipWeapon(picked);
+      if (this.equippedHotbar.includes(picked)) {
+        this.equipWeapon(picked);
+      } else if (this.equippedHotbar.length < MAX_EQUIPPED_WEAPONS) {
+        this.equippedHotbar = [...this.equippedHotbar, picked];
+        this.equipWeapon(picked);
+      }
       this.sfx.playPowerup();
-      this.showBanner('MYSTERY BOX UNLOCK', `Acquired ${w.name}!`, 'amber');
+      this.showBanner(
+        'MYSTERY BOX UNLOCK',
+        this.equippedHotbar.includes(picked)
+          ? `Acquired ${w.name}!`
+          : `Acquired ${w.name}! Press [\`] Inventory to equip`,
+        'amber'
+      );
       this.emitHud();
     }, 1100);
+  }
+
+  public setAutoRushEnabled(enabled: boolean): void {
+    const next = Boolean(enabled);
+    this.autoRushEnabled = next;
+    this.kHoldActive = false;
+    this.kHoldTimer = 0;
+    this.autoRushDrainAccum = 0;
+    if (next) {
+      this.sfx.playPowerup();
+      this.showBanner('AUTO-RUSH ACTIVE', 'All wave monsters spawn at once until turned off', 'amber');
+      this.showToast('Auto-Rush ON — Press [K] anytime to turn off', 3.2);
+      if (this.screen === 'playing') {
+        if (this.isCoopClient()) {
+          this.net.send({ type: 'wave:rush' });
+        } else if (this.mapPrepTimer > 0) {
+          this.finishMapPrepCountdown(true);
+        }
+      }
+    } else {
+      this.showToast('Auto-Rush OFF', 2.0);
+    }
+    this.emitHud();
+  }
+
+  public setRushButtonHeld(held: boolean): void {
+    if (held) {
+      if (this.screen !== 'playing') return;
+      if (this.autoRushEnabled) {
+        this.setAutoRushEnabled(false);
+        return;
+      }
+      this.triggerBatchRush();
+      this.kHoldActive = true;
+      this.kHoldTimer = 0;
+      this.hudDirty = true;
+    } else if (this.kHoldActive) {
+      this.kHoldActive = false;
+      this.kHoldTimer = 0;
+      this.hudDirty = true;
+    }
   }
 
   public triggerBatchRush(): void {
@@ -10279,7 +10494,14 @@ export class DeadZoneEngine {
 
   private damagePlayer(rawDmg: number, sourceX: number, sourceZ: number): void {
     const isCoop = this.isCoopActive();
-    if (this.localDowned || (isCoop ? this.screen !== 'playing' && this.screen !== 'shop' && this.screen !== 'npc' : this.screen !== 'playing')) return;
+    if (
+      this.localDowned ||
+      (isCoop
+        ? this.screen !== 'playing' && this.screen !== 'shop' && this.screen !== 'npc' && this.screen !== 'inventory'
+        : this.screen !== 'playing')
+    ) {
+      return;
+    }
     if (isCoop && this.coopState.pausedBy) return;
     if (this.hasGodMode() || this.reviveGraceTimer > 0) return;
     this.addCameraShake(0.24);
@@ -10317,7 +10539,7 @@ export class DeadZoneEngine {
           this.sendWorldSnapshot();
           return;
         }
-        if (this.screen === 'shop' || this.screen === 'npc') {
+        if (this.screen === 'shop' || this.screen === 'npc' || this.screen === 'inventory') {
           this.screen = 'playing';
         }
         if (this.isAllDownedAwaitingAdmin()) {
@@ -10342,7 +10564,7 @@ export class DeadZoneEngine {
         this.mobileFireDown = false;
         this.isAds = false;
         this.cancelDeployPreview();
-        if (this.screen === 'shop' || this.screen === 'npc') {
+        if (this.screen === 'shop' || this.screen === 'npc' || this.screen === 'inventory') {
           this.screen = 'playing';
         }
         this.exitPointerLock();
@@ -10449,8 +10671,8 @@ export class DeadZoneEngine {
       const lqScale = (0.28 + (this.lightQuality / 100) * 0.44) * lampNightScale;
       const stageLights = this.world.stageLights[stg];
       const pool = this.world.pooledLights;
-      const poolCap = this.lightQuality <= 10 ? 0 : this.lightQuality < 45 ? 2 : pool.length;
-      for (let k = 0; k < 4; k++) {
+      const poolCap = this.lightQuality <= 10 ? 0 : this.lightQuality < 45 ? Math.min(1, pool.length) : pool.length;
+      for (let k = 0; k < pool.length; k++) {
         this.poolTopDist[k] = Infinity;
         this.poolTopIntensity[k] = 0;
       }
@@ -10582,7 +10804,8 @@ export class DeadZoneEngine {
     const isCoop = this.isCoopActive();
     const isCoopPaused = isCoop && Boolean(this.coopState.pausedBy);
     const simActive = isCoop
-      ? (this.screen === 'playing' || this.screen === 'shop' || this.screen === 'npc') && !isCoopPaused
+      ? (this.screen === 'playing' || this.screen === 'shop' || this.screen === 'npc' || this.screen === 'inventory') &&
+        !isCoopPaused
       : this.screen === 'playing' && !this.devPanelOpen;
 
     if (simActive) {
@@ -10595,15 +10818,15 @@ export class DeadZoneEngine {
       if (!this.isSoftwareGl) {
         this.adaptiveFpsFrames++;
         this.adaptiveFpsAccum += dt;
-        if (this.adaptiveFpsAccum >= 1.0) {
+        if (this.adaptiveFpsAccum >= 0.6) {
           const avgFps = this.adaptiveFpsFrames / this.adaptiveFpsAccum;
           this.adaptiveFpsFrames = 0;
           this.adaptiveFpsAccum = 0;
           const maxDpr = Math.min(window.devicePixelRatio || 1, 1.0);
           let nextDpr = this.adaptivePixelRatio;
-          if (avgFps < 50 && nextDpr > 0.6) {
-            nextDpr = Math.max(0.6, Math.round((nextDpr - 0.1) * 100) / 100);
-          } else if (avgFps >= 57 && nextDpr < maxDpr) {
+          if (avgFps < 45 && nextDpr > 0.55) {
+            nextDpr = Math.max(0.55, Math.round((nextDpr - 0.1) * 100) / 100);
+          } else if (avgFps >= 56 && nextDpr < maxDpr) {
             nextDpr = Math.min(maxDpr, Math.round((nextDpr + 0.05) * 100) / 100);
           }
           if (Math.abs(nextDpr - this.adaptivePixelRatio) >= 0.04) {
@@ -10632,7 +10855,7 @@ export class DeadZoneEngine {
     }
 
     if (this.renderer.shadowMap.enabled && simActive) {
-      this.shadowTick = (this.shadowTick + 1) % 20;
+      this.shadowTick = (this.shadowTick + 1) % 45;
       if (this.shadowTick === 0) this.renderer.shadowMap.needsUpdate = true;
     }
 
@@ -10643,10 +10866,12 @@ export class DeadZoneEngine {
 
     this.hudSyncAccum += dt;
     const hudInterval =
-      this.screen === 'playing' || this.screen === 'shop' || this.screen === 'npc' ? 0.11 : 0.45;
+      this.screen === 'playing' || this.screen === 'shop' || this.screen === 'npc' || this.screen === 'inventory'
+        ? 0.14
+        : 0.45;
     const immediateHudChange =
       this.lastEmittedScreen !== this.screen || this.lastEmittedPointerLocked !== this.pointerLocked;
-    if (immediateHudChange || (this.hudDirty && this.hudSyncAccum >= 0.045) || this.hudSyncAccum >= hudInterval) {
+    if (immediateHudChange || (this.hudDirty && this.hudSyncAccum >= 0.095) || this.hudSyncAccum >= hudInterval) {
       this.hudSyncAccum = 0;
       this.hudDirty = false;
       this.lastEmittedScreen = this.screen;
@@ -10812,7 +11037,6 @@ export class DeadZoneEngine {
       this.muzzleFlashTimer -= dt;
       if (this.muzzleFlashTimer <= 0) {
         this.muzzleFlashGroup.visible = false;
-        this.muzzleLight.intensity = 0;
       }
     }
 
@@ -11538,21 +11762,52 @@ export class DeadZoneEngine {
       });
     }
 
+    // Hold [K] for 5 seconds to engage Auto-Rush mode (spawns all monsters at once every wave until turned off)
+    if (this.kHoldActive) {
+      if (this.screen !== 'playing' || this.autoRushEnabled) {
+        this.kHoldActive = false;
+        this.kHoldTimer = 0;
+        this.hudDirty = true;
+      } else {
+        this.kHoldTimer = Math.min(DeadZoneEngine.AUTO_RUSH_HOLD_SEC, this.kHoldTimer + dt);
+        this.hudDirty = true;
+        if (this.kHoldTimer >= DeadZoneEngine.AUTO_RUSH_HOLD_SEC) {
+          this.setAutoRushEnabled(true);
+        }
+      }
+    }
+
     // Wave spawning & World Simulation (Host-authoritative in Co-op, Guest interpolates + syncs)
     if (!this.isCoopClient()) {
       if (this.mapPrepTimer > 0) {
-        this.mapPrepTimer = Math.max(0, this.mapPrepTimer - dt);
-        const wholeSec = Math.ceil(this.mapPrepTimer);
-        if (wholeSec > 0 && wholeSec <= 3 && wholeSec < this.mapPrepLastBeepSec) {
-          this.mapPrepLastBeepSec = wholeSec;
-          this.sfx.playPrepTick(true);
-        }
-        this.hudDirty = true;
-        if (this.mapPrepTimer <= 0) {
-          this.finishMapPrepCountdown(false);
+        if (this.autoRushEnabled && !timeFrozen) {
+          this.finishMapPrepCountdown(true);
+        } else {
+          this.mapPrepTimer = Math.max(0, this.mapPrepTimer - dt);
+          const wholeSec = Math.ceil(this.mapPrepTimer);
+          if (wholeSec > 0 && wholeSec <= 3 && wholeSec < this.mapPrepLastBeepSec) {
+            this.mapPrepLastBeepSec = wholeSec;
+            this.sfx.playPrepTick(true);
+          }
+          this.hudDirty = true;
+          if (this.mapPrepTimer <= 0) {
+            this.finishMapPrepCountdown(false);
+          }
         }
       } else if (!timeFrozen) {
-        if (this.spawnQueue.length > 0 && this.zombies.length < 56) {
+        if (this.autoRushEnabled && this.spawnQueue.length > 0) {
+          // Smooth micro-bursts (10 zombies every 60ms) spawn the entire wave immediately without a frame-freeze spike
+          this.autoRushDrainAccum += dt;
+          if (this.autoRushDrainAccum >= 0.06) {
+            this.autoRushDrainAccum = 0;
+            const burst = Math.min(10, this.spawnQueue.length);
+            for (let s = 0; s < burst; s++) {
+              const next = this.spawnQueue.shift();
+              if (next) this.spawnZombie(next);
+            }
+            this.hudDirty = true;
+          }
+        } else if (this.spawnQueue.length > 0 && this.zombies.length < 56) {
           this.spawnTimer -= dt;
           if (this.spawnTimer <= 0) {
             this.spawnTimer = Math.max(0.11, 0.44 - this.wave * 0.02);
@@ -11627,6 +11882,13 @@ export class DeadZoneEngine {
       this.updateDeployables(dt, timeFrozen);
       this.updateNpc(dt, timeFrozen);
     } else {
+      if (this.autoRushEnabled && !timeFrozen && (this.spawnQueue.length > 0 || this.mapPrepTimer > 0)) {
+        this.autoRushDrainAccum += dt;
+        if (this.autoRushDrainAccum >= 0.45) {
+          this.autoRushDrainAccum = 0;
+          this.net.send({ type: 'wave:rush' });
+        }
+      }
       if (this.mapPrepTimer > 0) {
         this.mapPrepTimer = Math.max(0, this.mapPrepTimer - dt);
         const wholeSec = Math.ceil(this.mapPrepTimer);
@@ -11713,7 +11975,6 @@ export class DeadZoneEngine {
 
     if (this.flashlightOn) {
       this.flashlight.intensity = this.flashlightBaseIntensity * this.horrorFlicker;
-      this.flashlightFill.intensity = this.flashlightFillBaseIntensity * (0.2 + 0.8 * this.horrorFlicker);
       this.flashlightBeamMesh.visible = !showLocalSwat && this.screen === 'playing';
       this.flashlightBeamMat.opacity = 0.062 * this.horrorFlicker;
     } else {
@@ -12531,14 +12792,12 @@ export class DeadZoneEngine {
       const dyGround = Math.abs(targetVec.y - zGroundY);
       // Stagger LOS checks for distant zombies (> 9m) every 3 frames while keeping close-range LOS 100% live every frame
       const losKey = targetingHealingTurret
-        ? `ht:${targetingHealingTurret.id}`
+        ? (targetingHealingTurret.losKey ?? (targetingHealingTurret.losKey = `ht:${targetingHealingTurret.id}`))
         : targetingNpc
           ? 'npc'
           : targetingActiveTrap
             ? 'trap'
-            : targetRemoteId
-              ? `rp:${targetRemoteId}`
-              : 'p';
+            : targetRemoteId ?? 'p';
       let hasLOS: boolean;
       if (dist >= 24) {
         hasLOS = false;
@@ -15153,6 +15412,7 @@ export class DeadZoneEngine {
       ownedArmors: { ...this.ownedArmors },
       currentWeapon: this.currentWeapon,
       ownedWeapons: { ...this.ownedWeapons },
+      equippedHotbar: [...this.equippedHotbar],
       weaponAmmo: { ...this.weaponAmmo },
       weaponReserve: { ...this.weaponReserve },
       weaponUpgrades: weaponUpgradesClone,
@@ -15193,6 +15453,9 @@ export class DeadZoneEngine {
       flashlightOn: this.flashlightOn,
       musicEnabled: this.sfx.musicEnabled,
       sfxEnabled: this.sfx.sfxEnabled,
+      audioVolumes: this.sfx.getAudioVolumes(),
+      autoRushEnabled: this.autoRushEnabled,
+      autoRushHoldProgress: this.kHoldActive ? Math.min(1, this.kHoldTimer / DeadZoneEngine.AUTO_RUSH_HOLD_SEC) : 0,
       lightQuality: this.lightQuality,
       dynamicLights: this.dynamicLights,
       dayCyclePhase: this.dayCyclePhase,
@@ -15433,6 +15696,10 @@ export class DeadZoneEngine {
     this.mapPrepLastBeepSec = 0;
     this.pendingOpeningBurst = false;
     this.pendingRandomEventWave = 0;
+    this.autoRushEnabled = false;
+    this.kHoldActive = false;
+    this.kHoldTimer = 0;
+    this.autoRushDrainAccum = 0;
     this.clearZombies();
     for (let i = 0; i < this.projectiles.length; i++) {
       this.scene.remove(this.projectiles[i].mesh);
@@ -15515,13 +15782,27 @@ export class DeadZoneEngine {
     }
 
     if (e.code === 'Backquote') {
-      if (!this.canUseDevTools()) return;
-      const now = performance.now();
-      this.backtickTimes = this.backtickTimes.filter((t) => now - t < 1100);
-      this.backtickTimes.push(now);
-      if (this.backtickTimes.length >= 3) {
-        this.backtickTimes = [];
-        this.devTogglePanel();
+      if (e.repeat) return;
+      e.preventDefault();
+      // Preserve Admin Developer triple-press backtick shortcut while single-press toggles Weapon Inventory!
+      if (this.canUseDevTools()) {
+        const now = performance.now();
+        this.backtickTimes = this.backtickTimes.filter((t) => now - t < 850);
+        this.backtickTimes.push(now);
+        if (this.backtickTimes.length >= 3) {
+          this.backtickTimes = [];
+          if (this.screen === 'inventory') {
+            this.screen = 'playing';
+          }
+          this.devTogglePanel();
+          return;
+        }
+      }
+      if (this.devPanelOpen) return;
+      if (this.screen === 'inventory') {
+        this.resumeGame();
+      } else if (this.screen === 'playing' || this.screen === 'shop' || this.screen === 'npc') {
+        this.openInventory();
       }
       return;
     }
@@ -15536,18 +15817,23 @@ export class DeadZoneEngine {
 
     this.keys.add(e.code);
 
+    if (e.code === 'Escape' && this.screen === 'inventory') {
+      this.resumeGame();
+      return;
+    }
+
     if (e.code === 'KeyP' || (e.code === 'Escape' && this.screen !== 'menu' && this.screen !== 'gameover')) {
       this.togglePause();
       return;
     }
 
-    if (e.code === 'KeyB' && (this.screen === 'playing' || this.screen === 'shop')) {
+    if (e.code === 'KeyB' && (this.screen === 'playing' || this.screen === 'shop' || this.screen === 'inventory')) {
       if (this.screen === 'shop') this.resumeGame();
       else this.openShop();
       return;
     }
 
-    if (e.code === 'KeyN' && (this.screen === 'playing' || this.screen === 'npc')) {
+    if (e.code === 'KeyN' && (this.screen === 'playing' || this.screen === 'npc' || this.screen === 'inventory')) {
       if (this.screen === 'npc') this.resumeGame();
       else this.openNpcMenu();
       return;
@@ -15555,25 +15841,16 @@ export class DeadZoneEngine {
 
     if (this.screen !== 'playing') return;
 
-    const wepByKey: Record<string, WeaponId> = {
-      Digit1: 'p17',
-      Digit2: 'deagle',
-      Digit3: 'carbine',
-      Digit4: 'smg',
-      Digit5: 'shotgun',
-      Digit6: 'rifle',
-      Digit7: 'autoshotgun',
-      Digit8: 'sniper',
-      Digit9: 'lmg',
-      Digit0: 'rpg',
-      Minus: 'railgun',
-      Equal: 'poopgun',
-      BracketLeft: 'chickengun',
-      BracketRight: 'vineboom',
-      Backslash: 'jupiter2011',
-    };
-    if (wepByKey[e.code]) this.equipWeapon(wepByKey[e.code]);
-    else if (e.code === 'Tab') {
+    const hotbarSlotIdx = getHotbarSlotIndexFromKeyCode(e.code);
+    if (hotbarSlotIdx >= 0) {
+      const targetWeapon = this.equippedHotbar[hotbarSlotIdx];
+      if (targetWeapon && this.ownedWeapons[targetWeapon]) {
+        this.equipWeapon(targetWeapon);
+      }
+      return;
+    }
+
+    if (e.code === 'Tab') {
       e.preventDefault();
       if (!e.repeat) this.toggleMinimapExpanded();
     } else if (e.code === 'KeyR') this.startReload();
@@ -15599,8 +15876,9 @@ export class DeadZoneEngine {
     else if (e.code === 'KeyY') this.tryUseMysteryBox();
     else if (e.code === 'KeyZ') this.triggerMeleeShove();
     else if (e.code === 'KeyX') this.triggerOrbitalEmp();
-    else if (e.code === 'KeyK') this.triggerBatchRush();
-    else if (e.code === 'KeyF') {
+    else if (e.code === 'KeyK') {
+      if (!e.repeat) this.setRushButtonHeld(true);
+    } else if (e.code === 'KeyF') {
       if (!e.repeat) {
         this.fFireDown = true;
         this.sfx.init();
@@ -15620,6 +15898,7 @@ export class DeadZoneEngine {
   private onKeyUp = (e: KeyboardEvent): void => {
     this.keys.delete(e.code);
     if (e.code === 'KeyF') this.fFireDown = false;
+    if (e.code === 'KeyK') this.setRushButtonHeld(false);
     if (e.code === 'KeyC') {
       if (!this.cAdsWasActive && this.isAds && performance.now() - this.cAdsDownAt >= 280) {
         this.isAds = false;
@@ -15632,6 +15911,8 @@ export class DeadZoneEngine {
     this.keys.clear();
     this.mouseDown = false;
     this.fFireDown = false;
+    this.kHoldActive = false;
+    this.kHoldTimer = 0;
     this.mobileFireDown = false;
     this.mobileMoveX = 0;
     this.mobileMoveY = 0;

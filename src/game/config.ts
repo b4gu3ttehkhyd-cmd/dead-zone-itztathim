@@ -1,9 +1,9 @@
 import type { CoopChatMessage, MultiplayerLobbyState } from './multiplayerTypes';
 
-export const GAME_UPDATE_NUMBER = 71;
+export const GAME_UPDATE_NUMBER = 76;
 export const GAME_VERSION_LABEL = `v.${GAME_UPDATE_NUMBER}`;
 export const GAME_UPDATE_TITLE =
-  'Update #71: 30 Hz Adaptive Co-op Sync, Relay Bridge & Global Chat Reliability';
+  'Update #76: Performance & Healbot FPS Overhaul, Hold-K Auto-Rush & Audio Volume Mixer';
 
 export type VersionMismatchSource = 'cloud' | 'server' | 'coop_host' | 'coop_guest' | 'admin_preview';
 
@@ -15,6 +15,48 @@ export interface GameVersionRecord {
   downloadUrl?: string | null;
   updatedBy?: string | null;
   updatedAtMs?: number;
+}
+
+export type AudioCategory = 'master' | 'music' | 'weapons' | 'monsters' | 'explosions' | 'ambience' | 'ui';
+
+export type AudioVolumeSettings = Record<AudioCategory, number>;
+
+export const AUDIO_VOLUME_CATEGORIES: ReadonlyArray<{ id: AudioCategory; label: string; hint: string }> = [
+  { id: 'master', label: 'Master Volume', hint: 'Overall level for every sound in the game' },
+  { id: 'music', label: 'Music & Soundtracks', hint: 'Menu, combat, deterrent & boss scores' },
+  { id: 'weapons', label: 'Gunshots & Weapons', hint: 'Firearms, launchers, reloads & dry-fire' },
+  { id: 'monsters', label: 'Monsters & Screams', hint: 'Zombie growls, shrieks & boss roars' },
+  { id: 'explosions', label: 'Explosions & Combat FX', hint: 'Blasts, hits, traps, footsteps & impacts' },
+  { id: 'ambience', label: 'Horror Ambience', hint: 'Heartbeat, static, creaks & flashlight' },
+  { id: 'ui', label: 'Upgrades, Doors & Alerts', hint: 'Shop stingers, wave horns, doors & ziplines' },
+];
+
+export const DEFAULT_AUDIO_VOLUMES: AudioVolumeSettings = {
+  master: 100,
+  music: 100,
+  weapons: 100,
+  monsters: 100,
+  explosions: 100,
+  ambience: 100,
+  ui: 100,
+};
+
+export function sanitizeAudioVolumes(raw: unknown): AudioVolumeSettings {
+  const src = raw && typeof raw === 'object' ? (raw as Partial<Record<AudioCategory, unknown>>) : {};
+  const clampPct = (v: unknown, fallback: number): number => {
+    const n = typeof v === 'number' ? v : Number(v);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(0, Math.min(100, Math.round(n)));
+  };
+  return {
+    master: clampPct(src.master, DEFAULT_AUDIO_VOLUMES.master),
+    music: clampPct(src.music, DEFAULT_AUDIO_VOLUMES.music),
+    weapons: clampPct(src.weapons, DEFAULT_AUDIO_VOLUMES.weapons),
+    monsters: clampPct(src.monsters, DEFAULT_AUDIO_VOLUMES.monsters),
+    explosions: clampPct(src.explosions, DEFAULT_AUDIO_VOLUMES.explosions),
+    ambience: clampPct(src.ambience, DEFAULT_AUDIO_VOLUMES.ambience),
+    ui: clampPct(src.ui, DEFAULT_AUDIO_VOLUMES.ui),
+  };
 }
 
 export type WeaponId =
@@ -1363,6 +1405,7 @@ export interface SavedCoopPlayerSnapshot {
   ownedArmors: Record<ArmorId, boolean>;
   currentWeapon: WeaponId;
   ownedWeapons: Record<WeaponId, boolean>;
+  equippedHotbar?: WeaponId[];
   weaponAmmo: Record<WeaponId, number>;
   weaponReserve: Record<WeaponId, number>;
   weaponUpgrades: Record<WeaponId, WeaponUpgradeState>;
@@ -1399,6 +1442,7 @@ export interface SavedRunSnapshot {
   ownedArmors: Record<ArmorId, boolean>;
   currentWeapon: WeaponId;
   ownedWeapons: Record<WeaponId, boolean>;
+  equippedHotbar?: WeaponId[];
   weaponAmmo: Record<WeaponId, number>;
   weaponReserve: Record<WeaponId, number>;
   weaponUpgrades: Record<WeaponId, WeaponUpgradeState>;
@@ -1589,7 +1633,7 @@ export const RANDOM_EVENTS: Record<RandomEventId, RandomEventDef> = {
 };
 
 export interface HudSnapshot {
-  screen: 'menu' | 'playing' | 'paused' | 'shop' | 'npc' | 'gameover';
+  screen: 'menu' | 'playing' | 'paused' | 'shop' | 'npc' | 'inventory' | 'gameover';
   equippedTitle?: PlayerTitleId | null;
   equippedTitles?: PlayerTitleId[];
   pointerLocked: boolean;
@@ -1610,6 +1654,7 @@ export interface HudSnapshot {
   ownedArmors: Record<ArmorId, boolean>;
   currentWeapon: WeaponId;
   ownedWeapons: Record<WeaponId, boolean>;
+  equippedHotbar: WeaponId[];
   weaponAmmo: Record<WeaponId, number>;
   weaponReserve: Record<WeaponId, number>;
   weaponUpgrades: Record<WeaponId, WeaponUpgradeState>;
@@ -1652,6 +1697,9 @@ export interface HudSnapshot {
   flashlightOn: boolean;
   musicEnabled: boolean;
   sfxEnabled: boolean;
+  audioVolumes: AudioVolumeSettings;
+  autoRushEnabled: boolean;
+  autoRushHoldProgress: number;
   lightQuality: number;
   dynamicLights: boolean;
   dayCyclePhase: number;

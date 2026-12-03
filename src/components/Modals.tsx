@@ -48,6 +48,8 @@ import {
 } from 'lucide-react';
 import { CoopChat } from './CoopChat';
 import { GlobalMenuChat } from './GlobalMenuChat';
+import { WeaponInventoryModal } from './WeaponInventoryModal';
+import { getHotbarKeyLabel } from '../game/weaponInventory';
 import type { GlobalChatMessage } from '../game/globalChatUtils';
 import {
   ABILITIES,
@@ -57,6 +59,7 @@ import {
   ARMOR_ORDER,
   ARMOR_TIERS,
   ArmorId,
+  AUDIO_VOLUME_CATEGORIES,
   BIO_PERKS,
   BioPerkId,
   CAMO_ORDER,
@@ -66,6 +69,7 @@ import {
   ControlMode,
   CoopLeaderboardEntry,
   CoopLeaderboardSortKey,
+  DEFAULT_AUDIO_VOLUMES,
   DEFAULT_UI_SCALE,
   FLIGHT_COOLDOWN_MAX_LV,
   FLIGHT_COOLDOWN_REDUCTION_PER_LV,
@@ -2680,6 +2684,11 @@ const ModalsInner: React.FC<ModalsProps> = ({
           </div>
         )}
 
+      {/* WEAPON INVENTORY MODAL [`] */}
+      {hud.screen === 'inventory' && engine && (
+        <WeaponInventoryModal hud={hud} engine={engine} menuScale={uiScale.menuScale} />
+      )}
+
       {/* ARMORY SHOP MODAL [B] */}
       {hud.screen === 'shop' && (
         <div className="dz-horror-corridor safe-pad fixed inset-0 z-30 flex items-center justify-center bg-[#0a0e11]/92 sm:p-4">
@@ -2734,6 +2743,13 @@ const ModalsInner: React.FC<ModalsProps> = ({
                     </span>
                   )}
                 </div>
+                <button
+                  type="button"
+                  onClick={() => engine.openInventory()}
+                  className="min-h-[44px] cursor-pointer border border-[rgba(188,198,194,0.32)] bg-[#11171b] px-3 py-2 font-mono text-xs font-bold tracking-[0.08em] text-[#e4e1d6] uppercase transition hover:border-[#9e2222] hover:text-[#f2efe4] sm:min-h-0"
+                >
+                  LOADOUT {hud.isMobile ? '' : '[`]'}
+                </button>
                 <button
                   onClick={() => engine.resumeGame()}
                   className="min-h-[44px] cursor-pointer border border-[#4c7c66] bg-[#365b4a] px-4 py-2 font-mono text-xs font-bold tracking-[0.1em] text-[#f2efe4] uppercase transition hover:bg-[#43705b] sm:min-h-0"
@@ -2901,9 +2917,24 @@ const ModalsInner: React.FC<ModalsProps> = ({
                           <div className="flex items-start justify-between gap-2">
                             <div>
                               <div className="flex items-center gap-2">
-                                <span className="border border-[rgba(188,198,194,0.25)] bg-[#0a0e11] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#c95656]">
-                                  [{w.keyNum}]
-                                </span>
+                                {(() => {
+                                  const hotbarIdx = hud.equippedHotbar.indexOf(id);
+                                  if (hotbarIdx >= 0) {
+                                    return (
+                                      <span className="border border-[rgba(188,198,194,0.28)] bg-[#0a0e11] px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums text-[#c95656]">
+                                        [{getHotbarKeyLabel(hotbarIdx)}]
+                                      </span>
+                                    );
+                                  }
+                                  if (owned) {
+                                    return (
+                                      <span className="border border-[rgba(188,198,194,0.22)] bg-[#0a0e11] px-1.5 py-0.5 font-mono text-[9px] font-bold tracking-[0.06em] text-[#e4e1d6]/60 uppercase">
+                                        STASH
+                                      </span>
+                                    );
+                                  }
+                                  return null;
+                                })()}
                                 <span className="font-display text-base tracking-wide text-[#e4e1d6]">{w.name}</span>
                               </div>
                               <div className="mt-1 flex items-center gap-2">
@@ -4697,35 +4728,88 @@ const ModalsInner: React.FC<ModalsProps> = ({
             </div>
 
             <div className="mt-3 space-y-3">
-              {/* Audio Section */}
+              {/* Audio & Volume Mixer Section */}
               <div>
-                <div className="mb-1.5 flex items-center gap-1.5 font-mono text-[10px] font-bold tracking-[0.18em] text-[#c95656] uppercase">
-                  <Volume2 className="h-3.5 w-3.5" />
-                  <span>Audio</span>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 font-mono text-[10px] font-bold tracking-[0.18em] text-[#c95656] uppercase">
+                    <Volume2 className="h-3.5 w-3.5" />
+                    <span>Audio &amp; Volume Mixer</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => engine.resetAudioVolumes()}
+                    className="cursor-pointer border border-[rgba(188,198,194,0.22)] bg-[#11171b] px-2 py-0.5 font-mono text-[10px] font-bold tracking-[0.08em] text-[#e4e1d6]/75 uppercase transition hover:border-[#9e2222] hover:text-[#e4e1d6]"
+                  >
+                    Reset 100%
+                  </button>
                 </div>
-                <div className="flex flex-wrap items-center gap-2 border border-[rgba(188,198,194,0.20)] bg-[#11171b] px-3 py-2">
-                  <button
-                    type="button"
-                    onClick={() => engine.setMusicEnabled(!hud.musicEnabled)}
-                    className={`min-h-[40px] cursor-pointer border px-3.5 py-1.5 font-mono text-[11px] font-bold tracking-[0.08em] uppercase transition sm:min-h-0 ${
-                      hud.musicEnabled
-                        ? 'border-[#4c7c66] bg-[#4c7c66]/15 text-[#b4d1c2]'
-                        : 'border-[rgba(188,198,194,0.20)] bg-[#0a0e11] text-[#e4e1d6]/55 hover:border-[#9e2222] hover:text-[#e4e1d6]'
-                    }`}
-                  >
-                    MUSIC: {hud.musicEnabled ? 'ON' : 'OFF'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => engine.setSfxEnabled(!hud.sfxEnabled)}
-                    className={`min-h-[40px] cursor-pointer border px-3.5 py-1.5 font-mono text-[11px] font-bold tracking-[0.08em] uppercase transition sm:min-h-0 ${
-                      hud.sfxEnabled
-                        ? 'border-[#4c7c66] bg-[#4c7c66]/15 text-[#b4d1c2]'
-                        : 'border-[rgba(188,198,194,0.20)] bg-[#0a0e11] text-[#e4e1d6]/55 hover:border-[#9e2222] hover:text-[#e4e1d6]'
-                    }`}
-                  >
-                    SFX: {hud.sfxEnabled ? 'ON' : 'OFF'}
-                  </button>
+                <div className="space-y-2.5 border border-[rgba(188,198,194,0.20)] bg-[#11171b] p-3">
+                  <div className="flex flex-wrap items-center gap-2 border-b border-[rgba(188,198,194,0.14)] pb-2.5">
+                    <button
+                      type="button"
+                      onClick={() => engine.setMusicEnabled(!hud.musicEnabled)}
+                      className={`min-h-[40px] cursor-pointer border px-3.5 py-1.5 font-mono text-[11px] font-bold tracking-[0.08em] uppercase transition sm:min-h-0 ${
+                        hud.musicEnabled
+                          ? 'border-[#4c7c66] bg-[#4c7c66]/15 text-[#b4d1c2]'
+                          : 'border-[rgba(188,198,194,0.20)] bg-[#0a0e11] text-[#e4e1d6]/55 hover:border-[#9e2222] hover:text-[#e4e1d6]'
+                      }`}
+                    >
+                      MUSIC: {hud.musicEnabled ? 'ON' : 'OFF'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => engine.setSfxEnabled(!hud.sfxEnabled)}
+                      className={`min-h-[40px] cursor-pointer border px-3.5 py-1.5 font-mono text-[11px] font-bold tracking-[0.08em] uppercase transition sm:min-h-0 ${
+                        hud.sfxEnabled
+                          ? 'border-[#4c7c66] bg-[#4c7c66]/15 text-[#b4d1c2]'
+                          : 'border-[rgba(188,198,194,0.20)] bg-[#0a0e11] text-[#e4e1d6]/55 hover:border-[#9e2222] hover:text-[#e4e1d6]'
+                      }`}
+                    >
+                      SFX: {hud.sfxEnabled ? 'ON' : 'OFF'}
+                    </button>
+                    <span className="font-mono text-[10px] text-[#e4e1d6]/55">
+                      Tune down individual sound channels live
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {AUDIO_VOLUME_CATEGORIES.map((cat) => {
+                      const val = hud.audioVolumes?.[cat.id] ?? DEFAULT_AUDIO_VOLUMES[cat.id];
+                      const isMaster = cat.id === 'master';
+                      return (
+                        <label
+                          key={cat.id}
+                          className={`flex flex-col gap-1 border border-[rgba(188,198,194,0.14)] bg-[#0a0e11]/90 px-2.5 py-2 ${
+                            isMaster ? 'sm:col-span-2 border-[#9e2222]/45' : ''
+                          }`}
+                        >
+                          <div className="flex items-baseline justify-between gap-2">
+                            <span className="font-mono text-[10px] font-bold tracking-[0.08em] text-[#e4e1d6] uppercase">
+                              {cat.label}
+                            </span>
+                            <span
+                              className={`font-mono text-[11px] font-bold tabular-nums ${
+                                val === 0 ? 'text-[#e4e1d6]/45' : isMaster ? 'text-[#dfd9c3]' : 'text-[#b4d1c2]'
+                              }`}
+                            >
+                              {val}%
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={0}
+                            max={100}
+                            step={1}
+                            value={val}
+                            aria-label={cat.label}
+                            onChange={(e) => engine.setAudioVolume(cat.id, Number(e.target.value))}
+                            className="w-full cursor-pointer accent-[#9e2222]"
+                          />
+                          <span className="font-mono text-[9px] text-[#e4e1d6]/50">{cat.hint}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 
@@ -4840,12 +4924,13 @@ const ModalsInner: React.FC<ModalsProps> = ({
                   <div className="mt-3 grid grid-cols-1 gap-x-6 gap-y-1.5 border border-[rgba(188,198,194,0.17)] bg-[#11171b] p-3 text-xs text-[#e4e1d6]/75 sm:grid-cols-2 sm:p-3.5">
                     <div><span className="font-mono font-bold text-[#c95656]">WASD / Shift / Space / T</span> — Move, Sprint, Jump / Flight Up &amp; Down</div>
                     <div><span className="font-mono font-bold text-[#c95656]">LMB or F / RMB or C</span> — Fire (Hold Railgun) / Aim (ADS)</div>
-                    <div><span className="font-mono font-bold text-[#c95656]">1–0, - / Scroll</span> — Switch Weapons</div>
+                    <div><span className="font-mono font-bold text-[#c95656]">1–9, 0 / Scroll</span> — Switch Equipped Hotbar Weapons</div>
+                    <div><span className="font-mono font-bold text-[#c95656]">` (Backtick)</span> — Weapon Inventory (Equip, Unequip &amp; Reorder Hotkeys)</div>
                     <div><span className="font-mono font-bold text-[#c95656]">Q / X / Z / G / V</span> — Ability / EMP / Shove / Frag / C4 Mine</div>
                     <div><span className="font-mono font-bold text-[#c95656]">R / B / N / Tab</span> — Reload / Armory / Squad / Tactical Map</div>
                     <div><span className="font-mono font-bold text-[#c95656]">E / U / Y / H</span> — Interact / Upgrade / Mystery Box / Revive</div>
                     <div><span className="font-mono font-bold text-[#c95656]">J / M / L / I</span> — Auto-Turret / Heal Bot / Flashlight / Inspect</div>
-                    <div><span className="font-mono font-bold text-[#c95656]">/ / K / P / 2×O</span> — Co-op Chat / Rush / Pause / Docs Cover</div>
+                    <div><span className="font-mono font-bold text-[#c95656]">/ / K (Hold 5s Auto) / P / 2×O</span> — Co-op Chat / Rush / Pause / Docs Cover</div>
                   </div>
                 )}
               </div>

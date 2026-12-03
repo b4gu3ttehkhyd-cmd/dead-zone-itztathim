@@ -1564,6 +1564,7 @@ function DeadZoneAppInner() {
             onEquipWeapon={(id) => engineRef.current?.equipWeapon(id)}
             onRushWave={() => engineRef.current?.triggerBatchRush()}
             onOpenShop={() => engineRef.current?.openShop()}
+            onOpenInventory={() => engineRef.current?.openInventory()}
             onOpenNpc={() => engineRef.current?.openNpcMenu()}
             onToggleFlashlight={() => engineRef.current?.toggleFlashlight()}
             onToggleDocsCover={handleToggleDocsCover}

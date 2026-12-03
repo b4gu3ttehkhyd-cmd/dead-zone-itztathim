@@ -957,27 +957,11 @@ function createWeaponCamoPalette(camoId: CamoId): WeaponCamoPalette {
     prismatic_gold: 0.55,
   };
 
-  const isGlossy = def.rarity === 'spec_ops' || def.rarity === 'animated' || def.rarity === 'mastery';
-  const iridescenceAmt =
-    camoId === 'void_nebula'
-      ? 0.95
-      : camoId === 'prismatic_gold'
-        ? 0.72
-        : camoId === 'arctic_cryo'
-          ? 0.58
-          : camoId === 'neon_cyber'
-            ? 0.42
-            : 0;
-
-  const primaryMat = new THREE.MeshPhysicalMaterial({
+  const primaryMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     map,
     metalness: metalnessByCamo[camoId],
     roughness: roughnessByCamo[camoId],
-    clearcoat: isGlossy ? 0.88 : 0.15,
-    clearcoatRoughness: isGlossy ? 0.12 : 0.4,
-    iridescence: iridescenceAmt,
-    iridescenceIOR: 1.42,
     emissive: emMap ? new THREE.Color(0xffffff) : new THREE.Color(0x000000),
     emissiveMap: emMap,
     emissiveIntensity: baseEmissiveIntensity[camoId],
@@ -1042,7 +1026,6 @@ function createWeaponCamoPalette(camoId: CamoId): WeaponCamoPalette {
       const oy = (elapsed * 0.028 + Math.cos(elapsed * 0.32) * 0.06 + 10) % 1;
       map.offset.set(ox, oy);
       if (emMap) emMap.offset.set(ox, oy);
-      primaryMat.iridescenceIOR = 1.35 + Math.sin(elapsed * 1.9) * 0.22;
       primaryMat.emissiveIntensity = baseEm + Math.sin(elapsed * 2.4) * 0.28 + pulse * 0.9;
       accentMat.emissiveIntensity = 0.85 + Math.sin(elapsed * 2.8) * 0.3 + pulse * 0.8;
     } else if (camoId === 'prismatic_gold') {
@@ -1050,7 +1033,6 @@ function createWeaponCamoPalette(camoId: CamoId): WeaponCamoPalette {
       const oy = (Math.sin(elapsed * 0.85) * 0.045 + 10) % 1;
       map.offset.set(ox, oy);
       if (emMap) emMap.offset.set(ox, oy);
-      primaryMat.iridescenceIOR = 1.4 + Math.sin(elapsed * 1.7) * 0.25;
       primaryMat.emissiveIntensity = baseEm + Math.sin(elapsed * 3.1) * 0.25 + pulse * 0.85;
       accentMat.emissiveIntensity = 0.65 + Math.sin(elapsed * 3.1) * 0.22 + pulse * 0.7;
     }
@@ -2753,13 +2735,12 @@ function attachWeaponSkinKit(
 
   if (camoId === 'arctic_cryo') {
     // Glacial barrel blades, cryo-coolant manifolds & 4 levitating orbiting frost shards
-    const iceMat = new THREE.MeshPhysicalMaterial({
+    const iceMat = new THREE.MeshStandardMaterial({
       color: 0xbae6fd,
       emissive: 0x0284c7,
       emissiveIntensity: 0.65,
-      roughness: 0.1,
-      metalness: 0.18,
-      clearcoat: 1.0,
+      roughness: 0.12,
+      metalness: 0.2,
       transparent: true,
       opacity: 0.86,
     });
@@ -3018,13 +2999,10 @@ function attachWeaponSkinKit(
 
   // prismatic_gold: Mastery 24K royal filigree shroud, gilded crown fins & orbiting prismatic diamond satellites
   const prismShader = createSkinEnergyShader(0xf59e0b, 0xfef08a, 'prismatic');
-  const goldMat = new THREE.MeshPhysicalMaterial({
+  const goldMat = new THREE.MeshStandardMaterial({
     color: 0xfbbf24,
-    metalness: 0.96,
-    roughness: 0.12,
-    clearcoat: 1.0,
-    iridescence: 0.75,
-    iridescenceIOR: 1.45,
+    metalness: 0.94,
+    roughness: 0.14,
   });
   ownedMats.push(prismShader.mat, goldMat);
 
@@ -3055,7 +3033,6 @@ function attachWeaponSkinKit(
       const p = Math.max(0, Math.min(1.5, fireImpulse));
       prismShader.uniforms.uTime.value = elapsed;
       prismShader.uniforms.uPulse.value = p;
-      goldMat.iridescenceIOR = 1.4 + Math.sin(elapsed * 2.2) * 0.25;
       for (let i = 0; i < crownFins.length; i++) {
         const cf = crownFins[i];
         cf.mesh.position.x = cf.baseX + cf.side * (Math.sin(elapsed * 2.5) * 0.002 * s + p * 0.012 * s);
@@ -4380,15 +4357,11 @@ export function createHealingTurretMesh(isGhost = false): HealingTurretRig {
   const crimsonTrimMat = isGhost
     ? ghostMat!
     : getSharedMat('mat:heal_cross', () => new THREE.MeshStandardMaterial({ color: 0x7d2323, roughness: 0.68, metalness: 0.15 }));
-  const bubbleMat = getSharedMat('mat:heal_mist', () => new THREE.MeshStandardMaterial({
+  const bubbleMat = getSharedMat('mat:heal_mist', () => new THREE.MeshBasicMaterial({
     color: 0x4c7c66,
-    emissive: 0x1e382c,
-    emissiveIntensity: 0.18,
     transparent: true,
-    opacity: 0.08,
-    roughness: 0.85,
-    metalness: 0.0,
-    side: THREE.DoubleSide,
+    opacity: 0.085,
+    side: THREE.FrontSide,
     depthWrite: false,
   }));
   const ringMat = getSharedMat('mat:heal_ring_horror', () => new THREE.MeshBasicMaterial({
@@ -4468,7 +4441,7 @@ export function createHealingTurretMesh(isGhost = false): HealingTurretRig {
   group.add(hpBarGroup);
 
   // Soft Antiseptic Mist Perimeter & Ground Boundary Ring
-  const healingBubble = new THREE.Mesh(geoSphere(5.5, 18, 14), isGhost ? ghostMat! : bubbleMat);
+  const healingBubble = new THREE.Mesh(geoSphere(5.5, 14, 10), isGhost ? ghostMat! : bubbleMat);
   healingBubble.position.set(0, 1.0, 0);
   group.add(healingBubble);
 

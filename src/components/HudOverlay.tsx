@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  Backpack,
   Bomb,
   Check,
   ChevronLeft,
@@ -62,9 +63,9 @@ import {
   sanitizePlayerTitles,
   UiScaleSettings,
   WEAPON_MASTERY_RANKS,
-  WEAPON_ORDER,
   WEAPONS,
 } from '../game/config';
+import { getHotbarKeyLabel } from '../game/weaponInventory';
 import { DeadZoneEngine } from '../game/engine';
 import { AdminDevBadge } from './AdminDevBadge';
 import { PlayerTitleBadges } from './PlayerTitleBadge';
@@ -85,6 +86,7 @@ interface HudOverlayProps {
   onEquipWeapon: (id: HudSnapshot['currentWeapon']) => void;
   onRushWave: () => void;
   onOpenShop: () => void;
+  onOpenInventory: () => void;
   onOpenNpc: () => void;
   onToggleFlashlight: () => void;
   onToggleDocsCover: () => void;
@@ -153,6 +155,7 @@ interface MobileHudProps {
   onBindRadar: (canvas: HTMLCanvasElement | null) => void;
   onRushWave: () => void;
   onOpenShop: () => void;
+  onOpenInventory: () => void;
   onOpenNpc: () => void;
   onToggleFlashlight: () => void;
   onToggleDocsCover: () => void;
@@ -172,6 +175,7 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
   onBindRadar,
   onRushWave,
   onOpenShop,
+  onOpenInventory,
   onOpenNpc,
   onToggleFlashlight,
   onToggleDocsCover,
@@ -1763,6 +1767,16 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
             <ShoppingBag className="h-3.5 w-3.5" />
             <span>SHOP</span>
           </button>
+          <button
+            type="button"
+            onClick={() => handleClickTap(onOpenInventory)}
+            onTouchStart={(e) => handleTouchTap(e, onOpenInventory)}
+            aria-label="Weapon Inventory"
+            className="flex h-10 min-w-[40px] items-center justify-center gap-1 border border-[rgba(188,198,194,0.32)] bg-[#11171b] px-2 font-mono text-[9px] font-bold text-[#e4e1d6] active:scale-95"
+          >
+            <Backpack className="h-3.5 w-3.5 text-[#c95656]" />
+            <span>INV</span>
+          </button>
           {!hud.coop.roomCode ? (
             <button
               type="button"
@@ -2385,21 +2399,63 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
           </button>
         )}
 
-      {/* 14. RUSH WAVE BUTTON (Always Customizable) */}
+      {/* 14. RUSH WAVE BUTTON (Tap to Rush, Hold 5s for Auto-Rush, Tap again to turn OFF) */}
       {renderSlot(
         'rush',
         <button
           type="button"
-          onTouchStart={(e) => handleTouchTap(e, onRushWave)}
-          onClick={() => handleClickTap(onRushWave)}
-          className={`flex h-11 min-w-[64px] items-center justify-center gap-1 border-2 px-2.5 font-mono text-[9px] font-bold shadow-xl active:scale-95 ${
-            hud.queuedToSpawn > 0
-              ? 'border-[#9e2222] bg-[#1a2228]/94 text-[#e4e1d6] shadow-[0_0_14px_rgba(158,34,34,0.40)]'
-              : 'border-[rgba(188,198,194,0.22)] bg-[#0a0e11]/88 text-[#e4e1d6]/50'
+          onTouchStart={(e) => {
+            if (customizing) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (engine) engine.setRushButtonHeld(true);
+            else onRushWave();
+          }}
+          onTouchEnd={(e) => {
+            if (customizing) return;
+            e.preventDefault();
+            e.stopPropagation();
+            engine?.setRushButtonHeld(false);
+          }}
+          onTouchCancel={() => {
+            if (!customizing) engine?.setRushButtonHeld(false);
+          }}
+          onMouseDown={(e) => {
+            if (customizing) return;
+            e.stopPropagation();
+            if (engine) engine.setRushButtonHeld(true);
+            else onRushWave();
+          }}
+          onMouseUp={() => {
+            if (!customizing) engine?.setRushButtonHeld(false);
+          }}
+          onMouseLeave={() => {
+            if (!customizing) engine?.setRushButtonHeld(false);
+          }}
+          className={`relative flex h-11 min-w-[72px] items-center justify-center gap-1 overflow-hidden border-2 px-2.5 font-mono text-[9px] font-bold shadow-xl active:scale-95 ${
+            hud.autoRushEnabled
+              ? 'border-amber-400 bg-amber-950/90 text-amber-100 shadow-[0_0_16px_rgba(245,158,11,0.45)]'
+              : hud.queuedToSpawn > 0 || hud.autoRushHoldProgress > 0.01
+                ? 'border-[#9e2222] bg-[#1a2228]/94 text-[#e4e1d6] shadow-[0_0_14px_rgba(158,34,34,0.40)]'
+                : 'border-[rgba(188,198,194,0.22)] bg-[#0a0e11]/88 text-[#e4e1d6]/55'
           }`}
         >
-          <ShieldAlert className="h-3.5 w-3.5 text-[#c95656]" />
-          <span>{hud.queuedToSpawn > 0 ? `RUSH +${Math.min(30, hud.queuedToSpawn)}` : 'RUSH'}</span>
+          {!hud.autoRushEnabled && hud.autoRushHoldProgress > 0.01 && (
+            <span
+              className="pointer-events-none absolute inset-y-0 left-0 bg-amber-500/35"
+              style={{ width: `${Math.round(hud.autoRushHoldProgress * 100)}%` }}
+            />
+          )}
+          <ShieldAlert className={`relative h-3.5 w-3.5 ${hud.autoRushEnabled ? 'text-amber-300' : 'text-[#c95656]'}`} />
+          <span className="relative tabular-nums">
+            {hud.autoRushEnabled
+              ? 'AUTO ON'
+              : hud.autoRushHoldProgress > 0.01
+                ? `HOLD ${(hud.autoRushHoldProgress * 5).toFixed(1)}s`
+                : hud.queuedToSpawn > 0
+                  ? `RUSH +${Math.min(30, hud.queuedToSpawn)}`
+                  : 'RUSH'}
+          </span>
         </button>
       )}
 
@@ -2802,6 +2858,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   onEquipWeapon,
   onRushWave,
   onOpenShop,
+  onOpenInventory,
   onOpenNpc,
   onToggleFlashlight,
   onToggleDocsCover,
@@ -3193,6 +3250,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           onBindRadar={onBindRadar}
           onRushWave={onRushWave}
           onOpenShop={onOpenShop}
+          onOpenInventory={onOpenInventory}
           onOpenNpc={onOpenNpc}
           onToggleFlashlight={onToggleFlashlight}
           onToggleDocsCover={onToggleDocsCover}
@@ -3629,21 +3687,55 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               </button>
             )}
 
-            {hud.queuedToSpawn > 0 && (
+            {hud.autoRushEnabled ? (
               <button
-                onClick={onRushWave}
-                className="cursor-pointer border border-[#9e2222] bg-[#1a2228]/94 px-2.5 py-1 font-mono text-[10px] font-bold tracking-wider text-[#e4e1d6] transition hover:bg-[#8e1f1f] hover:text-[#f2efe4]"
+                type="button"
+                onMouseDown={(e) => e.stopPropagation()}
+                onClick={() => engine?.setAutoRushEnabled(false)}
+                className="flex cursor-pointer items-center justify-center gap-1.5 border border-amber-400/90 bg-amber-950/90 px-2.5 py-1 font-mono text-[10px] font-bold tracking-wider text-amber-100 shadow-[0_0_14px_rgba(245,158,11,0.28)] transition hover:bg-amber-900/90"
               >
-                [K] RUSH WAVE (+{Math.min(30, hud.queuedToSpawn)})
+                <ShieldAlert className="h-3 w-3 text-amber-300" />
+                <span>AUTO-RUSH: ON [K]</span>
               </button>
+            ) : (
+              hud.queuedToSpawn > 0 && (
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.stopPropagation();
+                    if (engine) engine.setRushButtonHeld(true);
+                    else onRushWave();
+                  }}
+                  onMouseUp={() => engine?.setRushButtonHeld(false)}
+                  onMouseLeave={() => engine?.setRushButtonHeld(false)}
+                  className="cursor-pointer border border-[#9e2222] bg-[#1a2228]/94 px-2.5 py-1 font-mono text-[10px] font-bold tracking-wider text-[#e4e1d6] transition hover:bg-[#8e1f1f] hover:text-[#f2efe4]"
+                >
+                  [K] RUSH (+{Math.min(30, hud.queuedToSpawn)}) · HOLD 5s AUTO
+                </button>
+              )
             )}
           </div>
 
-          {/* Contextual Center-Bottom Prompts: Railgun Charge, Door, Mystery Box, NPC Revive */}
+          {/* Contextual Center-Bottom Prompts: Railgun Charge, Hold-K Auto-Rush, Door, Mystery Box, NPC Revive */}
           <div
             className="fixed bottom-[142px] left-1/2 flex -translate-x-1/2 flex-col items-center gap-1.5"
             style={{ transform: `scale(${uiScale.hudScale})`, transformOrigin: 'bottom center' }}
           >
+            {!hud.autoRushEnabled && hud.autoRushHoldProgress > 0.01 && (
+              <div className="w-64 border border-amber-400/85 bg-[#0a0e11]/95 px-3 py-1.5">
+                <div className="flex justify-between font-mono text-[10px] font-bold text-amber-200">
+                  <span>HOLD [K] FOR AUTO-RUSH</span>
+                  <span className="tabular-nums">{(hud.autoRushHoldProgress * 5).toFixed(1)}s / 5.0s</span>
+                </div>
+                <div className="mt-1 h-2 w-full overflow-hidden bg-[#182026]">
+                  <div
+                    className="h-full bg-amber-400"
+                    style={{ width: `${Math.min(100, Math.round(hud.autoRushHoldProgress * 100))}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
             {hud.currentWeapon === 'railgun' && hud.railgunCharge > 0.01 && (
               <div className="w-56 border border-cyan-400/80 bg-[#0a0e11]/94 px-3 py-1.5">
                 <div className="flex justify-between font-mono text-[10px] font-bold text-cyan-300">
@@ -4585,38 +4677,51 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             </button>
           </div>
 
-          {/* Bottom Center: Owned Weapon Hotbar */}
+          {/* Bottom Center: Dynamic Equipped Weapon Hotbar (1..N, max 10) + Inventory [`] */}
           <div
-            className="pointer-events-auto fixed bottom-3 left-1/2 flex -translate-x-1/2 gap-1 border border-[rgba(188,198,194,0.32)] bg-[#0a0e11]/92 p-1"
+            className="pointer-events-auto fixed bottom-3 left-1/2 flex -translate-x-1/2 items-stretch gap-1 border border-[rgba(188,198,194,0.32)] bg-[#0a0e11]/92 p-1"
             style={{ transform: `scale(${uiScale.hudScale})`, transformOrigin: 'bottom center' }}
           >
-            {WEAPON_ORDER.filter((id) => hud.ownedWeapons[id]).map((id) => {
-              const w = WEAPONS[id];
-              const active = hud.currentWeapon === id;
-              const wKills = hud.stats.weaponKills?.[id] ?? 0;
-              const wDef = WEAPON_MASTERY_RANKS[getWeaponMasteryRank(wKills)];
-              return (
-                <button
-                  key={id}
-                  onClick={() => onEquipWeapon(id)}
-                  className={`cursor-pointer px-2 py-1 text-left transition ${
-                    active
-                      ? 'border border-[#9e2222] bg-[#9e2222]/20 text-[#e4e1d6]'
-                      : 'border border-transparent bg-[#11171b] text-[#e4e1d6]/55 hover:border-[rgba(188,198,194,0.29)] hover:text-[#e4e1d6]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between font-mono text-[9px] leading-none">
-                    <span className={active ? 'text-[#c95656]' : ''}>[{w.keyNum}]</span>
-                    {wDef.rank > 0 && (
-                      <span className="ml-1 text-[8px] font-bold" style={{ color: wDef.color }}>
-                        ★{wDef.roman}
-                      </span>
-                    )}
-                  </div>
-                  <div className="mt-0.5 font-mono text-[10px] font-bold leading-none">{w.shortName}</div>
-                </button>
-              );
-            })}
+            {hud.equippedHotbar
+              .filter((id) => hud.ownedWeapons[id])
+              .map((id, slotIdx) => {
+                const w = WEAPONS[id];
+                const active = hud.currentWeapon === id;
+                const wKills = hud.stats.weaponKills?.[id] ?? 0;
+                const wDef = WEAPON_MASTERY_RANKS[getWeaponMasteryRank(wKills)];
+                const keyLabel = getHotbarKeyLabel(slotIdx);
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => onEquipWeapon(id)}
+                    className={`cursor-pointer px-2 py-1 text-left transition ${
+                      active
+                        ? 'border border-[#9e2222] bg-[#9e2222]/20 text-[#e4e1d6]'
+                        : 'border border-transparent bg-[#11171b] text-[#e4e1d6]/55 hover:border-[rgba(188,198,194,0.29)] hover:text-[#e4e1d6]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between font-mono text-[9px] leading-none tabular-nums">
+                      <span className={active ? 'font-bold text-[#c95656]' : ''}>[{keyLabel}]</span>
+                      {wDef.rank > 0 && (
+                        <span className="ml-1 text-[8px] font-bold" style={{ color: wDef.color }}>
+                          ★{wDef.roman}
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-0.5 font-mono text-[10px] font-bold leading-none">{w.shortName}</div>
+                  </button>
+                );
+              })}
+            <button
+              type="button"
+              onClick={onOpenInventory}
+              title="Open Weapon Inventory [`]"
+              className="ml-0.5 flex cursor-pointer flex-col items-center justify-center border border-[rgba(188,198,194,0.22)] bg-[#070a0c] px-2 py-1 font-mono text-[#e4e1d6]/70 transition hover:border-[#9e2222] hover:bg-[#11171b] hover:text-[#e4e1d6]"
+            >
+              <span className="text-[9px] leading-none text-[#c95656]">[`]</span>
+              <span className="mt-0.5 text-[10px] font-bold leading-none">INV</span>
+            </button>
           </div>
 
           {/* Bottom Right: Weapon Ammo, Grenades, Elemental Mod & Mastery Rank */}

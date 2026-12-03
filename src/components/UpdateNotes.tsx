@@ -13,16 +13,15 @@ export interface GameUpdateSection {
 export const LATEST_UPDATE_HEADLINE = GAME_UPDATE_TITLE;
 
 export const LATEST_UPDATE_HIGHLIGHTS: string[] = [
-  '30 Hz Adaptive Co-op Sync Engine: Upgraded world snapshot rate from ~22 Hz to 30 Hz with authoritative host zombie velocity, smooth decaying extrapolation, and 45 Hz P2P / 33 Hz relay player tracking for noticeably tighter movement and aiming.',
-  'Co-op Relay Bridge & 3× Lower Upload Lag: Added an automatic WebSocket /ws relay bridge alongside direct WebRTC P2P so teammates behind strict NATs or school firewalls connect reliably, with single-upload server fan-out cutting Host upload bandwidth up to 3× in 4-player squads.',
-  'Event-Driven Presence & Global Menu Chat Relay: Online Players now writes only on real state transitions (join, leave, match start, lobby return, or hosting) and Global Menu Chat syncs reliably even across standalone builds and cloud quota limits.',
+  'Major FPS & Healbot Lag Overhaul: Replaced the Healbot’s double-sided PBR mist sphere with a lightweight single-sided shader, throttled Healbot hit FX/HUD updates, cut per-pixel PBR scene PointLights from 7 down to 3, disabled wasted pitch-dark shadow passes, and pooled audio noise buffers to dramatically reduce lag and micro-stutter.',
+  'Hold [K] 5s Auto-Rush Mode: Hold K (or the Mobile RUSH button) for 5 seconds to lock Auto-Rush ON with a live progress bar—every wave automatically spawns all monsters at once in smooth bursts until you tap K or click the HUD toggle to turn it off.',
+  '7-Channel Audio Volume Mixer: Added individual live volume sliders in Settings (Menu & Pause) for Master, Music & Soundtracks, Gunshots & Weapons, Monsters & Screams, Explosions & Combat FX, Horror Ambience, and Upgrades/Doors/Alerts with automatic saving.',
 ];
 
 export const LATEST_BUG_FIXES: string[] = [
-  'Fixed Co-op snapshot burst storms during shotgun blasts, RPG explosions, and multi-kills by coalescing rapid event triggers onto a 22ms burst floor and eliminating redundant static door/pickup/turret re-syncs.',
-  'Fixed Co-op room join failures where guests stuck on connecting or dropped behind NAT firewalls by running automatic /ws relay fallback in parallel with WebRTC P2P.',
-  'Fixed zombie teleporting/jitter on uneven Wi-Fi by sending quantized host velocities, suppressing bunched-packet velocity spikes, adding relay socket backpressure guards, and reducing client loadout serialization churn.',
-  'Fixed Global Menu Chat send failures when Firestore quota is reached by routing through a CORS-enabled server relay and resilient peer-to-peer chat bridge.',
+  'Fixed severe FPS drops when deploying or standing near Healing Turrets caused by double-sided transparent PBR overdraw and synchronous full-HUD re-renders on every zombie swipe.',
+  'Fixed rhythmic frame-time stutter spikes by skipping invisible shadow-map passes in pitch-dark survival-horror lighting, simplifying weapon viewmodel shaders, and throttling active-combat HUD updates.',
+  'Fixed per-sound audio buffer allocation spikes during footsteps, hits, reloads, and explosions by pooling noise buffers and reusing a single cached hall-reverb convolver.',
 ];
 
 export const BUG_FIX_HEADLINE = 'Complete Bug Fixes Log (From the Start)';
@@ -92,6 +91,19 @@ export const BUG_FIX_SECTIONS: GameUpdateSection[] = [
 ];
 
 export const GAME_UPDATE_SECTIONS: GameUpdateSection[] = [
+  {
+    id: 'update-76-fps-autorush-audio-mixer',
+    category: 'UPDATE #76 · PERFORMANCE, AUTO-RUSH & AUDIO MIXER',
+    title: 'Healbot & Engine FPS Overhaul, Hold-K Auto-Rush & Per-Sound Volume Sliders',
+    summary:
+      'Eliminated the biggest GPU, React, and audio bottlenecks causing ~20 FPS lag—especially around Healing Turrets—while adding Hold-K 5-second Auto-Rush wave spawning and a 7-channel Audio Volume Mixer.',
+    changes: [
+      'Healbot & Scene FPS Overhaul: Converted the Healing Turret’s 11m double-sided PBR bubble into a single-sided unlit mist shader, throttled turret damage particles/SFX and React HUD refreshes, reduced active scene PointLights from 7 to 3, converted heavy MeshPhysicalMaterial weapon shaders to MeshStandardMaterial, skipped invisible dark shadow-map passes, and tuned adaptive pixel-ratio scaling.',
+      'Hold [K] 5s for Auto-Rush: Holding [K] (or the Mobile RUSH button) for 5 seconds activates Auto-Rush with a live HUD fill meter, automatically spawning all wave monsters at once every wave in smooth stutter-free bursts until toggled off via [K] or the HUD button.',
+      '7-Channel Audio Volume Mixer & Zero-Allocation SFX: Added independent 0%–100% live volume sliders in Settings for Master, Music, Gunshots & Weapons, Monsters & Screams, Explosions & Combat FX, Horror Ambience, and Upgrades/Doors/Alerts, plus pooled noise buffers and a cached reverb convolver.',
+      'Custom Weapon Inventory (`) & Horror Atmosphere Polish: Includes the drag-and-drop 10-slot weapon hotbar inventory, realistic firearms, swinging tactical flashlight, walk-under ramps, wall-anchored blood decals, and dark deterrent soundtracks.',
+    ],
+  },
   {
     id: 'update-71-coop-sync-relay',
     category: 'UPDATE #71 · 30 HZ CO-OP SYNC, RELAY BRIDGE & LAG REDUCTION',
