@@ -7,16 +7,6 @@ import {
   WeaponId,
 } from './config';
 import { computeLowHpPanicMetrics, computeProximityStaticIntensity } from './horrorAtmosphere';
-import {
-  ExplosionAudioBudgetState,
-  ShotAudioBudgetState,
-  checkCooldownGate,
-  createExplosionAudioBudgetState,
-  createShotAudioBudgetState,
-  evaluateExplosionAudioPlan,
-  evaluateShotAudioPlan,
-  resetShotAudioBudgetState,
-} from './audioSafety';
 
 export type MusicTrack = 'menu' | 'combat' | 'deterrent' | 'boss';
 type SubAudioCategory = Exclude<AudioCategory, 'master'>;
@@ -133,10 +123,6 @@ export class SoundEngine {
     ui: null,
   };
   private sfxLimiter: DynamicsCompressorNode | null = null;
-  private weaponsShaper: WaveShaperNode | null = null;
-  private explosionsShaper: WaveShaperNode | null = null;
-  private outputSafetyFilter: BiquadFilterNode | null = null;
-  private outputSafetyLimiter: DynamicsCompressorNode | null = null;
   private musicMasterComp: DynamicsCompressorNode | null = null;
   private cachedConvolver: ConvolverNode | null = null;
   private cachedWetLp: BiquadFilterNode | null = null;
@@ -164,13 +150,6 @@ export class SoundEngine {
   private footstepLeft = true;
   private reloadToken = 0;
   private reloadTimers: number[] = [];
-  private readonly shotAudioBudget: ShotAudioBudgetState = createShotAudioBudgetState();
-  private readonly explosionAudioBudget: ExplosionAudioBudgetState = createExplosionAudioBudgetState();
-  private lastHitAudioTime = -Infinity;
-  private lastFootstepAudioTime = -Infinity;
-  private lastGrowlAudioTime = -Infinity;
-  private lastScreamAudioTime = -Infinity;
-  private lastResumeAttemptMs = 0;
   private volumes: AudioVolumeSettings = { ...DEFAULT_AUDIO_VOLUMES };
   public musicEnabled = true;
   public sfxEnabled = true;
@@ -243,57 +222,14 @@ export class SoundEngine {
     setSmooth(this.categoryGains.ui, this.volumes.ui);
   }
 
-  private tryResumeContext(ctx: AudioContext): void {
-    const stateStr = ctx.state as string;
-    if (stateStr !== 'suspended' && stateStr !== 'interrupted') return;
-    const nowMs = Date.now();
-    if (nowMs - this.lastResumeAttemptMs < 250) return;
-    this.lastResumeAttemptMs = nowMs;
-    ctx.resume().catch(() => {});
-  }
-
-  private attachVoiceCleanup(src: AudioScheduledSourceNode, nodes: AudioNode[]): void {
-    (src as AudioScheduledSourceNode & { onended?: (() => void) | null }).onended = () => {
-      for (let i = 0; i < nodes.length; i++) {
-        try {
-          nodes[i].disconnect();
-        } catch {
-          // ignore already-disconnected nodes
-        }
-      }
-      try {
-        src.disconnect();
-      } catch {
-        // ignore
-      }
-    };
-  }
-
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
     if (!this.ctx) {
       const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (AC) {
-        try {
-          // Use 'playback' buffer sizing so Bluetooth A2DP/headsets do not starve on tiny render quanta
-          this.ctx = new AC({ latencyHint: 'playback' });
-        } catch {
-          this.ctx = new AC();
-        }
-        const created = this.ctx as AudioContext & {
-          addEventListener?: (type: string, listener: () => void) => void;
-        };
-        if (created && typeof created.addEventListener === 'function') {
-          created.addEventListener('statechange', () => {
-            if (this.ctx === created) {
-              this.tryResumeContext(created);
-            }
-          });
-        }
-      }
+      if (AC) this.ctx = new AC();
     }
-    if (this.ctx) {
-      this.tryResumeContext(this.ctx);
+    if (this.ctx && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
     }
     return this.ctx;
   }
@@ -304,36 +240,17 @@ export class SoundEngine {
     if (this.masterGain && this.masterGain.context === ctx) return ctx;
 
     const now = ctx.currentTime;
-
-    // Bluetooth-safe master protection chain: ultrasonic roll-off (<14.8kHz) + brickwall -2.5dB peak limiter
-    const safetyLp = ctx.createBiquadFilter();
-    safetyLp.type = 'lowpass';
-    safetyLp.frequency.setValueAtTime(14800, now);
-    safetyLp.Q.setValueAtTime(0.707, now);
-
-    const safetyLimiter = ctx.createDynamicsCompressor();
-    safetyLimiter.threshold.setValueAtTime(-2.5, now);
-    safetyLimiter.knee.setValueAtTime(2, now);
-    safetyLimiter.ratio.setValueAtTime(20, now);
-    safetyLimiter.attack.setValueAtTime(0.001, now);
-    safetyLimiter.release.setValueAtTime(0.09, now);
-
-    safetyLp.connect(safetyLimiter);
-    safetyLimiter.connect(ctx.destination);
-    this.outputSafetyFilter = safetyLp;
-    this.outputSafetyLimiter = safetyLimiter;
-
     const master = ctx.createGain();
     master.gain.setValueAtTime(this.volumes.master / 100, now);
-    master.connect(safetyLp);
+    master.connect(ctx.destination);
     this.masterGain = master;
 
     const comp = ctx.createDynamicsCompressor();
-    comp.threshold.setValueAtTime(-12, now);
-    comp.knee.setValueAtTime(10, now);
-    comp.ratio.setValueAtTime(10, now);
-    comp.attack.setValueAtTime(0.001, now);
-    comp.release.setValueAtTime(0.11, now);
+    comp.threshold.setValueAtTime(-10, now);
+    comp.knee.setValueAtTime(12, now);
+    comp.ratio.setValueAtTime(8, now);
+    comp.attack.setValueAtTime(0.002, now);
+    comp.release.setValueAtTime(0.14, now);
     comp.connect(master);
     this.sfxLimiter = comp;
 
@@ -360,20 +277,8 @@ export class SoundEngine {
       this.categoryGains[cat] = g;
     }
 
-    // Persistent shared saturation buses so rapid shots/explosions never churn WaveShaper nodes per voice
-    const weaponsShaper = ctx.createWaveShaper();
-    weaponsShaper.curve = this.getSaturationCurve();
-    if (this.categoryGains.weapons) weaponsShaper.connect(this.categoryGains.weapons);
-    this.weaponsShaper = weaponsShaper;
-
-    const explosionsShaper = ctx.createWaveShaper();
-    explosionsShaper.curve = this.getSaturationCurve();
-    if (this.categoryGains.explosions) explosionsShaper.connect(this.categoryGains.explosions);
-    this.explosionsShaper = explosionsShaper;
-
     this.cachedConvolver = null;
     this.cachedWetLp = null;
-    resetShotAudioBudgetState(this.shotAudioBudget);
     return ctx;
   }
 
@@ -474,8 +379,7 @@ export class SoundEngine {
       const curve = new Float32Array(new ArrayBuffer(n * 4));
       for (let i = 0; i < n; i++) {
         const x = (i * 2) / n - 1;
-        // Soft analog saturation (~1.85 drive) preserves punch without harsh ultrasonic aliasing
-        curve[i] = Math.tanh(x * 1.85);
+        curve[i] = Math.tanh(x * 3.4);
       }
       this.satCurve = curve;
     }
@@ -1433,12 +1337,9 @@ export class SoundEngine {
     filt.type = type;
     filt.frequency.setValueAtTime(filterFreq, now);
     const gain = ctx.createGain();
-    const peak = Math.max(0.001, volume);
-    gain.gain.setValueAtTime(0.0005, now);
-    gain.gain.linearRampToValueAtTime(peak, now + Math.min(0.005, dur * 0.2));
-    gain.gain.exponentialRampToValueAtTime(0.0005, now + dur);
+    gain.gain.setValueAtTime(Math.max(0.001, volume), now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
     src.connect(filt).connect(gain).connect(out);
-    this.attachVoiceCleanup(src, [filt, gain]);
     src.start(now, dur > 1.2 ? 0 : Math.random() * 0.45, dur + 0.02);
   }
 
@@ -1461,22 +1362,20 @@ export class SoundEngine {
     osc.type = wave;
     osc.frequency.setValueAtTime(startFreq, now);
     osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
-    gain.gain.setValueAtTime(0.0005, now);
-    gain.gain.linearRampToValueAtTime(Math.max(0.001, volume), now + Math.min(0.005, duration * 0.2));
-    gain.gain.exponentialRampToValueAtTime(0.0005, now + duration);
+    gain.gain.setValueAtTime(volume, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
     osc.connect(gain).connect(out);
-    this.attachVoiceCleanup(osc, [gain]);
     osc.start(now);
     osc.stop(now + duration + 0.02);
   }
 
   /**
    * Multi-layered physically inspired ballistic gunshot synthesizer:
-   * 1) Supersonic muzzle crack transient through shared soft-clipper
+   * 1) Supersonic muzzle crack transient through soft-clipper
    * 2) Pressurized chamber bark noise burst (frequency sweeps downward as gas expands)
    * 3) Chest-thumping sub-bass powder concussion
-   * 4) Crisp mechanical steel bolt/slide/pump cycle clack (budgeted during rapid fire)
-   * 5) Dark concrete corridor slapback echo tail (budgeted during rapid fire)
+   * 4) Crisp mechanical steel bolt/slide/pump cycle clack
+   * 5) Dark concrete corridor slapback echo tail
    */
   private playRealisticGunshot(spec: {
     crackHz: number;
@@ -1506,17 +1405,16 @@ export class SoundEngine {
     if (!ctx || !out || !noiseBuf) return;
 
     const now = ctx.currentTime;
-    const plan = evaluateShotAudioPlan(this.shotAudioBudget, now, { minIntervalSec: 0.036 });
-    if (!plan.shouldPlay) return;
-
-    const boost = (spec.boost ?? 1.0) * plan.gainScale;
-    const dScale = plan.durScale;
+    const boost = spec.boost ?? 1.0;
     const jitter = 0.95 + Math.random() * 0.1;
     const noiseOffset = Math.random() * 0.65;
-    const shaperOut = this.weaponsShaper ?? out;
 
-    // 1. Instantaneous supersonic muzzle CRACK transient (soft 4ms attack prevents click spikes)
-    const crackDur = Math.max(0.014, spec.crackDur * Math.max(0.75, dScale));
+    // Master per-shot saturation stage for realistic high-SPL firearm punch
+    const shaper = ctx.createWaveShaper();
+    shaper.curve = this.getSaturationCurve();
+    shaper.connect(out);
+
+    // 1. Instantaneous supersonic muzzle CRACK transient (0–25ms)
     const crackSrc = ctx.createBufferSource();
     crackSrc.buffer = noiseBuf;
     const crackFilt = ctx.createBiquadFilter();
@@ -1524,47 +1422,42 @@ export class SoundEngine {
     crackFilt.frequency.setValueAtTime(spec.crackHz * jitter, now);
     crackFilt.Q.setValueAtTime(0.85, now);
     const crackGain = ctx.createGain();
-    crackGain.gain.setValueAtTime(0.0005, now);
-    crackGain.gain.linearRampToValueAtTime(spec.crackGain * boost, now + 0.004);
-    crackGain.gain.exponentialRampToValueAtTime(0.0008, now + crackDur);
-    crackSrc.connect(crackFilt).connect(crackGain).connect(shaperOut);
-    this.attachVoiceCleanup(crackSrc, [crackFilt, crackGain]);
-    crackSrc.start(now, noiseOffset, crackDur + 0.02);
+    crackGain.gain.setValueAtTime(0.001, now);
+    crackGain.gain.linearRampToValueAtTime(spec.crackGain * boost, now + 0.002);
+    crackGain.gain.exponentialRampToValueAtTime(0.001, now + spec.crackDur);
+    crackSrc.connect(crackFilt).connect(crackGain).connect(shaper);
+    crackSrc.start(now, noiseOffset, spec.crackDur + 0.02);
 
     // 2. Dense chamber powder-gas bark (expanding pressure wave sweeping down)
-    const bodyDur = Math.max(0.045, spec.bodyDur * dScale);
     const bodySrc = ctx.createBufferSource();
     bodySrc.buffer = noiseBuf;
     const bodyFilt = ctx.createBiquadFilter();
     bodyFilt.type = 'lowpass';
     bodyFilt.frequency.setValueAtTime(spec.bodyStartHz * jitter, now);
-    bodyFilt.frequency.exponentialRampToValueAtTime(Math.max(120, spec.bodyEndHz), now + bodyDur);
+    bodyFilt.frequency.exponentialRampToValueAtTime(Math.max(120, spec.bodyEndHz), now + spec.bodyDur);
     bodyFilt.Q.setValueAtTime(1.1, now);
     const bodyGain = ctx.createGain();
-    bodyGain.gain.setValueAtTime(0.0005, now);
-    bodyGain.gain.linearRampToValueAtTime(spec.bodyGain * boost, now + 0.0045);
-    bodyGain.gain.exponentialRampToValueAtTime(0.0008, now + bodyDur);
-    bodySrc.connect(bodyFilt).connect(bodyGain).connect(shaperOut);
-    this.attachVoiceCleanup(bodySrc, [bodyFilt, bodyGain]);
-    bodySrc.start(now, (noiseOffset + 0.25) % 0.75, bodyDur + 0.02);
+    bodyGain.gain.setValueAtTime(0.001, now);
+    bodyGain.gain.linearRampToValueAtTime(spec.bodyGain * boost, now + 0.003);
+    bodyGain.gain.exponentialRampToValueAtTime(0.001, now + spec.bodyDur);
+    bodySrc.connect(bodyFilt).connect(bodyGain).connect(shaper);
+    bodySrc.start(now, (noiseOffset + 0.25) % 0.75, spec.bodyDur + 0.02);
 
     // 3. Chest-thumping sub-bass muzzle blast concussion
-    const thumpDur = Math.max(0.04, spec.thumpDur * dScale);
     const thumpOsc = ctx.createOscillator();
     thumpOsc.type = 'triangle';
     thumpOsc.frequency.setValueAtTime(spec.thumpStartHz * jitter, now);
-    thumpOsc.frequency.exponentialRampToValueAtTime(Math.max(22, spec.thumpEndHz), now + thumpDur);
+    thumpOsc.frequency.exponentialRampToValueAtTime(Math.max(22, spec.thumpEndHz), now + spec.thumpDur);
     const thumpGain = ctx.createGain();
-    thumpGain.gain.setValueAtTime(0.0005, now);
-    thumpGain.gain.linearRampToValueAtTime(spec.thumpGain * boost, now + 0.005);
-    thumpGain.gain.exponentialRampToValueAtTime(0.0008, now + thumpDur);
-    thumpOsc.connect(thumpGain).connect(shaperOut);
-    this.attachVoiceCleanup(thumpOsc, [thumpGain]);
+    thumpGain.gain.setValueAtTime(0.001, now);
+    thumpGain.gain.linearRampToValueAtTime(spec.thumpGain * boost, now + 0.004);
+    thumpGain.gain.exponentialRampToValueAtTime(0.001, now + spec.thumpDur);
+    thumpOsc.connect(thumpGain).connect(shaper);
     thumpOsc.start(now);
-    thumpOsc.stop(now + thumpDur + 0.02);
+    thumpOsc.stop(now + spec.thumpDur + 0.02);
 
-    // 4. Mechanical steel slide / bolt carrier cycle clack (shed cleanly under dense auto fire)
-    if (plan.includeMech && spec.mechGain > 0.005) {
+    // 4. Mechanical steel slide / bolt carrier cycle clack
+    if (spec.mechGain > 0.005) {
       const mTime = now + spec.mechDelay;
       const mechSrc = ctx.createBufferSource();
       mechSrc.buffer = noiseBuf;
@@ -1573,32 +1466,27 @@ export class SoundEngine {
       mechFilt.frequency.setValueAtTime(spec.mechHz * jitter, mTime);
       mechFilt.Q.setValueAtTime(4.2, mTime);
       const mechGain = ctx.createGain();
-      mechGain.gain.setValueAtTime(0.0005, mTime);
-      mechGain.gain.linearRampToValueAtTime(spec.mechGain * boost, mTime + 0.004);
-      mechGain.gain.exponentialRampToValueAtTime(0.0008, mTime + 0.032);
+      mechGain.gain.setValueAtTime(0.001, mTime);
+      mechGain.gain.linearRampToValueAtTime(spec.mechGain * boost, mTime + 0.003);
+      mechGain.gain.exponentialRampToValueAtTime(0.001, mTime + 0.032);
       mechSrc.connect(mechFilt).connect(mechGain).connect(out);
-      this.attachVoiceCleanup(mechSrc, [mechFilt, mechGain]);
       mechSrc.start(mTime, (noiseOffset + 0.5) % 0.85, 0.04);
     }
 
-    // 5. Dark concrete hallway reverberant reflection tail (shed under dense rapid fire)
-    if (plan.includeTail) {
-      const tailTime = now + 0.024;
-      const tailDur = Math.max(0.08, spec.tailDur * plan.tailDurScale);
-      const tailSrc = ctx.createBufferSource();
-      tailSrc.buffer = noiseBuf;
-      const tailFilt = ctx.createBiquadFilter();
-      tailFilt.type = 'lowpass';
-      tailFilt.frequency.setValueAtTime(spec.tailHz, tailTime);
-      tailFilt.frequency.exponentialRampToValueAtTime(145, tailTime + tailDur);
-      const tailGain = ctx.createGain();
-      tailGain.gain.setValueAtTime(0.0005, tailTime);
-      tailGain.gain.linearRampToValueAtTime(spec.tailGain * boost * plan.tailGainScale, tailTime + 0.018);
-      tailGain.gain.exponentialRampToValueAtTime(0.0008, tailTime + tailDur);
-      tailSrc.connect(tailFilt).connect(tailGain).connect(out);
-      this.attachVoiceCleanup(tailSrc, [tailFilt, tailGain]);
-      tailSrc.start(tailTime, (noiseOffset + 0.12) % 0.7, tailDur + 0.03);
-    }
+    // 5. Dark concrete hallway reverberant reflection tail
+    const tailTime = now + 0.024;
+    const tailSrc = ctx.createBufferSource();
+    tailSrc.buffer = noiseBuf;
+    const tailFilt = ctx.createBiquadFilter();
+    tailFilt.type = 'lowpass';
+    tailFilt.frequency.setValueAtTime(spec.tailHz, tailTime);
+    tailFilt.frequency.exponentialRampToValueAtTime(145, tailTime + spec.tailDur);
+    const tailGain = ctx.createGain();
+    tailGain.gain.setValueAtTime(0.001, tailTime);
+    tailGain.gain.linearRampToValueAtTime(spec.tailGain * boost, tailTime + 0.018);
+    tailGain.gain.exponentialRampToValueAtTime(0.001, tailTime + spec.tailDur);
+    tailSrc.connect(tailFilt).connect(tailGain).connect(out);
+    tailSrc.start(tailTime, (noiseOffset + 0.12) % 0.7, spec.tailDur + 0.03);
   }
 
   public playShoot(weaponId: WeaponId, boosted = false): void {
@@ -1745,10 +1633,6 @@ export class SoundEngine {
     const out = this.getCategoryOutput('weapons');
     if (!this.ctx || !out) return;
     const now = this.ctx.currentTime;
-    const plan = evaluateShotAudioPlan(this.shotAudioBudget, now, { minIntervalSec: 0.065 });
-    if (!plan.shouldPlay) return;
-    const gainMult = boost * plan.gainScale;
-    const dur = 0.35 * plan.durScale;
     // Hilarious fluttering raspberry / fart oscillator + rubber plunger "THOOP!" pop
     const osc = this.ctx.createOscillator();
     const lfo = this.ctx.createOscillator();
@@ -1759,8 +1643,8 @@ export class SoundEngine {
     osc.type = 'sawtooth';
     const startPitch = 148 + Math.random() * 28;
     osc.frequency.setValueAtTime(startPitch, now);
-    osc.frequency.exponentialRampToValueAtTime(64, now + dur * 0.52);
-    osc.frequency.exponentialRampToValueAtTime(42, now + dur);
+    osc.frequency.exponentialRampToValueAtTime(64, now + 0.18);
+    osc.frequency.exponentialRampToValueAtTime(42, now + 0.34);
 
     // Classic comical flutter modulation (26-34 Hz raspberry wobble)
     lfo.type = 'square';
@@ -1770,26 +1654,23 @@ export class SoundEngine {
 
     filt.type = 'bandpass';
     filt.frequency.setValueAtTime(340, now);
-    filt.frequency.exponentialRampToValueAtTime(160, now + dur * 0.92);
+    filt.frequency.exponentialRampToValueAtTime(160, now + 0.32);
     filt.Q.setValueAtTime(2.6, now);
 
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.28 * gainMult, now + 0.018);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    gain.gain.linearRampToValueAtTime(0.28 * boost, now + 0.018);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
 
     osc.connect(filt).connect(gain).connect(out);
-    this.attachVoiceCleanup(osc, [lfoGain, filt, gain]);
     osc.start(now);
     lfo.start(now);
-    osc.stop(now + dur + 0.02);
-    lfo.stop(now + dur + 0.02);
+    osc.stop(now + 0.37);
+    lfo.stop(now + 0.37);
 
     // Hollow rubber plunger "THOOP!" pop at launch
-    this.playTone(170, 520, 0.065, 0.18 * gainMult, 'sine', 'weapons');
+    this.playTone(170, 520, 0.065, 0.18 * boost, 'sine', 'weapons');
     // Wet pressurized sputter noise
-    if (plan.includeMech) {
-      this.playNoise(0.22 * plan.durScale, 480, 0.18 * gainMult, 'bandpass', 'weapons');
-    }
+    this.playNoise(0.22, 480, 0.18 * boost, 'bandpass', 'weapons');
   }
 
   public playPoopSplat(scale = 1): void {
@@ -1854,10 +1735,6 @@ export class SoundEngine {
     const out = this.getCategoryOutput('weapons');
     if (!this.ctx || !out) return;
     const now = this.ctx.currentTime;
-    const plan = evaluateShotAudioPlan(this.shotAudioBudget, now, { minIntervalSec: 0.065 });
-    if (!plan.shouldPlay) return;
-    const gainMult = boost * plan.gainScale;
-    const dur = 0.46 * plan.durScale;
     // Unmistakable screaming rubber chicken "BWWAAAA-AAAUUUGHHH!" nasal formant sweep
     const osc = this.ctx.createOscillator();
     const lfo = this.ctx.createOscillator();
@@ -1868,9 +1745,9 @@ export class SoundEngine {
     osc.type = 'sawtooth';
     const peakPitch = 640 + Math.random() * 140;
     osc.frequency.setValueAtTime(340, now);
-    osc.frequency.exponentialRampToValueAtTime(peakPitch, now + dur * 0.15);
-    osc.frequency.exponentialRampToValueAtTime(490, now + dur * 0.52);
-    osc.frequency.exponentialRampToValueAtTime(210, now + dur * 0.96);
+    osc.frequency.exponentialRampToValueAtTime(peakPitch, now + 0.07);
+    osc.frequency.exponentialRampToValueAtTime(490, now + 0.24);
+    osc.frequency.exponentialRampToValueAtTime(210, now + 0.44);
 
     // Frantic rubber-reed vibrato
     lfo.type = 'sine';
@@ -1880,23 +1757,22 @@ export class SoundEngine {
 
     formant.type = 'bandpass';
     formant.frequency.setValueAtTime(1450, now);
-    formant.frequency.exponentialRampToValueAtTime(920, now + dur * 0.92);
+    formant.frequency.exponentialRampToValueAtTime(920, now + 0.42);
     formant.Q.setValueAtTime(4.2, now);
 
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.26 * gainMult, now + 0.025);
-    gain.gain.setValueAtTime(0.24 * gainMult, now + dur * 0.48);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    gain.gain.linearRampToValueAtTime(0.26 * boost, now + 0.025);
+    gain.gain.setValueAtTime(0.24 * boost, now + 0.22);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
 
     osc.connect(formant).connect(gain).connect(out);
-    this.attachVoiceCleanup(osc, [lfoGain, formant, gain]);
     osc.start(now);
     lfo.start(now);
-    osc.stop(now + dur + 0.02);
-    lfo.stop(now + dur + 0.02);
+    osc.stop(now + 0.48);
+    lfo.stop(now + 0.48);
 
     // Pneumatic launch thump
-    this.playTone(190, 90, 0.08, 0.16 * gainMult, 'triangle', 'weapons');
+    this.playTone(190, 90, 0.08, 0.16 * boost, 'triangle', 'weapons');
   }
 
   public playChickenImpact(scale = 1): void {
@@ -1921,49 +1797,39 @@ export class SoundEngine {
     const out = this.getCategoryOutput('weapons');
     if (!this.ctx || !out) return;
     const now = this.ctx.currentTime;
-    const plan = evaluateShotAudioPlan(this.shotAudioBudget, now, { minIntervalSec: 0.085 });
-    if (!plan.shouldPlay) return;
-    const gainMult = boost * plan.gainScale;
-    const subDur = 0.78 * plan.durScale;
     // Iconic ear-rattling VINE BOOM sub-bass drop + metallic slap transient!
     const sub = this.ctx.createOscillator();
     const subGain = this.ctx.createGain();
     sub.type = 'sine';
     sub.frequency.setValueAtTime(148, now);
-    sub.frequency.exponentialRampToValueAtTime(52, now + Math.min(0.14, subDur * 0.2));
-    sub.frequency.exponentialRampToValueAtTime(28, now + subDur * 0.92);
+    sub.frequency.exponentialRampToValueAtTime(52, now + 0.14);
+    sub.frequency.exponentialRampToValueAtTime(28, now + 0.72);
     subGain.gain.setValueAtTime(0.001, now);
-    subGain.gain.linearRampToValueAtTime(0.36 * gainMult, now + 0.012);
-    subGain.gain.exponentialRampToValueAtTime(0.001, now + subDur);
+    subGain.gain.linearRampToValueAtTime(0.38 * boost, now + 0.012);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.78);
     sub.connect(subGain).connect(out);
-    this.attachVoiceCleanup(sub, [subGain]);
     sub.start(now);
-    sub.stop(now + subDur + 0.02);
+    sub.stop(now + 0.8);
 
     // Overdriven bass punch layer
-    const punchDur = 0.42 * plan.durScale;
     const punch = this.ctx.createOscillator();
     const punchFilt = this.ctx.createBiquadFilter();
     const punchGain = this.ctx.createGain();
     punch.type = 'triangle';
     punch.frequency.setValueAtTime(210, now);
-    punch.frequency.exponentialRampToValueAtTime(42, now + punchDur * 0.84);
+    punch.frequency.exponentialRampToValueAtTime(42, now + 0.35);
     punchFilt.type = 'lowpass';
     punchFilt.frequency.setValueAtTime(520, now);
-    punchFilt.frequency.exponentialRampToValueAtTime(110, now + punchDur * 0.9);
-    punchGain.gain.setValueAtTime(0.001, now);
-    punchGain.gain.linearRampToValueAtTime(0.28 * gainMult, now + 0.006);
-    punchGain.gain.exponentialRampToValueAtTime(0.001, now + punchDur);
+    punchFilt.frequency.exponentialRampToValueAtTime(110, now + 0.38);
+    punchGain.gain.setValueAtTime(0.3 * boost, now);
+    punchGain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
     punch.connect(punchFilt).connect(punchGain).connect(out);
-    this.attachVoiceCleanup(punch, [punchFilt, punchGain]);
     punch.start(now);
-    punch.stop(now + punchDur + 0.02);
+    punch.stop(now + 0.44);
 
     // Crisp slap transient + booming lowpass noise tail
-    if (plan.includeTail) {
-      this.playNoise(0.42 * plan.tailDurScale, 220, 0.24 * gainMult * plan.tailGainScale, 'lowpass', 'weapons');
-    }
-    this.playTone(880, 140, 0.045, 0.14 * gainMult, 'square', 'weapons');
+    this.playNoise(0.45, 220, 0.28 * boost, 'lowpass', 'weapons');
+    this.playTone(880, 140, 0.045, 0.14 * boost, 'square', 'weapons');
   }
 
   public playVineBoomReload(): void {
@@ -1980,10 +1846,6 @@ export class SoundEngine {
     const out = this.getCategoryOutput('weapons');
     if (!this.ctx || !out) return;
     const now = this.ctx.currentTime;
-    const plan = evaluateShotAudioPlan(this.shotAudioBudget, now, { minIntervalSec: 0.075 });
-    if (!plan.shouldPlay) return;
-    const gainMult = boost * plan.gainScale;
-    const dur = 0.46 * plan.durScale;
     // Eerie analog-horror "2011 Jupiter Incident" cosmic horn + VHS warble!
     const horn1 = this.ctx.createOscillator();
     const horn2 = this.ctx.createOscillator();
@@ -1992,29 +1854,26 @@ export class SoundEngine {
     horn1.type = 'sawtooth';
     horn2.type = 'sawtooth';
     horn1.frequency.setValueAtTime(110, now);
-    horn1.frequency.exponentialRampToValueAtTime(68, now + dur * 0.92);
+    horn1.frequency.exponentialRampToValueAtTime(68, now + 0.42);
     horn2.frequency.setValueAtTime(115.5, now); // dissonant detune for eerie cosmic vibe
-    horn2.frequency.exponentialRampToValueAtTime(71.5, now + dur * 0.92);
+    horn2.frequency.exponentialRampToValueAtTime(71.5, now + 0.42);
     filt.type = 'lowpass';
     filt.frequency.setValueAtTime(1100, now);
-    filt.frequency.exponentialRampToValueAtTime(240, now + dur);
+    filt.frequency.exponentialRampToValueAtTime(240, now + 0.44);
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.24 * gainMult, now + 0.03);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    gain.gain.linearRampToValueAtTime(0.24 * boost, now + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
     horn1.connect(filt);
     horn2.connect(filt);
     filt.connect(gain).connect(out);
-    this.attachVoiceCleanup(horn1, [filt, gain]);
     horn1.start(now);
     horn2.start(now);
-    horn1.stop(now + dur + 0.02);
-    horn2.stop(now + dur + 0.02);
+    horn1.stop(now + 0.48);
+    horn2.stop(now + 0.48);
 
     // VHS static ping
-    if (plan.includeMech) {
-      this.playNoise(0.24 * plan.durScale, 2600, 0.14 * gainMult, 'bandpass', 'weapons');
-    }
-    this.playTone(1320, 440, 0.18 * plan.durScale, 0.1 * gainMult, 'sine', 'weapons');
+    this.playNoise(0.26, 2600, 0.14 * boost, 'bandpass', 'weapons');
+    this.playTone(1320, 440, 0.18, 0.1 * boost, 'sine', 'weapons');
   }
 
   public playJupiterImpact(scale = 1): void {
@@ -2064,7 +1923,6 @@ export class SoundEngine {
     ng.gain.linearRampToValueAtTime(noiseGain, t + Math.min(0.004, noiseDur * 0.2));
     ng.gain.exponentialRampToValueAtTime(0.0005, t + noiseDur);
     src.connect(filt).connect(ng).connect(out);
-    this.attachVoiceCleanup(src, [filt, ng]);
     src.start(t, Math.random() * 0.65, noiseDur + 0.02);
 
     if (bodyGain > 0.001 && bodyStartHz > 20) {
@@ -2074,10 +1932,9 @@ export class SoundEngine {
       osc.frequency.exponentialRampToValueAtTime(Math.max(24, bodyEndHz), t + bodyDur);
       const bg = ctx.createGain();
       bg.gain.setValueAtTime(0.0005, t);
-      bg.gain.linearRampToValueAtTime(bodyGain, t + 0.004);
+      bg.gain.linearRampToValueAtTime(bodyGain, t + 0.003);
       bg.gain.exponentialRampToValueAtTime(0.0005, t + bodyDur);
       osc.connect(bg).connect(out);
-      this.attachVoiceCleanup(osc, [bg]);
       osc.start(t);
       osc.stop(t + bodyDur + 0.02);
     }
@@ -2109,7 +1966,6 @@ export class SoundEngine {
     g.gain.setValueAtTime(gain * 0.85, t + dur * 0.7);
     g.gain.exponentialRampToValueAtTime(0.0005, t + dur);
     src.connect(filt).connect(g).connect(out);
-    this.attachVoiceCleanup(src, [filt, g]);
     src.start(t, Math.random() * 0.55, dur + 0.02);
   }
 
@@ -2145,9 +2001,6 @@ export class SoundEngine {
     const out = this.getSfxOutput('explosions');
     if (!ctx || !out) return;
     const now = ctx.currentTime;
-    // Coalesce multi-pellet shotgun / rapid burst hits within 48ms so they never stack amplitude spikes
-    if (!checkCooldownGate(this.lastHitAudioTime, now, 0.048)) return;
-    this.lastHitAudioTime = now;
     // Wet soft-tissue slap + dull chest impact thud
     this.scheduleMechHit(out, now, 620, 1.3, 0.095, 0.038, 128, 44, 0.09, 0.062, 'bandpass');
     this.scheduleMechHit(out, now + 0.006, 1850, 2.1, 0.04, 0.022, 0, 0, 0, 0.02, 'bandpass');
@@ -2495,13 +2348,15 @@ export class SoundEngine {
     const now = ctx.currentTime;
     const s = Math.max(0.45, Math.min(1.65, scale));
     const heavyScale = kind === 'rpg' || kind === 'c4' ? 1.18 : kind === 'breach' ? 0.88 : 1.0;
-    const baseDebris = kind === 'breach' ? 6 : Math.min(6, Math.max(3, Math.round(3 + s * 2)));
-    const expPlan = evaluateExplosionAudioPlan(this.explosionAudioBudget, now, baseDebris);
-    const intensity = Math.min(1.65, s * heavyScale) * expPlan.gainScale;
+    const intensity = Math.min(1.65, s * heavyScale);
     const noiseOff = Math.random() * 0.45;
-    const shaperOut = this.explosionsShaper ?? out;
 
-    // 1. Instantaneous supersonic blast-wave CRACK (0–45ms)
+    // Master soft-clipper for authentic high-SPL detonation saturation
+    const shaper = ctx.createWaveShaper();
+    shaper.curve = this.getSaturationCurve();
+    shaper.connect(out);
+
+    // 1. Instant supersonic blast-wave CRACK (0–45ms)
     const crackSrc = ctx.createBufferSource();
     crackSrc.buffer = noiseBuf;
     const crackFilt = ctx.createBiquadFilter();
@@ -2509,16 +2364,14 @@ export class SoundEngine {
     crackFilt.frequency.setValueAtTime(kind === 'breach' ? 1450 : 2150, now);
     crackFilt.Q.setValueAtTime(0.75, now);
     const crackGain = ctx.createGain();
-    crackGain.gain.setValueAtTime(0.0005, now);
-    crackGain.gain.linearRampToValueAtTime(0.72 * intensity, now + 0.0045);
-    const crackDur = 0.055 * Math.min(1.3, s * heavyScale);
-    crackGain.gain.exponentialRampToValueAtTime(0.0008, now + crackDur);
-    crackSrc.connect(crackFilt).connect(crackGain).connect(shaperOut);
-    this.attachVoiceCleanup(crackSrc, [crackFilt, crackGain]);
-    crackSrc.start(now, noiseOff, Math.max(0.06, crackDur + 0.02));
+    crackGain.gain.setValueAtTime(0.001, now);
+    crackGain.gain.linearRampToValueAtTime(0.72 * intensity, now + 0.003);
+    crackGain.gain.exponentialRampToValueAtTime(0.001, now + 0.055 * Math.min(1.3, intensity));
+    crackSrc.connect(crackFilt).connect(crackGain).connect(shaper);
+    crackSrc.start(now, noiseOff, 0.09);
 
     // 2. Expanding dense fireball pressure roar (sweeping 1180Hz -> 82Hz)
-    const roarDur = (kind === 'rpg' || kind === 'c4' ? 0.92 : kind === 'breach' ? 0.48 : 0.72) * Math.min(1.35, 0.75 + s * 0.35) * expPlan.durScale;
+    const roarDur = (kind === 'rpg' || kind === 'c4' ? 0.92 : kind === 'breach' ? 0.48 : 0.72) * Math.min(1.35, 0.75 + s * 0.35);
     const roarSrc = ctx.createBufferSource();
     roarSrc.buffer = noiseBuf;
     roarSrc.loop = roarDur > 1.1;
@@ -2528,45 +2381,39 @@ export class SoundEngine {
     roarFilt.frequency.exponentialRampToValueAtTime(kind === 'breach' ? 125 : 82, now + roarDur);
     roarFilt.Q.setValueAtTime(1.4, now);
     const roarGain = ctx.createGain();
-    roarGain.gain.setValueAtTime(0.0005, now);
+    roarGain.gain.setValueAtTime(0.001, now);
     roarGain.gain.linearRampToValueAtTime(0.68 * intensity, now + 0.012);
     roarGain.gain.setValueAtTime(0.46 * intensity, now + roarDur * 0.22);
-    roarGain.gain.exponentialRampToValueAtTime(0.0008, now + roarDur);
-    roarSrc.connect(roarFilt).connect(roarGain).connect(shaperOut);
-    this.attachVoiceCleanup(roarSrc, [roarFilt, roarGain]);
+    roarGain.gain.exponentialRampToValueAtTime(0.001, now + roarDur);
+    roarSrc.connect(roarFilt).connect(roarGain).connect(shaper);
     roarSrc.start(now, (noiseOff + 0.28) % 0.7, roarDur + 0.04);
 
     // 3. Chest-crushing sub-bass shockwave concussion (110Hz -> 21Hz)
-    const subDur = (kind === 'breach' ? 0.38 : 0.68) * Math.min(1.35, 0.78 + s * 0.3) * expPlan.durScale;
+    const subDur = (kind === 'breach' ? 0.38 : 0.68) * Math.min(1.35, 0.78 + s * 0.3);
     const subOsc = ctx.createOscillator();
     subOsc.type = 'sine';
     subOsc.frequency.setValueAtTime(kind === 'rpg' || kind === 'c4' ? 102 : 118, now);
     subOsc.frequency.exponentialRampToValueAtTime(38, now + 0.095);
     subOsc.frequency.exponentialRampToValueAtTime(21, now + subDur);
     const subGain = ctx.createGain();
-    subGain.gain.setValueAtTime(0.0005, now);
+    subGain.gain.setValueAtTime(0.001, now);
     subGain.gain.linearRampToValueAtTime(0.76 * intensity, now + 0.008);
-    subGain.gain.exponentialRampToValueAtTime(0.0008, now + subDur);
-    subOsc.connect(subGain).connect(shaperOut);
-    this.attachVoiceCleanup(subOsc, [subGain]);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + subDur);
+    subOsc.connect(subGain).connect(shaper);
     subOsc.start(now);
     subOsc.stop(now + subDur + 0.03);
 
     // Harmonic rumble warmth underneath sub wave
-    if (expPlan.activeCount < 2) {
-      const rumbleOsc = ctx.createOscillator();
-      rumbleOsc.type = 'triangle';
-      rumbleOsc.frequency.setValueAtTime(76, now);
-      rumbleOsc.frequency.exponentialRampToValueAtTime(24, now + subDur * 0.9);
-      const rumbleGain = ctx.createGain();
-      rumbleGain.gain.setValueAtTime(0.0005, now);
-      rumbleGain.gain.linearRampToValueAtTime(0.32 * intensity, now + 0.008);
-      rumbleGain.gain.exponentialRampToValueAtTime(0.0008, now + subDur * 0.92);
-      rumbleOsc.connect(rumbleGain).connect(shaperOut);
-      this.attachVoiceCleanup(rumbleOsc, [rumbleGain]);
-      rumbleOsc.start(now);
-      rumbleOsc.stop(now + subDur + 0.02);
-    }
+    const rumbleOsc = ctx.createOscillator();
+    rumbleOsc.type = 'triangle';
+    rumbleOsc.frequency.setValueAtTime(76, now);
+    rumbleOsc.frequency.exponentialRampToValueAtTime(24, now + subDur * 0.9);
+    const rumbleGain = ctx.createGain();
+    rumbleGain.gain.setValueAtTime(0.32 * intensity, now);
+    rumbleGain.gain.exponentialRampToValueAtTime(0.001, now + subDur * 0.92);
+    rumbleOsc.connect(rumbleGain).connect(shaper);
+    rumbleOsc.start(now);
+    rumbleOsc.stop(now + subDur + 0.02);
 
     // 3b. Kind-specific signature acoustic physical layer
     if (kind === 'barrel') {
@@ -2583,17 +2430,15 @@ export class SoundEngine {
       af.frequency.setValueAtTime(640, now);
       af.frequency.exponentialRampToValueAtTime(95, now + 0.45);
       const ag = ctx.createGain();
-      ag.gain.setValueAtTime(0.0005, now);
-      ag.gain.linearRampToValueAtTime(0.36 * intensity, now + 0.006);
-      ag.gain.exponentialRampToValueAtTime(0.0008, now + 0.48);
-      arc.connect(af).connect(ag).connect(shaperOut);
-      this.attachVoiceCleanup(arc, [af, ag]);
+      ag.gain.setValueAtTime(0.36 * intensity, now);
+      ag.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+      arc.connect(af).connect(ag).connect(shaper);
       arc.start(now);
       arc.stop(now + 0.5);
     }
 
     // 4. Staggered flying shrapnel / concrete rubble / wood-steel debris clatters
-    const debrisCount = expPlan.debrisLimit;
+    const debrisCount = kind === 'breach' ? 6 : Math.min(6, Math.max(3, Math.round(3 + s * 2)));
     for (let i = 0; i < debrisCount; i++) {
       const dtAt = now + 0.075 + i * 0.068 + Math.random() * 0.045;
       const dHz = kind === 'breach' ? 880 + Math.random() * 920 : 1250 + Math.random() * 1650;
@@ -2602,23 +2447,20 @@ export class SoundEngine {
     }
 
     // 5. Rolling dark concrete corridor blast echo tail
-    if (expPlan.includeTail) {
-      const tailAt = now + 0.055;
-      const tailDur = Math.min(1.35, 0.65 + intensity * 0.42) * expPlan.durScale;
-      const tailSrc = ctx.createBufferSource();
-      tailSrc.buffer = noiseBuf;
-      const tailFilt = ctx.createBiquadFilter();
-      tailFilt.type = 'lowpass';
-      tailFilt.frequency.setValueAtTime(360, tailAt);
-      tailFilt.frequency.exponentialRampToValueAtTime(75, tailAt + tailDur);
-      const tailGain = ctx.createGain();
-      tailGain.gain.setValueAtTime(0.0005, tailAt);
-      tailGain.gain.linearRampToValueAtTime(0.36 * intensity, tailAt + 0.06);
-      tailGain.gain.exponentialRampToValueAtTime(0.0008, tailAt + tailDur);
-      tailSrc.connect(tailFilt).connect(tailGain).connect(out);
-      this.attachVoiceCleanup(tailSrc, [tailFilt, tailGain]);
-      tailSrc.start(tailAt, (noiseOff + 0.14) % 0.6, tailDur + 0.04);
-    }
+    const tailAt = now + 0.055;
+    const tailDur = Math.min(1.35, 0.65 + intensity * 0.42);
+    const tailSrc = ctx.createBufferSource();
+    tailSrc.buffer = noiseBuf;
+    const tailFilt = ctx.createBiquadFilter();
+    tailFilt.type = 'lowpass';
+    tailFilt.frequency.setValueAtTime(360, tailAt);
+    tailFilt.frequency.exponentialRampToValueAtTime(75, tailAt + tailDur);
+    const tailGain = ctx.createGain();
+    tailGain.gain.setValueAtTime(0.001, tailAt);
+    tailGain.gain.linearRampToValueAtTime(0.36 * intensity, tailAt + 0.06);
+    tailGain.gain.exponentialRampToValueAtTime(0.001, tailAt + tailDur);
+    tailSrc.connect(tailFilt).connect(tailGain).connect(out);
+    tailSrc.start(tailAt, (noiseOff + 0.14) % 0.6, tailDur + 0.04);
   }
 
   /** Helper for ominous low-register detuned horror brass/metal stingers (zero high-pitched chimes!) */
@@ -2831,8 +2673,6 @@ export class SoundEngine {
     const buf = this.getGunNoiseBuffer();
     if (!ctx || !out || !buf) return;
     const now = ctx.currentTime;
-    if (!isBoss && !checkCooldownGate(this.lastGrowlAudioTime, now, 0.095)) return;
-    this.lastGrowlAudioTime = now;
     const dur = isBoss ? 0.62 : 0.3 + Math.random() * 0.14;
     const base = isBoss ? 68 + Math.random() * 14 : 98 + Math.random() * 38;
     const vol = isBoss ? 0.2 : 0.095;
@@ -2932,8 +2772,6 @@ export class SoundEngine {
     if (gainScale <= 0.015) return;
 
     const now = ctx.currentTime;
-    if (!checkCooldownGate(this.lastScreamAudioTime, now, 0.16)) return;
-    this.lastScreamAudioTime = now;
     const dur = variant === 'roar' ? 1.18 : variant === 'banshee' ? 1.08 : 0.92;
     const pitchJitter = 0.92 + Math.random() * 0.16;
 
@@ -3096,8 +2934,6 @@ export class SoundEngine {
     const out = this.getSfxOutput('explosions');
     if (!ctx || !out) return;
     const now = ctx.currentTime;
-    if (!checkCooldownGate(this.lastFootstepAudioTime, now, 0.11)) return;
-    this.lastFootstepAudioTime = now;
     const left = this.footstepLeft;
     this.footstepLeft = !this.footstepLeft;
     const sideMult = left ? 0.96 : 1.05;
@@ -3413,18 +3249,12 @@ export class SoundEngine {
     this.masterGain = null;
     this.categoryGains = { music: null, weapons: null, monsters: null, explosions: null, ambience: null, ui: null };
     this.sfxLimiter = null;
-    this.weaponsShaper = null;
-    this.explosionsShaper = null;
-    this.outputSafetyFilter = null;
-    this.outputSafetyLimiter = null;
     this.musicMasterComp = null;
     this.cachedConvolver = null;
     this.cachedWetLp = null;
     this.gunNoiseBuffer = null;
     this.reverbImpulseBuffer = null;
     this.hatBuffer = null;
-    resetShotAudioBudgetState(this.shotAudioBudget);
-    this.explosionAudioBudget.recentTimes.length = 0;
     if (this.ctx) {
       this.ctx.close().catch(() => {});
       this.ctx = null;
