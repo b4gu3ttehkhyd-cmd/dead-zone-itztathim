@@ -28,9 +28,15 @@ if (typeof window !== 'undefined') {
   try {
     if (window.location.protocol === 'https:' || window.location.protocol === 'http:') {
       const url = new URL(window.location.href);
+      const rawBase = (import.meta.env.BASE_URL || '/').trim();
+      const basePrefix = rawBase === '/' || rawBase === './' ? '' : `/${rawBase.replace(/^\/+|\/+$/g, '')}`;
       let changed = false;
-      if (url.pathname === '/' || url.pathname === '/index.html') {
-        url.pathname = '/document/d/1q8X9vK2mN7pL4rT6wZ0yB3cF5hJ8kM1nP/edit';
+      if (
+        url.pathname === (basePrefix || '/') ||
+        url.pathname === `${basePrefix}/` ||
+        url.pathname === `${basePrefix}/index.html`
+      ) {
+        url.pathname = `${basePrefix}/document/d/1q8X9vK2mN7pL4rT6wZ0yB3cF5hJ8kM1nP/edit`;
         changed = true;
       }
       if (url.searchParams.has('_dzv')) {

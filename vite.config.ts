@@ -8,6 +8,13 @@ import {viteSingleFile} from 'vite-plugin-singlefile';
 
 const rootDir = import.meta.dirname ?? process.cwd();
 
+function normalizeBasePath(raw?: string): string {
+  const trimmed = (raw || '/').trim();
+  if (!trimmed || trimmed === '/' || trimmed === './') return '/';
+  const withoutSlashes = trimmed.replace(/^\/+|\/+$/g, '');
+  return withoutSlashes ? `/${withoutSlashes}/` : '/';
+}
+
 function getLatestMtimeMs(targetPath: string): number {
   if (!fs.existsSync(targetPath)) return 0;
   const stat = fs.statSync(targetPath);
@@ -29,9 +36,12 @@ function stripPwaExternalLinksForSingleFile(html: string): string {
 
 export default defineConfig(({command}) => {
   const isBuild = command === 'build';
+  const isGitHubPages = process.env.GITHUB_PAGES === 'true';
+  const basePath = normalizeBasePath(process.env.VITE_BASE_PATH);
   let devStandaloneBuildPromise: Promise<void> | null = null;
 
   return {
+    base: basePath,
     define: {
       ...(isBuild ? {'process.env.NODE_ENV': JSON.stringify('production')} : {}),
       __DZ_DEFAULT_API_BASE__: JSON.stringify(
@@ -47,7 +57,7 @@ export default defineConfig(({command}) => {
         includeAssets: [],
         includeManifestIcons: false,
         manifest: {
-          id: '/',
+          id: basePath,
           name: 'Google Docs',
           short_name: 'Google Docs',
           description: 'Create and edit documents online, for free.',
@@ -55,24 +65,26 @@ export default defineConfig(({command}) => {
           background_color: '#ffffff',
           display: 'standalone',
           orientation: 'any',
-          start_url: '/document/d/1q8X9vK2mN7pL4rT6wZ0yB3cF5hJ8kM1nP/edit',
-          scope: '/',
+          start_url: isGitHubPages
+            ? basePath
+            : `${basePath}document/d/1q8X9vK2mN7pL4rT6wZ0yB3cF5hJ8kM1nP/edit`,
+          scope: basePath,
           categories: ['productivity'],
           icons: [
             {
-              src: '/pwa-192x192.png',
+              src: `${basePath}pwa-192x192.png`,
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-512x512.png',
+              src: `${basePath}pwa-512x512.png`,
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-maskable-512x512.png',
+              src: `${basePath}pwa-maskable-512x512.png`,
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',
@@ -106,9 +118,9 @@ export default defineConfig(({command}) => {
             {
               urlPattern: ({request, url}) =>
                 request.mode === 'navigate' ||
-                url.pathname === '/' ||
-                url.pathname === '/index.html' ||
-                url.pathname.startsWith('/document/'),
+                url.pathname.endsWith('/') ||
+                url.pathname.endsWith('/index.html') ||
+                url.pathname.includes('/document/'),
               handler: 'NetworkFirst',
               options: {
                 cacheName: 'dz3d-app-shell',
@@ -257,8 +269,15 @@ export default defineConfig(({command}) => {
                 `</script>`,
               ].join('');
               const finalHostedHtml = stripped
-                .replace(/href="\.\/(apple-touch-icon\.png|icon\.svg|pwa-192x192\.png|pwa-512x512\.png|manifest\.webmanifest)"/g, 'href="/$1"')
-                .replace(/src="\.\/registerSW\.js"/g, 'src="/registerSW.js"')
+                .replace(
+                  /href="(?:\.\/|\/)(apple-touch-icon\.png|icon\.svg|pwa-192x192\.png|pwa-512x512\.png|manifest\.webmanifest)"/g,
+                  `href="${basePath}$1"`
+                )
+                .replace(/src="(?:\.\/|\/)registerSW\.js"/g, `src="${basePath}registerSW.js"`)
+                .replace(
+                  /url\((['"]?)(?:\.\/|\/)assets\/aistudio\/image_ea64e031\.png\1\)/g,
+                  `url($1${basePath}assets/aistudio/image_ea64e031.png$1)`
+                )
                 .replace(
                   '<!doctype html>',
                   '<!doctype html>\n<!-- Dead Zone 3D PWA & Standalone Bundle -->'
@@ -269,17 +288,31 @@ export default defineConfig(({command}) => {
                 '<!-- Dead Zone 3D Standalone HTML Bundle — Paste Directly Into Google Sites -->'
               );
               fs.writeFileSync(builtHtml, finalHostedHtml, 'utf8');
+              fs.writeFileSync(path.resolve(distDir, '404.html'), finalHostedHtml, 'utf8');
+              fs.writeFileSync(path.resolve(distDir, '.nojekyll'), '', 'utf8');
               fs.writeFileSync(exportHtml, finalSingleFileHtml, 'utf8');
             } else {
+              fs.writeFileSync(path.resolve(distDir, '404.html'), rawHtml, 'utf8');
+              fs.writeFileSync(path.resolve(distDir, '.nojekyll'), '', 'utf8');
               fs.writeFileSync(exportHtml, stripPwaExternalLinksForSingleFile(rawHtml), 'utf8');
+            }
+          }
+          if (isGitHubPages) {
+            const distAistudioDir = path.resolve(distDir, 'assets', 'aistudio');
+            if (fs.existsSync(distAistudioDir)) {
+              for (const entry of fs.readdirSync(distAistudioDir)) {
+                if (entry !== 'image_ea64e031.png') {
+                  fs.rmSync(path.resolve(distAistudioDir, entry), {recursive: true, force: true});
+                }
+              }
             }
           }
           const registerSwPath = path.resolve(distDir, 'registerSW.js');
           if (fs.existsSync(registerSwPath)) {
             const regCode = fs
               .readFileSync(registerSwPath, 'utf8')
-              .replace(/register\(['"]\.\/sw\.js['"]/g, "register('/sw.js'")
-              .replace(/scope:\s*['"]\.\/['"]/g, "scope: '/'");
+              .replace(/register\(['"]\.?\/sw\.js['"]/g, `register('${basePath}sw.js'`)
+              .replace(/scope:\s*['"]\.?\/['"]/g, `scope: '${basePath}'`);
             fs.writeFileSync(registerSwPath, regCode, 'utf8');
           }
         },

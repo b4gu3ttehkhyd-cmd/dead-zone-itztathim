@@ -77,6 +77,18 @@ test('resolveCoopWsUrl handles same-origin, FULL SCREEN blob popout, and Google 
     }),
     null
   );
+
+  // GitHub Pages static site without API base -> null (uses pure PeerJS)
+  assert.equal(
+    resolveCoopWsUrl({
+      protocol: 'https:',
+      host: 'myuser.github.io',
+      hostname: 'myuser.github.io',
+      origin: 'https://myuser.github.io',
+      apiBase: '',
+    }),
+    null
+  );
 });
 
 test('resolveExpressApiBase returns empty string on same-origin and origin on blob popout', () => {
@@ -105,6 +117,15 @@ test('resolveExpressApiBase returns empty string on same-origin and origin on bl
       host: 'abc.googleusercontent.com',
       hostname: 'abc.googleusercontent.com',
       origin: 'https://abc.googleusercontent.com',
+    }),
+    null
+  );
+  assert.equal(
+    resolveExpressApiBase({
+      protocol: 'https:',
+      host: 'myuser.github.io',
+      hostname: 'myuser.github.io',
+      origin: 'https://myuser.github.io',
     }),
     null
   );

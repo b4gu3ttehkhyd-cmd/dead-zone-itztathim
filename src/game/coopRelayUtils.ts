@@ -49,6 +49,17 @@ export function isGoogleSitesHostname(hostname: string): boolean {
   );
 }
 
+export function isStaticHostingHostname(hostname: string): boolean {
+  const h = hostname.toLowerCase();
+  return (
+    isGoogleSitesHostname(h) ||
+    h === 'github.io' ||
+    h.endsWith('.github.io') ||
+    h.endsWith('.web.app') ||
+    h.endsWith('.firebaseapp.com')
+  );
+}
+
 /**
  * Convert an HTTP(S) base URL (e.g. `https://example.run.app` or `http://localhost:3000/`)
  * into a `/ws` WebSocket URL (`wss://example.run.app/ws` or `ws://localhost:3000/ws`).
@@ -59,7 +70,7 @@ export function httpBaseToWsUrl(baseUrl: string): string | null {
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
-    if (isGoogleSitesHostname(parsed.hostname)) return null;
+    if (isStaticHostingHostname(parsed.hostname)) return null;
     const wsProto = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
     return `${wsProto}//${parsed.host}/ws`;
   } catch {
@@ -103,8 +114,8 @@ export function resolveCoopWsUrl(env?: CoopRelayEnv): string | null {
     return apiBase ? httpBaseToWsUrl(apiBase) : null;
   }
 
-  // Google Sites sandbox cannot host our Express /ws server, unless __DZ_API_BASE__ points to one
-  if (isGoogleSitesHostname(hname)) {
+  // Static hosts (Google Sites, GitHub Pages, Firebase Hosting) cannot host our Express /ws server, unless __DZ_API_BASE__ points to one
+  if (isStaticHostingHostname(hname)) {
     return apiBase ? httpBaseToWsUrl(apiBase) : null;
   }
 
@@ -150,7 +161,7 @@ export function resolveExpressApiBase(env?: CoopRelayEnv): string | null {
     if (!apiBase) return null;
     try {
       const parsed = new URL(apiBase.trim().replace(/\/+$/, ''));
-      if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && !isGoogleSitesHostname(parsed.hostname)) {
+      if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && !isStaticHostingHostname(parsed.hostname)) {
         return `${parsed.protocol}//${parsed.host}`;
       }
     } catch {
@@ -159,11 +170,11 @@ export function resolveExpressApiBase(env?: CoopRelayEnv): string | null {
     return null;
   }
 
-  if (isGoogleSitesHostname(hname)) {
+  if (isStaticHostingHostname(hname)) {
     if (!apiBase) return null;
     try {
       const parsed = new URL(apiBase.trim().replace(/\/+$/, ''));
-      if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && !isGoogleSitesHostname(parsed.hostname)) {
+      if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && !isStaticHostingHostname(parsed.hostname)) {
         return `${parsed.protocol}//${parsed.host}`;
       }
     } catch {
