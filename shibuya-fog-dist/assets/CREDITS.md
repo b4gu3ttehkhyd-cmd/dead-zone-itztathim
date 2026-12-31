@@ -185,3 +185,51 @@ Credit text (optional): "\"Antique Katana 01\" by Tal Swicegood (Poly Haven), CC
 - Special Forces Soldier (male) https://mint.gg/free-3d-models/special-forces-soldier — CC0 1.0, 1,833,908 B, 19,148 tris, static/unrigged (0 skins/0 anims verified).
 - Female Soldier in Camouflage https://mint.gg/free-3d-models/female-soldier-in-camouflage — CC0 1.0, 2,407,844 B, 19,968 tris, static/unrigged; recolored black tactical in code.
 - Mint rigged versions exist in paid animated bundle; not in free animated set, not downloaded. Procedural motion fallback.
+
+## Map beauty pass (2026-12-31) — more Polyfork Tokyo kit + Poly Haven concrete
+
+Downloaded from `https://polyfork.dev/cdn/<asset>.glb`, same kit/licence as section 1
+(Contemporary Tokyo Downtown, 114 parts; mesh files CC BY 4.0, credit below).
+26 more parts into `polyfork-tokyo/` (now 38 files there). GLB magic/length parse-checked
+by the build + headless render; no external URIs.
+
+- Cylindrical Corner Fashion Tower (Shibuya 109) by Polyfork (https://polyfork.dev/asset/cylindrical-corner-fashion-tower-31d112), CC BY 4.0
+- Glass Media Building at Shibuya Scramble Crossing by Polyfork (https://polyfork.dev/asset/glass-media-building-at-a7e172), CC BY 4.0
+- Department Store by Polyfork (https://polyfork.dev/asset/department-store-c5bdd3), CC BY 4.0
+- Entertainment Building by Polyfork (https://polyfork.dev/asset/entertainment-building-bd3eff), CC BY 4.0
+- Glass Office Tower by Polyfork (https://polyfork.dev/asset/glass-office-tower-dfc1d6), CC BY 4.0
+- Glass Flagship Boutique by Polyfork (https://polyfork.dev/asset/glass-flagship-boutique-08dcbd), CC BY 4.0
+- Mid-Rise Condominium Slab by Polyfork (https://polyfork.dev/asset/mid-rise-condominium-slab-c6e4a4), CC BY 4.0
+- Machiya Townhouse by Polyfork (https://polyfork.dev/asset/machiya-townhouse-3d2d6b), CC BY 4.0
+- Giant Video Screen by Polyfork (https://polyfork.dev/asset/giant-video-screen-41eb12), CC BY 4.0
+- Hachiko Statue, Shibuya by Polyfork (https://polyfork.dev/asset/hachiko-statue-shibuya-66df49), CC BY 4.0
+- Ginkgo Street Tree by Polyfork (https://polyfork.dev/asset/ginkgo-street-tree-ca98a4), CC BY 4.0
+- Japanese Taxi by Polyfork (https://polyfork.dev/asset/japanese-taxi-2c83c4), CC BY 4.0
+- Police Patrol Car by Polyfork (https://polyfork.dev/asset/police-patrol-car-1ad7b3), CC BY 4.0
+- Low-Floor City Bus by Polyfork (https://polyfork.dev/asset/low-floor-city-bus-c64301), CC BY 4.0
+- Bus Stop Shelter by Polyfork (https://polyfork.dev/asset/bus-stop-shelter-60dc63), CC BY 4.0
+- Koban Police Box by Polyfork (https://polyfork.dev/asset/koban-police-box-28ab34), CC BY 4.0
+- Pedestrian Crossing Signal by Polyfork (https://polyfork.dev/asset/pedestrian-crossing-signal-a080b8), CC BY 4.0
+- Pedestrian Railing Run by Polyfork (https://polyfork.dev/asset/pedestrian-railing-run-461be6), CC BY 4.0
+- Granite Plaza Bench by Polyfork (https://polyfork.dev/asset/granite-plaza-bench-bd4b97), CC BY 4.0
+- Azalea Hedge Planter Run by Polyfork (https://polyfork.dev/asset/azalea-hedge-planter-run-cb5c3c), CC BY 4.0
+- Rooftop Billboard Frame by Polyfork (https://polyfork.dev/asset/rooftop-billboard-frame-a0acca), CC BY 4.0
+- Subway Sign Pillar by Polyfork (https://polyfork.dev/asset/subway-sign-pillar-e31182), CC BY 4.0
+- Road Direction Sign by Polyfork (https://polyfork.dev/asset/road-direction-sign-6ab3a7), CC BY 4.0
+- Hanging Lantern String by Polyfork (https://polyfork.dev/asset/hanging-lantern-string-00e560), CC BY 4.0
+- Station Building by Polyfork (https://polyfork.dev/asset/station-building-b1e156), CC BY 4.0
+- Broadcast Tower (Tokyo Tower) by Polyfork (https://polyfork.dev/asset/broadcast-tower-60f38d), CC BY 4.0
+
+Poly Haven textures (CC0, https://polyhaven.com/license), 1K diffuse downscaled to 512:
+- `realistic/concrete-pavement-diff-512.jpg` — Concrete Pavement 02 by Charlotte Baglioni (https://polyhaven.com/a/concrete_pavement_02), CC0
+- `realistic/gravel-concrete-diff-512.jpg` — Gravel Concrete 03 by Charlotte Baglioni (https://polyhaven.com/a/gravel_concrete_03), CC0
+
+## Procedural map techniques (2026-12-31)
+
+- jeantimex/tokyo (https://github.com/jeantimex/tokyo, MIT License, 189 stars at check):
+  techniques adapted in our own code (interior-mapped lit windows, lamp pools, road paint,
+  detail-tier streaming/culling). No source code copied; no PLATEAU / OpenStreetMap / GSI
+  data taken (that data keeps its own terms, per the repo's Attribution section).
+- hxtnv/citygen (https://github.com/hxtnv/citygen, MIT License): technique adapted in our
+  own code (seeded procedural placement, instanced buildings with a window shader).
+  No source code copied.
