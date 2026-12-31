@@ -1,10 +1,11 @@
 import { isAdminDeveloper, type SavedCoopPlayerSnapshot } from './config.ts';
 
-export type DeployableKind = 'mine' | 'turret' | 'healingTurret';
+export type DeployableKind = 'mine' | 'turret' | 'healingTurret' | 'barricade';
 
 export function sanitizeDeployableKind(raw: unknown): DeployableKind {
   if (raw === 'turret') return 'turret';
   if (raw === 'healingTurret') return 'healingTurret';
+  if (raw === 'barricade') return 'barricade';
   return 'mine';
 }
 

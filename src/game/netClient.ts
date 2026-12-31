@@ -65,6 +65,13 @@ const VALID_WEAPONS = new Set<string>([
   'chickengun',
   'vineboom',
   'jupiter2011',
+  'revolver',
+  'mp5',
+  'p90',
+  'scar',
+  'pump870',
+  'awm',
+  'minigun',
 ]);
 
 const VALID_ARMORS = new Set<string>([
@@ -91,7 +98,7 @@ const VALID_CAMOS = new Set<string>([
   'prismatic_gold',
 ]);
 
-const VALID_PICKUPS = new Set<string>(['medkit', 'rapid', 'instakill', 'double', 'nuke', 'ammo']);
+const VALID_PICKUPS = new Set<string>(['medkit', 'rapid', 'instakill', 'double', 'nuke', 'ammo', 'loot']);
 
 function loadSavedCallsign(): string {
   if (typeof window === 'undefined') return 'SWAT-1';
@@ -918,6 +925,8 @@ export class CoopNetClient {
             downed,
             walking: Boolean(s.walking),
             reloading: Boolean(s.reloading),
+            melee: Boolean(s.melee),
+            gender: s.gender === 'female' ? 'female' : 'male',
             kills,
             headshots,
             credits,
@@ -1321,6 +1330,7 @@ export class CoopNetClient {
           kind: sanitizeDeployableKind(msg.kind),
           x: clampNum(msg.x, -120, 120, 0),
           z: clampNum(msg.z, -120, 120, 0),
+          ry: clampNum(msg.ry, -Math.PI * 2, Math.PI * 2, 0),
           mapStage: stage,
         },
         senderId
@@ -1342,6 +1352,13 @@ export class CoopNetClient {
         },
         senderId
       );
+      return;
+    }
+
+    if (msg.type === 'deploy:repair') {
+      const cleanId = typeof msg.id === 'string' ? msg.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48) : '';
+      if (!cleanId) return;
+      this.hostBroadcast(room, { type: 'deploy:repair', fromId: senderId, id: cleanId, kind: 'barricade' }, senderId);
       return;
     }
 

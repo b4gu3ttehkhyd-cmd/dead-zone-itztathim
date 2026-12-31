@@ -67,10 +67,11 @@ function makeSnapshot(name: string, overrides?: Partial<SavedCoopPlayerSnapshot>
   };
 }
 
-test('sanitizeDeployableKind preserves healingTurret, turret, and mine', () => {
+test('sanitizeDeployableKind preserves healingTurret, turret, mine, and barricade', () => {
   assert.equal(sanitizeDeployableKind('healingTurret'), 'healingTurret');
   assert.equal(sanitizeDeployableKind('turret'), 'turret');
   assert.equal(sanitizeDeployableKind('mine'), 'mine');
+  assert.equal(sanitizeDeployableKind('barricade'), 'barricade');
   assert.equal(sanitizeDeployableKind('unknown'), 'mine');
   assert.equal(sanitizeDeployableKind(null), 'mine');
 });

@@ -11,6 +11,7 @@
         "@types/three": "^0.187.0",
         "@types/ws": "^8.18.2",
         "@vitejs/plugin-react": "^6.1.1",
+        "allweatherjs": "github:maxliebscher/AllWeatherJS#fcc75ac9be2605d47d7d13066182d4a1203cd855",
         "dotenv": "^17.2.3",
         "eslint": "^10.15.0",
         "express": "^4.21.2",
@@ -737,6 +738,8 @@
     "agent-base": ["agent-base@7.1.4", "", {}, "sha512-MnA+YT8fwfJPgBx3m60MNqakm30XOkyIoH1y6huTQvC0PwZG7ki8NacLBcrPbNoo8vEZy7Jpuk7+jMO+CUovTQ=="],
 
     "ajv": ["ajv@6.15.0", "", { "dependencies": { "fast-deep-equal": "^3.1.1", "fast-json-stable-stringify": "^2.0.0", "json-schema-traverse": "^0.4.1", "uri-js": "^4.2.2" } }, "sha512-fgFx7Hfoq60ytK2c7DhnF8jIvzYgOMxfugjLOSMHjLIPgenqa7S7oaagATUq99mV6IYvN2tRmC0wnTYX6iPbMw=="],
+
+    "allweatherjs": ["allweatherjs@github:maxliebscher/AllWeatherJS#fcc75ac", { "peerDependencies": { "three": ">=0.185.1 <0.189" } }, "maxliebscher-AllWeatherJS-fcc75ac", "sha512-NoQ+yRZSxLp2RrGnl6qweRNYfXq2CIY5n7ckZbtyI3EC4hrmRGU5cPDLYEMiftBRmsNg6YKBZJh5iOVsKcVbOg=="],
 
     "ansi-regex": ["ansi-regex@5.0.1", "", {}, "sha512-quJQXlTSUGL2LH9SUXo8VwsY4soanhgo6LNSm84E1LBcE8s3O0wpdiRzyR9z/ZZJMlMWv37qOOb9pdJlMUEKFQ=="],
 

@@ -58,18 +58,19 @@ export default defineConfig(({command}) => {
         includeManifestIcons: false,
         manifest: {
           id: basePath,
-          name: 'Google Docs',
-          short_name: 'Google Docs',
-          description: 'Create and edit documents online, for free.',
-          theme_color: '#2684fc',
-          background_color: '#ffffff',
+          name: 'Shibuya Fog — Tokyo Zombie Base Defense',
+          short_name: 'Shibuya Fog',
+          description: 'Foggy Tokyo zombie base defense, up to 4-player co-op. Phone, Chromebook and PC Max modes.',
+          theme_color: '#0b1020',
+          background_color: '#0b1020',
           display: 'standalone',
-          orientation: 'any',
+          display_override: ['fullscreen', 'standalone'],
+          orientation: 'landscape',
           start_url: isGitHubPages
             ? basePath
             : `${basePath}document/d/1q8X9vK2mN7pL4rT6wZ0yB3cF5hJ8kM1nP/edit`,
           scope: basePath,
-          categories: ['productivity'],
+          categories: ['games'],
           icons: [
             {
               src: `${basePath}pwa-192x192.png`,

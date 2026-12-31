@@ -374,6 +374,7 @@ const WEAPON_CLASS_TAG: Record<WeaponId, string> = {
   chickengun: 'CLUCK CANNON',
   jupiter2011: 'PLANETARY',
   vineboom: 'SONIC MEME',
+  revolver: 'REVOLVER', mp5: 'SMG', p90: 'PDW', scar: 'ASSAULT', pump870: 'PUMP SHOTGUN', awm: 'BOLT SNIPER', minigun: 'MINIGUN',
 };
 
 const CAMO_RARITY_STYLE: Record<CamoRarity, string> = {
@@ -2760,7 +2761,7 @@ const ModalsInner: React.FC<ModalsProps> = ({
             </div>
 
             {/* Quick Supplies & Deployables Bar */}
-            <div className="mt-3 grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-6">
+            <div className="mt-3 grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-7">
               {(
                 [
                   {
@@ -2809,6 +2810,15 @@ const ModalsInner: React.FC<ModalsProps> = ({
                     tone: 'text-[#e4e1d6]',
                   },
                   {
+                    k: 'barricade' as const,
+                    label: 'BARRICADE (TEAM PTS)',
+                    sub: `${hud.barricadesOwned + hud.barricadesPlaced}/6 total [O] • ${hud.teamPoints} team pts`,
+                    cost: 400,
+                    disabled: hud.barricadesOwned + hud.barricadesPlaced >= 6,
+                    icon: Shield,
+                    tone: 'text-amber-300',
+                  },
+                  {
                     k: 'healingTurret' as const,
                     label: 'HEALING TURRET',
                     sub: `${hud.healingTurretsOwned + hud.healingTurretsPlaced}/2 total [M]`,
@@ -2820,7 +2830,7 @@ const ModalsInner: React.FC<ModalsProps> = ({
                 ] as const
               ).map((item) => {
                 const Icon = item.icon;
-                const canAfford = hud.credits >= item.cost;
+                const canAfford = item.k === 'barricade' ? hud.teamPoints >= item.cost : hud.credits >= item.cost;
                 return (
                   <button
                     key={item.k}
@@ -2846,7 +2856,7 @@ const ModalsInner: React.FC<ModalsProps> = ({
                         item.disabled ? 'text-[#89bba3]' : canAfford ? 'text-[#e4e1d6]' : 'text-[#c95656]/75'
                       }`}
                     >
-                      {item.disabled ? 'FULL' : `$${item.cost.toLocaleString()}`}
+                      {item.disabled ? 'FULL' : item.k === 'barricade' ? `${item.cost} TEAM` : `$${item.cost.toLocaleString()}`}
                     </div>
                   </button>
                 );
@@ -4926,7 +4936,7 @@ const ModalsInner: React.FC<ModalsProps> = ({
                     <div><span className="font-mono font-bold text-[#c95656]">LMB or F / RMB or C</span> — Fire (Hold Railgun) / Aim (ADS)</div>
                     <div><span className="font-mono font-bold text-[#c95656]">1–9, 0 / Scroll</span> — Switch Equipped Hotbar Weapons</div>
                     <div><span className="font-mono font-bold text-[#c95656]">` (Backtick)</span> — Weapon Inventory (Equip, Unequip &amp; Reorder Hotkeys)</div>
-                    <div><span className="font-mono font-bold text-[#c95656]">Q / X / Z / G / V</span> — Ability / EMP / Shove / Frag / C4 Mine</div>
+                    <div><span className="font-mono font-bold text-[#c95656]">Q / X / Z / G / V / O</span> — Ability / EMP / Katana / Frag / C4 Mine / Barricade</div>
                     <div><span className="font-mono font-bold text-[#c95656]">R / B / N / Tab</span> — Reload / Armory / Squad / Tactical Map</div>
                     <div><span className="font-mono font-bold text-[#c95656]">E / U / Y / H</span> — Interact / Upgrade / Mystery Box / Revive</div>
                     <div><span className="font-mono font-bold text-[#c95656]">J / M / L / I</span> — Auto-Turret / Heal Bot / Flashlight / Inspect</div>
@@ -4975,6 +4985,72 @@ const ModalsInner: React.FC<ModalsProps> = ({
                   >
                     {hud.dynamicLights ? 'ON' : 'OFF'}
                   </button>
+                </div>
+
+                {/* Theme: Cartoon Light (KayKit) vs Realistic PC Max */}
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border border-[rgba(188,198,194,0.20)] bg-[#11171b] px-3.5 py-2">
+                  <div>
+                    <div className="font-mono text-[10px] font-bold tracking-[0.1em] text-[#e4e1d6] uppercase">
+                      Theme — {hud.realisticActive ? 'Realistic active' : 'Cartoon Light active'}
+                    </div>
+                    <div className="font-mono text-[10px] text-[#e4e1d6]/60">
+                      Cartoon: KayKit adventurer players, low-poly Tokyo, Chromebook smooth. Realistic: black tactical soldier players (male/female below), Poly Haven props/asphalt, bloom + wet reflections + shadows. Switch anytime, same co-op game. Credits: Polyfork Tokyo (CC BY 4.0), Kenney/KayKit/Quaternius/Mint/Poly Haven (CC0), RETROFLESHED Arsenal guns, AllWeatherJS (MIT), Three.js (MIT). Full credits in assets/tokyo/CREDITS.md.
+                    </div>
+                  </div>
+                  <div className="flex gap-1.5">
+                    {(['auto', 'cartoon', 'realistic'] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => engine.setThemeMode(mode)}
+                        className={`cursor-pointer border px-3 py-1.5 font-mono text-[10px] font-bold tracking-[0.1em] uppercase transition ${
+                          hud.themeMode === mode
+                            ? 'border-[#4c7c66] bg-[#4c7c66]/15 text-[#b4d1c2]'
+                            : 'border-[rgba(188,198,194,0.20)] bg-[#0a0e11] text-[#e4e1d6]/55 hover:border-[#9e2222] hover:text-[#e4e1d6]'
+                        }`}
+                      >
+                        {mode === 'cartoon' ? 'Cartoon' : mode}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Realistic player gender */}
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border border-[rgba(188,198,194,0.20)] bg-[#11171b] px-3.5 py-2">
+                  <div className="font-mono text-[10px] font-bold tracking-[0.1em] text-[#e4e1d6] uppercase">Black Tactical Soldier — {hud.playerGender}</div>
+                  <div className="flex gap-1.5">
+                    {(['male', 'female'] as const).map((g) => (
+                      <button key={g} type="button" onClick={() => engine.setPlayerGender(g)}
+                        className={`cursor-pointer border px-3 py-1.5 font-mono text-[10px] font-bold tracking-[0.1em] uppercase transition ${hud.playerGender === g ? 'border-[#4c7c66] bg-[#4c7c66]/15 text-[#b4d1c2]' : 'border-[rgba(188,198,194,0.20)] bg-[#0a0e11] text-[#e4e1d6]/55'}`}>{g}</button>
+                    ))}
+                  </div>
+                </div>
+                {/* Graphics mode: Chromebook vs PC Max */}
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border border-[rgba(188,198,194,0.20)] bg-[#11171b] px-3.5 py-2">
+                  <div>
+                    <div className="font-mono text-[10px] font-bold tracking-[0.1em] text-[#e4e1d6] uppercase">
+                      Graphics Mode — {hud.pcMaxActive ? 'PC Max active' : 'Chromebook mode'}
+                    </div>
+                    <div className="font-mono text-[10px] text-[#e4e1d6]/60">
+                      PC Max: neon bloom, wet street reflections, dynamic soft shadows, denser props, more zombies, longer draw distance. Antialias applies after reload.
+                    </div>
+                  </div>
+                  <div className="flex gap-1.5">
+                    {(['auto', 'chromebook', 'pcmax'] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => engine.setGraphicsMode(mode)}
+                        className={`cursor-pointer border px-3 py-1.5 font-mono text-[10px] font-bold tracking-[0.1em] uppercase transition ${
+                          hud.graphicsMode === mode
+                            ? 'border-[#4c7c66] bg-[#4c7c66]/15 text-[#b4d1c2]'
+                            : 'border-[rgba(188,198,194,0.20)] bg-[#0a0e11] text-[#e4e1d6]/55 hover:border-[#9e2222] hover:text-[#e4e1d6]'
+                        }`}
+                      >
+                        {mode === 'pcmax' ? 'PC Max' : mode}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 {/* UI & Menu Size Customizer */}

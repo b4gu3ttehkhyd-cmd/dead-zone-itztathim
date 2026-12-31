@@ -81,6 +81,8 @@ export interface RemotePlayerNetState {
   downed: boolean;
   walking: boolean;
   reloading: boolean;
+  melee?: boolean;
+  gender?: 'male' | 'female';
   kills: number;
   headshots?: number;
   credits?: number;
@@ -117,7 +119,7 @@ export interface NetDoorSnap {
 
 export interface NetPickupSnap {
   id: number;
-  t: 'medkit' | 'rapid' | 'instakill' | 'double' | 'nuke' | 'ammo';
+  t: 'medkit' | 'rapid' | 'instakill' | 'double' | 'nuke' | 'ammo' | 'loot';
   x: number;
   z: number;
 }
@@ -138,6 +140,17 @@ export interface NetMineSnap {
   ownerId: string;
   x: number;
   z: number;
+  mapStage: MapStage;
+}
+
+export interface NetBarricadeSnap {
+  id: string;
+  ownerId: string;
+  x: number;
+  z: number;
+  ry: number;
+  hp: number;
+  maxHp: number;
   mapStage: MapStage;
 }
 
@@ -164,6 +177,9 @@ export interface WorldSnapshotPayload {
   turrets?: NetTurretSnap[];
   mines?: NetMineSnap[];
   healingTurrets?: NetHealingTurretSnap[];
+  barricades?: NetBarricadeSnap[];
+  teamPoints?: number;
+  weather?: { kind: 'clear'|'fog'|'rain'|'storm'|'snow'; seed: number; intensity: number; windX: number; windZ: number; startedAtWave: number };
   timeFrozen?: boolean;
   randomEvent?: RandomEventState | null;
   teamGameOver: boolean;
@@ -215,7 +231,7 @@ export type AdminPlayerGiftPayload =
   | { kind: 'one_hit_kill'; enabled: boolean }
   | { kind: 'heal_revive' }
   | { kind: 'max_gear' }
-  | { kind: 'powerup'; powerup: NetPickupSnap['t'] }
+  | { kind: 'powerup'; powerup: Exclude<NetPickupSnap['t'], 'loot'> }
   | { kind: 'godlike_bundle' }
   | { kind: 'revoke_powers' };
 
@@ -273,8 +289,9 @@ export type ClientToServerMsg =
   | { type: 'admin:grant_player'; targetId: string; gift: AdminPlayerGiftPayload }
   | { type: 'admin:world_action'; action: AdminWorldActionPayload }
   | { type: 'coop:time_freeze'; duration: number }
-  | { type: 'deploy:placed'; id?: string; kind: 'mine' | 'turret' | 'healingTurret'; x: number; z: number; mapStage: MapStage }
-  | { type: 'deploy:removed'; id: string; kind: 'mine' | 'turret' | 'healingTurret' }
+  | { type: 'deploy:placed'; id?: string; kind: 'mine' | 'turret' | 'healingTurret' | 'barricade'; x: number; z: number; ry?: number; mapStage: MapStage }
+  | { type: 'deploy:removed'; id: string; kind: 'mine' | 'turret' | 'healingTurret' | 'barricade' }
+  | { type: 'deploy:repair'; id: string; kind: 'barricade' }
   | { type: 'objective:claim'; wave: number }
   | { type: 'coop:ammo_bought'; buyerName: string }
   | {
@@ -362,8 +379,9 @@ export type ServerToClientMsg =
   | { type: 'admin:grant_player'; fromName: string; gift: AdminPlayerGiftPayload }
   | { type: 'admin:world_action'; fromName: string; action: AdminWorldActionPayload }
   | { type: 'coop:time_freeze'; fromId: string; fromName: string; duration: number }
-  | { type: 'deploy:placed'; fromId: string; id?: string; kind: 'mine' | 'turret' | 'healingTurret'; x: number; z: number; mapStage: MapStage }
-  | { type: 'deploy:removed'; fromId: string; id: string; kind: 'mine' | 'turret' | 'healingTurret' }
+  | { type: 'deploy:placed'; fromId: string; id?: string; kind: 'mine' | 'turret' | 'healingTurret' | 'barricade'; x: number; z: number; ry?: number; mapStage: MapStage }
+  | { type: 'deploy:removed'; fromId: string; id: string; kind: 'mine' | 'turret' | 'healingTurret' | 'barricade' }
+  | { type: 'deploy:repair'; fromId: string; id: string; kind: 'barricade' }
   | { type: 'coop:ammo_share'; fromId: string; buyerName: string }
   | {
       type: 'combat:team_credit';

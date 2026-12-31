@@ -65,10 +65,10 @@ test('player, admin, and squadmate operator specs have valid 12x12 tactical viso
   assert.equal(OPERATOR_VISUAL_SPECS.player.wireHex, 0x9e2222);
 });
 
-test('all 15 weapons (including comedy & meme arsenal) have unique hotkeys and complete theme profiles', () => {
+test('all 22 weapons (including comedy & meme arsenal) have unique hotkeys and complete theme profiles', () => {
   const res = validateWeaponThemeProfiles(WEAPON_ORDER);
   assert.equal(res.valid, true, `Weapon profiles failed: ${res.errors.join(', ')}`);
-  assert.equal(WEAPON_ORDER.length, 15);
+  assert.equal(WEAPON_ORDER.length, 22);
   assert.equal(Object.keys(WEAPON_THEME_PROFILES).length, WEAPON_ORDER.length);
   const keyNums = new Set(WEAPON_ORDER.map((id) => WEAPONS[id].keyNum));
   assert.equal(keyNums.size, WEAPON_ORDER.length, 'Every weapon must have a unique hotkey label');
@@ -285,7 +285,7 @@ test('every sector theme maintains distinct non-empty simulation identity', () =
 
 test('MAP_NAMES, ZOMBIE_TYPES, and flight control copy reflect Realistic Horror Locations, Undead/Stalkers, and [T] descent', () => {
   const expectedMapNames = [
-    'Ward 04 — Abandoned Corridor',
+    'Shibuya Fog — Tokyo Base Defense',
     'Blackout Containment Wing',
     'St. Jude Quarantine Morgue',
     'Ashfall Boiler Basement',
