@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Shibuya Fog 渋谷霧 — Tokyo Zombie Base Defense</title>
+<meta name="description" content="Foggy neon Tokyo zombie base defense. Barricades, turrets, katana, 17 realistic guns, rain puddles, up to 4-player co-op.">
+<meta name="theme-color" content="#0b0e1a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;overflow:hidden;background:#0b0e1a;color:#eef2ff;font-family:"Segoe UI",system-ui,-apple-system,sans-serif}
+  #game{position:fixed;inset:0}
+  canvas{display:block}
+  .hidden{display:none!important}
+  /* ---------- menu ---------- */
+  #menu{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;
+    background:radial-gradient(ellipse at 50% 120%,rgba(255,45,120,.35),transparent 60%),
+               radial-gradient(ellipse at 80% -10%,rgba(0,229,255,.28),transparent 55%),
+               linear-gradient(180deg,rgba(5,8,20,.55),rgba(5,8,20,.88))}
+  .panel{width:min(560px,94vw);max-height:94dvh;overflow:auto;padding:26px 28px;border-radius:18px;
+    background:rgba(10,14,30,.82);border:1px solid rgba(0,229,255,.35);box-shadow:0 0 44px rgba(255,45,120,.35),inset 0 0 60px rgba(0,229,255,.06);backdrop-filter:blur(8px)}
+  h1{margin:0;font-size:44px;letter-spacing:2px;line-height:1.02;
+    background:linear-gradient(90deg,#ff2d78,#ff9a3d,#00e5ff);-webkit-background-clip:text;background-clip:text;color:transparent;
+    filter:drop-shadow(0 0 12px rgba(255,45,120,.55))}
+  h1 .jp{font-size:30px}
+  .sub{color:#a9b8e8;margin:6px 0 16px;font-size:14px}
+  label{font-size:12px;text-transform:uppercase;letter-spacing:1.5px;color:#8fd8ff;display:block;margin:12px 0 5px}
+  input,select{width:100%;padding:11px 12px;border-radius:10px;border:1px solid #2b3a6b;background:#0d1330;color:#eef2ff;font-size:16px}
+  .row{display:flex;gap:10px}.row>*{flex:1}
+  button{cursor:pointer;border:0;border-radius:12px;padding:13px 16px;font-size:16px;font-weight:700;color:#fff;
+    background:linear-gradient(90deg,#ff2d78,#ff6a3d);box-shadow:0 4px 18px rgba(255,45,120,.45)}
+  button.alt{background:linear-gradient(90deg,#0e7490,#00b8d9);box-shadow:0 4px 18px rgba(0,229,255,.35)}
+  button.ghost{background:#16204a;box-shadow:none;border:1px solid #2b3a6b}
+  button:active{transform:translateY(1px)}
+  #menuStatus{min-height:20px;color:#ffd166;font-size:14px;margin-top:10px}
+  .small{font-size:12px;color:#8a97c4;line-height:1.55}
+  .seg{display:flex;gap:6px}
+  .seg button{flex:1;padding:9px 4px;font-size:13px;background:#16204a;box-shadow:none;border:1px solid #2b3a6b}
+  .seg button.on{background:linear-gradient(90deg,#ff2d78,#ff6a3d);border-color:transparent}
+  /* ---------- HUD ---------- */
+  #hud{position:fixed;inset:0;z-index:10;pointer-events:none;font-weight:600}
+  #cross{position:absolute;left:50%;top:50%;width:22px;height:22px;transform:translate(-50%,-50%)}
+  #cross:before,#cross:after{content:"";position:absolute;background:rgba(255,255,255,.92);box-shadow:0 0 4px #00e5ff}
+  #cross:before{left:50%;top:0;width:2px;height:100%;transform:translateX(-50%)}
+  #cross:after{top:50%;left:0;height:2px;width:100%;transform:translateY(-50%)}
+  #hitmark{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(45deg);width:26px;height:26px;opacity:0}
+  #hitmark:before,#hitmark:after{content:"";position:absolute;background:#ffd166}
+  #hitmark:before{left:50%;top:0;width:3px;height:100%;transform:translateX(-50%)}
+  #hitmark:after{top:50%;left:0;height:3px;width:100%;transform:translateY(-50%)}
+  .card{position:absolute;background:rgba(8,12,28,.62);border:1px solid rgba(0,229,255,.35);border-radius:12px;padding:9px 13px;backdrop-filter:blur(4px)}
+  #stats{left:14px;bottom:14px;min-width:210px}
+  #hpbar{height:12px;border-radius:6px;background:#26305c;overflow:hidden;margin:5px 0}
+  #hpfill{height:100%;width:100%;background:linear-gradient(90deg,#2ee66b,#a6ff6b);transition:width .2s}
+  #waveCard{left:50%;top:12px;transform:translateX(-50%);text-align:center;font-size:18px}
+  #waveCard .wx{font-size:13px;color:#8fd8ff}
+  #ammoCard{right:14px;bottom:14px;text-align:right}
+  #ammoBig{font-size:34px;line-height:1}
+  #ptsCard{right:14px;top:12px;text-align:right;font-size:15px}
+  #ptsCard b{color:#ffd166}
+  #banner{position:absolute;left:50%;top:24%;transform:translate(-50%,-50%);font-size:min(54px,9vw);letter-spacing:3px;text-align:center;
+    color:#fff;text-shadow:0 0 22px #ff2d78,0 0 44px #00e5ff;opacity:0;transition:opacity .4s;white-space:nowrap}
+  #toast{position:absolute;left:50%;bottom:19%;transform:translateX(-50%);background:rgba(8,12,28,.8);border:1px solid #ff2d78;
+    padding:9px 16px;border-radius:10px;opacity:0;transition:opacity .3s;font-size:15px;white-space:nowrap}
+  #vignette{position:absolute;inset:0;box-shadow:inset 0 0 140px rgba(255,0,40,.85);opacity:0;transition:opacity .25s}
+  #minimap{left:14px;top:12px;padding:6px}
+  #roomTag{left:14px;top:148px;font-size:13px;color:#8fd8ff}
+  /* ---------- shop / pause ---------- */
+  .overlay{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;background:rgba(4,6,16,.72)}
+  .shopGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:9px;margin:12px 0}
+  .shopItem{background:#101a42;border:1px solid #2b3a6b;border-radius:12px;padding:10px;text-align:left;color:#eef2ff;font-size:14px}
+  .shopItem b{display:block;font-size:15px}
+  .shopItem .cost{color:#ffd166}
+  .shopItem.owned{border-color:#2ee66b}
+  .shopItem.equipped{background:linear-gradient(135deg,#3b1150,#123);border-color:#ff2d78}
+  .shopItem:disabled{opacity:.45}
+  /* ---------- touch ---------- */
+  #touch{position:fixed;inset:0;z-index:15;pointer-events:none}
+  #joy{position:absolute;left:26px;bottom:96px;width:128px;height:128px;border-radius:50%;border:2px solid rgba(255,255,255,.35);
+    background:rgba(255,255,255,.07);pointer-events:auto;touch-action:none}
+  #joyKnob{position:absolute;left:50%;top:50%;width:54px;height:54px;border-radius:50%;background:rgba(255,255,255,.35);transform:translate(-50%,-50%)}
+  .tbtn{position:absolute;pointer-events:auto;touch-action:none;width:66px;height:66px;border-radius:50%;font-size:12px;padding:0;
+    background:rgba(22,32,74,.72);border:1px solid rgba(0,229,255,.5);box-shadow:none}
+  .tbtn.big{width:88px;height:88px;font-size:15px;background:rgba(255,45,120,.55)}
+  #btnFire{right:26px;bottom:96px}#btnAds{right:126px;bottom:86px}#btnJump{right:36px;bottom:202px}
+  #btnKatana{right:128px;bottom:172px}#btnReload{right:210px;bottom:96px}#btnWall{right:210px;bottom:182px}
+  #btnTurret{right:36px;bottom:292px}#btnUse{right:128px;bottom:262px}#btnShop{right:16px;top:86px;width:56px;height:56px}
+  @media (max-width:700px){h1{font-size:34px}.panel{padding:18px}#stats{min-width:150px;bottom:238px}#ammoCard{bottom:238px}#minimap{display:none}#roomTag{top:12px}}
+</style>
+</head>
+<body>
+<div id="game"></div>
+
+<div id="hud" class="hidden">
+  <div id="vignette"></div><div id="cross"></div><div id="hitmark"></div>
+  <div class="card" id="minimap"><canvas id="mapCanvas" width="118" height="118"></canvas></div>
+  <div class="card hidden" id="roomTag"></div>
+  <div class="card" id="waveCard"><div id="waveText">Wave 1</div><div class="wx" id="wxText"></div></div>
+  <div class="card" id="ptsCard"><div>Points <b id="pts">0</b></div><div>Team <b id="teamPts">0</b></div>
+    <div style="font-size:13px;color:#a9b8e8">🧱 <span id="kits">1</span> · 🗼 <span id="turrets">0</span></div></div>
+  <div class="card" id="stats"><div>❤️ <span id="hpText">100</span></div><div id="hpbar"><div id="hpfill"></div></div>
+    <div style="font-size:13px;color:#a9b8e8" id="hint">WASD move · Shift sprint · Z katana · O barricade · T turret · B shop</div></div>
+  <div class="card" id="ammoCard"><div id="gunName">Glock 17</div><div id="ammoBig">17</div><div style="color:#a9b8e8">reserve <span id="reserve">102</span> · R reload</div></div>
+  <div id="banner"></div><div id="toast"></div>
+</div>
+
+<div id="touch" class="hidden">
+  <div id="joy"><div id="joyKnob"></div></div>
+  <button class="tbtn big" id="btnFire">FIRE</button>
+  <button class="tbtn" id="btnAds">ADS</button>
+  <button class="tbtn" id="btnJump">JUMP</button>
+  <button class="tbtn" id="btnKatana">KATANA</button>
+  <button class="tbtn" id="btnReload">RELOAD</button>
+  <button class="tbtn" id="btnWall">WALL</button>
+  <button class="tbtn" id="btnTurret">TURRET</button>
+  <button class="tbtn" id="btnUse">USE</button>
+  <button class="tbtn" id="btnShop">SHOP</button>
+</div>
+
+<div id="menu">
+  <div class="panel">
+    <h1>SHIBUYA FOG <span class="jp">渋谷霧</span></h1>
+    <div class="sub">Foggy neon Tokyo · zombie base defense · barricades, turrets, katana, rain puddles · up to 4-player co-op</div>
+    <label>Your name</label>
+    <input id="nameInput" maxlength="18" placeholder="Survivor" autocomplete="off">
+    <div class="row">
+      <div><label>Theme</label><div class="seg" id="themeSeg">
+        <button data-v="auto">Auto</button><button data-v="cartoon">Cartoon</button><button data-v="realistic">Realistic</button></div></div>
+      <div><label>Graphics</label><div class="seg" id="gfxSeg">
+        <button data-v="auto">Auto</button><button data-v="chromebook">Chromebook</button><button data-v="pcmax">PC Max</button></div></div>
+    </div>
+    <div class="row">
+      <div><label>Soldier (realistic)</label><div class="seg" id="genderSeg">
+        <button data-v="male">Male</button><button data-v="female">Female</button></div></div>
+      <div><label>Weather</label>
+        <select id="weatherSel"><option value="auto">Auto per wave</option><option>clear</option><option>fog</option>
+        <option>rain</option><option>storm</option><option>snow</option></select></div>
+    </div>
+    <label>Play</label>
+    <div class="row">
+      <button id="soloBtn">▶ Solo</button>
+      <button id="hostBtn" class="alt">Host co-op</button>
+    </div>
+    <label>Join with room code</label>
+    <div class="row">
+      <input id="codeInput" maxlength="5" placeholder="ABC12" style="text-transform:uppercase;text-align:center;letter-spacing:4px">
+      <button id="joinBtn" class="alt" style="flex:0 0 38%">Join</button>
+    </div>
+    <div id="menuStatus"></div>
+    <p class="small">Defend the scramble crossing. Earn points per hit/kill, loot the shops between waves,
+      spend team points on barricade &amp; turret kits (B = shop). Z = katana, O = barricade, T = turret, F = repair/pack up.
+      Chromebook mode culls fog-hidden zombies; PC Max adds bloom, shadows and reflective puddles.</p>
+    <p class="small">Built from open repos/packs: Three.js, Polyfork Tokyo (CC BY 4.0), Kenney &amp; KayKit &amp; Quaternius (CC0),
+      Mint black tactical soldiers (CC0), RETROFLESHED Arsenal guns, AllWeatherJS (MIT), Claude-of-Duty (MIT) FPS reference. Co-op is clean-room code following the same room-code pattern as Dead Zone 3D — zero Dead Zone code copied.</p>
+  </div>
+</div>
+
+<div id="shop" class="overlay hidden"><div class="panel" style="width:min(760px,96vw)">
+  <h1 style="font-size:30px">Armory <span class="jp">武器屋</span></h1>
+  <div class="sub" id="shopPts"></div>
+  <div class="shopGrid" id="shopGrid"></div>
+  <div class="row">
+    <button id="buyAmmo" class="alt">Ammo refill · 250</button>
+    <button id="buyHealth" class="alt">Heal · 300</button>
+    <button id="buyBarricade">🧱 Barricade kit · 400 team</button>
+    <button id="buyTurret">🗼 Turret kit · 900 team</button>
+  </div>
+  <div class="row" style="margin-top:10px"><button id="closeShop" class="ghost">Close (B)</button></div>
+</div></div>
+
+<div id="pause" class="overlay hidden"><div class="panel" style="text-align:center">
+  <h1 style="font-size:32px" id="pauseTitle">Paused</h1>
+  <p class="sub" id="pauseSub"></p>
+  <div class="row"><button id="resumeBtn">▶ Resume</button><button id="quitBtn" class="ghost">Quit to menu</button></div>
+</div></div>
+
+<script type="module" src="game.js"></script>
+</body>
+</html>

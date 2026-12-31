@@ -1,0 +1,19 @@
+{
+  "name": "Shibuya Fog — Tokyo Zombie Base Defense",
+  "short_name": "Shibuya Fog",
+  "description": "Foggy neon Tokyo zombie base defense, up to 4-player co-op.",
+  "start_url": ".",
+  "scope": ".",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0b0e1a",
+  "theme_color": "#0b0e1a",
+  "icons": [
+    {
+      "src": "assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
