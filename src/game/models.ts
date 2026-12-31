@@ -98,6 +98,12 @@ export interface TurretRig {
   statusLed: THREE.Mesh;
 }
 
+export interface BarricadeRig {
+  group: THREE.Group;
+  hpBarFill: THREE.Mesh;
+  hpBarGroup: THREE.Group;
+}
+
 export interface HealingTurretRig {
   group: THREE.Group;
   head: THREE.Group;
@@ -2368,6 +2374,15 @@ export function buildWeaponViewmodel(weaponId: WeaponId, includeSight = true, ca
       muzzleZ = -0.82;
       break;
     }
+    default: {
+      // Generic fallback while GLB viewmodel lazy-loads (new Arsenal guns)
+      g.add(box(0.045, 0.07, 0.55, camo.primary, 0, 0, -0.18));
+      g.add(cyl(0.014, 0.014, 0.3, 10, steelBarrelMat, 0, 0.025, -0.55));
+      g.add(box(0.04, 0.13, 0.05, gripMat, 0, -0.09, 0.02));
+      muzzleZ = -0.7;
+      adsOffset.set(0, -0.08, -0.25);
+      break;
+    }
   }
 
   // Strip wireframe cages, add subtle field-worn cloth tape on grips, and bake static gunsmith meshes by material for zero-lag high detail
@@ -2518,6 +2533,13 @@ const WEAPON_SKIN_ANCHORS: Record<WeaponId, WeaponSkinAnchor> = {
   chickengun: { halfW: 0.052, bodyY: 0.004, midZ: -0.12, barrelZ: -0.4, muzzleZ: -0.74, spanZ: 0.36, scale: 1.0 },
   vineboom: { halfW: 0.062, bodyY: 0.004, midZ: -0.14, barrelZ: -0.48, muzzleZ: -0.72, spanZ: 0.4, scale: 1.06 },
   jupiter2011: { halfW: 0.064, bodyY: 0.008, midZ: -0.14, barrelZ: -0.5, muzzleZ: -0.78, spanZ: 0.42, scale: 1.08 },
+  revolver: { halfW: 0.03, bodyY: 0.004, midZ: -0.07, barrelZ: -0.18, muzzleZ: -0.27, spanZ: 0.2, scale: 0.74 },
+  mp5: { halfW: 0.038, bodyY: 0.004, midZ: -0.1, barrelZ: -0.32, muzzleZ: -0.5, spanZ: 0.3, scale: 0.9 },
+  p90: { halfW: 0.04, bodyY: 0.0, midZ: -0.08, barrelZ: -0.2, muzzleZ: -0.36, spanZ: 0.26, scale: 0.9 },
+  scar: { halfW: 0.044, bodyY: 0.0, midZ: -0.14, barrelZ: -0.44, muzzleZ: -0.8, spanZ: 0.38, scale: 1.04 },
+  pump870: { halfW: 0.038, bodyY: -0.004, midZ: -0.14, barrelZ: -0.46, muzzleZ: -0.76, spanZ: 0.36, scale: 0.96 },
+  awm: { halfW: 0.046, bodyY: 0.004, midZ: -0.16, barrelZ: -0.56, muzzleZ: -0.94, spanZ: 0.44, scale: 1.08 },
+  minigun: { halfW: 0.07, bodyY: -0.01, midZ: -0.14, barrelZ: -0.46, muzzleZ: -0.8, spanZ: 0.4, scale: 1.1 },
 };
 
 function createSkinEnergyShader(
@@ -4532,7 +4554,7 @@ function bakeRigidBoneStaticMeshes(
   return entries;
 }
 
-export function createPickupModel(type: 'medkit' | 'rapid' | 'instakill' | 'double' | 'nuke' | 'ammo'): THREE.Group {
+export function createPickupModel(type: 'medkit' | 'rapid' | 'instakill' | 'double' | 'nuke' | 'ammo' | 'loot'): THREE.Group {
   const g = new THREE.Group();
   switch (type) {
     case 'medkit':
@@ -4575,6 +4597,12 @@ export function createPickupModel(type: 'medkit' | 'rapid' | 'instakill' | 'doub
       g.add(body, nose, createBloomHalo(BLOOM_TEXTURES.amber, 1.7, 0.65));
       break;
     }
+    case 'loot':
+      // Fallback crate; engine swaps in Kenney cardboardBoxClosed GLB (CC0) when it loads.
+      g.add(box(0.72, 0.52, 0.72, getSharedMat('pk:loot', () => new THREE.MeshStandardMaterial({ color: 0x9a7b4f, roughness: 0.9 }))));
+      g.add(box(0.74, 0.08, 0.74, darkMetalMat, 0, 0.24, 0));
+      g.add(createBloomHalo(BLOOM_TEXTURES.amber, 1.4, 0.5));
+      break;
     case 'ammo':
       g.add(box(0.76, 0.44, 0.48, oliveDrabMat));
       g.add(box(0.78, 0.09, 0.5, brassMat, 0, 0.18, 0));
@@ -4688,6 +4716,34 @@ export function createTurretMesh(isGhost = false): TurretRig {
   group.add(head);
 
   return { group, head, muzzleFlash, statusLed };
+}
+
+export function createBarricadeMesh(isGhost = false): BarricadeRig {
+  const group = new THREE.Group();
+  const ghostMat = isGhost ? new THREE.MeshBasicMaterial({ color: 0x4c7c66, transparent: true, opacity: 0.5 }) : null;
+  const woodMat = isGhost ? ghostMat! : getSharedMat('mat:barricade_wood', () => new THREE.MeshStandardMaterial({ color: 0x7a5a38, roughness: 0.92 }));
+  const darkWoodMat = isGhost ? ghostMat! : getSharedMat('mat:barricade_dark', () => new THREE.MeshStandardMaterial({ color: 0x54402a, roughness: 0.95 }));
+  const steelMat = isGhost ? ghostMat! : getSharedMat('mat:barricade_steel', () => new THREE.MeshStandardMaterial({ color: 0x3a4147, roughness: 0.55, metalness: 0.7 }));
+  // Plank wall 2.4m wide, 1.5m tall (clone of door/turret primitive style; no external model needed)
+  for (let i = 0; i < 4; i++) {
+    const plank = box(2.4, 0.3, 0.12, i % 2 ? darkWoodMat : woodMat, 0, 0.28 + i * 0.34, 0);
+    plank.rotation.z = (i % 2 ? -1 : 1) * 0.02;
+    group.add(plank);
+  }
+  for (const sx of [-1.05, 0, 1.05]) group.add(box(0.16, 1.55, 0.18, steelMat, sx, 0.78, -0.08));
+  const braceL = box(0.12, 1.7, 0.1, darkWoodMat, -0.85, 0.7, 0.34);
+  braceL.rotation.x = 0.62;
+  const braceR = box(0.12, 1.7, 0.1, darkWoodMat, 0.85, 0.7, 0.34);
+  braceR.rotation.x = 0.62;
+  group.add(braceL, braceR);
+  const hpBarGroup = new THREE.Group();
+  hpBarGroup.position.set(0, 1.78, 0);
+  const hpBg = box(1.24, 0.1, 0.02, steelMat);
+  const hpFill = new THREE.Mesh(geoBox(1.16, 0.065, 0.025), new THREE.MeshBasicMaterial({ color: 0xf59e0b }));
+  hpFill.position.set(0, 0, 0.005);
+  hpBarGroup.add(hpBg, hpFill);
+  group.add(hpBarGroup);
+  return { group, hpBarFill: hpFill, hpBarGroup };
 }
 
 export function createHealingTurretMesh(isGhost = false): HealingTurretRig {

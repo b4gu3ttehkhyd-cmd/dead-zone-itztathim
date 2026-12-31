@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { MapStage } from './config';
 import {
   AABB3D,
@@ -2176,6 +2177,55 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       g1.add(dash);
     }
 
+    // Tokyo GLB props from free packs (Polyfork CC BY 4.0, KayKit CC0; credits in public/assets/tokyo/CREDITS.md)
+    // Glue only: async load, place, no shadows. Collision stays with existing enterable shells.
+    {
+      const loader = new GLTFLoader();
+      const base = `${import.meta.env.BASE_URL || '/'}assets/tokyo/`;
+      const props: Array<[string, number, number, number, number]> = [
+        ['kabukicho-ichibangai-neon-gate-0d3289.glb', -4, 0, -44, 0],
+        ['illuminated-sign-column-e01dcf.glb', 10, 0, -30, 0.4],
+        ['illuminated-sign-column-e01dcf.glb', -18, 0, 8, -0.3],
+        ['japanese-suburban-house-0d0479.glb', -40, 0, 38, 0.5],
+        ['narrow-three-storey-tokyo-a03d11.glb', 40, 0, -38, -0.4],
+        ['avenue-street-light-b7000e.glb', 2, 0, -18, 0],
+        ['avenue-street-light-b7000e.glb', -10, 0, 20, Math.PI],
+        ['subway-entrance-46d10e.glb', 16, 0, 40, 0.2],
+        ['vehicle-traffic-signal-7c30fc.glb', 4, 0, 2, 0],
+        ['couch.glb', -25, 0, -24, 0.3],
+        ['table_medium.glb', -22, 0, -27, 0],
+        ['shelf_B_large.glb', 24, 0, 20, 1.2],
+      ];
+      for (const [file, px, py, pz, ry] of props) {
+        loader.load(base + file, (gltf) => {
+          const obj = gltf.scene;
+          obj.position.set(px, py, pz);
+          obj.rotation.y = ry;
+          obj.traverse((o) => { o.castShadow = false; o.receiveShadow = false; });
+          g1.add(obj);
+        }, undefined, () => { /* optional prop: game runs without it */ });
+      }
+    }
+
+    // Tokyo neon signs (emissive planes only, no extra lights: Chromebook-safe)
+    const neonColors = [0xff5da2, 0x22d3ee, 0xfacc15, 0x4ade80, 0xa78bfa, 0xfb7185];
+    const neonSpots: Array<[number, number, number, number]> = [
+      [-16, 5.2, -20, 0], [18, 5.6, -20, 0], [-16, 4.6, 18, 0], [14, 5.0, 30, 0],
+      [-34, 5.4, -8, Math.PI / 2], [34, 5.2, 8, -Math.PI / 2], [-8, 6.0, -40, 0], [8, 5.8, 42, Math.PI],
+    ];
+    neonSpots.forEach(([nx, ny, nz, ry], i) => {
+      const sign = new THREE.Mesh(
+        new THREE.PlaneGeometry(4.6, 1.1),
+        new THREE.MeshBasicMaterial({ color: neonColors[i % neonColors.length], fog: true })
+      );
+      sign.position.set(nx, ny, nz);
+      sign.rotation.y = ry;
+      g1.add(sign);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, ny, 6), darkConcreteMat);
+      pole.position.set(nx, ny / 2, nz);
+      g1.add(pole);
+    });
+
     // 1) COMMAND HQ (NW) — L-Shaped Reinforced Concrete HQ + Western Barracks Annex + Comms Dish + Ramp
     addEnterableRoomShell(stage, hqSpec, concreteMat, darkConcreteMat, floorMat, 0xe62e2e, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
       roofRailings: [
@@ -4346,9 +4396,9 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       dayBg: 0x030406,
       duskBg: 0x020304,
       nightBg: 0x010102,
-      dayFog: 0.036,
-      duskFog: 0.041,
-      nightFog: 0.046,
+      dayFog: 0.048,
+      duskFog: 0.052,
+      nightFog: 0.056,
       dayDir: 0x4b585e,
       duskDir: 0x384247,
       nightDir: 0x262f33,

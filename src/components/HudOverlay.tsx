@@ -221,6 +221,7 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
   const [stickAnchorPos, setStickAnchorPos] = useState<{ x: number; y: number } | null>(null);
   const [stickSprint, setStickSprint] = useState(false);
   const [fireHeld, setFireHeld] = useState(false);
+  const [sprintHeld, setSprintHeld] = useState(false);
   const [flyHeldDir, setFlyHeldDir] = useState<-1 | 0 | 1>(0);
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
   const [mobileChatReadCount, setMobileChatReadCount] = useState(0);
@@ -294,6 +295,7 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
     return () => {
       engine?.setMobileMove(0, 0);
       engine?.setMobileFire(false);
+      engine?.setMobileSprint(false);
       engine?.setMobileRevive(false);
       engine?.devSetMobileFlyDir(0);
     };
@@ -338,6 +340,8 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
     };
     const onWinBlur = () => {
       onWinMouseUp();
+      setSprintHeld(false);
+      engine?.setMobileSprint(false);
       if (flyTouchIdRef.current !== null) {
         flyTouchIdRef.current = null;
         setFlyHeldDir(0);
@@ -837,7 +841,7 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
   }
 
   const meleeReady = hud.meleeCd <= 0;
-  const meleeProgress = meleeReady ? 1 : Math.max(0, 1 - hud.meleeCd / 1.4);
+  const meleeProgress = meleeReady ? 1 : Math.max(0, 1 - hud.meleeCd / 0.65);
   const selectedSlot = layout.controls[selectedId];
 
   return (
@@ -856,6 +860,25 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
             lookLastRef.current = { x: e.clientX, y: e.clientY };
           }}
         />
+      )}
+
+      {isPortrait && !customizing && hud.screen === 'playing' && (
+        <button
+          type="button"
+          data-keep-mobile="true"
+          aria-label="Rotate phone to landscape and enter fullscreen"
+          onTouchStart={(e) => e.stopPropagation()}
+          onClick={() => {
+            const el = document.documentElement as HTMLElement & { requestFullscreen?: () => Promise<void> };
+            void el.requestFullscreen?.().then(() => {
+              const o = screen.orientation as ScreenOrientation & { lock?: (v: string) => Promise<void> };
+              return o.lock?.('landscape');
+            }).catch(() => { /* rotation still works manually */ });
+          }}
+          className="pointer-events-auto fixed left-1/2 top-[max(0.5rem,env(safe-area-inset-top))] z-[28] -translate-x-1/2 border border-amber-400/80 bg-[#0a0e11]/94 px-3 py-2 font-mono text-[10px] font-bold tracking-wider text-amber-200 shadow-xl active:scale-95"
+        >
+          ROTATE PHONE SIDEWAYS • TAP FOR FULLSCREEN
+        </button>
       )}
 
       {/* FREE FLOATING LEFT-SIDE JOYSTICK TOUCH ZONE (z-15: sits ABOVE look pad at z-10, STRICTLY BELOW all buttons at z-22 so moved buttons on the left NEVER get blocked) */}
@@ -1301,6 +1324,11 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                 {hud.score.toLocaleString()}
               </div>
             </div>
+            <div className="h-4 w-px bg-[rgba(188,198,194,0.20)] sm:h-5" />
+            <div className="text-center">
+              <div className="font-mono text-[7px] font-bold tracking-widest text-amber-300/70 sm:text-[8px]">TEAM</div>
+              <div className="font-display text-xs leading-tight text-amber-300 sm:text-sm">{hud.teamPoints.toLocaleString()}</div>
+            </div>
           </div>
 
           {(hud.rapidFireTimer > 0 || hud.instaKillTimer > 0 || hud.doubleCreditsTimer > 0) && (
@@ -1539,7 +1567,7 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                       onClick={() => handleClickTap(() => engine?.mobilePlaceDeploy())}
                       className="min-h-[44px] border border-[#4c7c66] bg-[#365b4a] px-3.5 font-mono text-[11px] font-bold text-[#f2efe4] active:scale-95"
                     >
-                      PLACE {hud.deployPreview === 'mine' ? 'C4 MINE' : 'TURRET'}
+                      PLACE {hud.deployPreview === 'mine' ? 'C4 MINE' : hud.deployPreview === 'barricade' ? 'BARRICADE' : 'TURRET'}
                     </button>
                     <button
                       type="button"
@@ -2086,6 +2114,38 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
         </button>
       )}
 
+      {renderSlot(
+        'sprint',
+        <button
+          type="button"
+          aria-label="Hold to sprint"
+          onTouchStart={(e) => { if (customizing) return; e.stopPropagation(); lastTouchActionRef.current = Date.now(); setSprintHeld(true); engine?.setMobileSprint(true); }}
+          onTouchEnd={(e) => { e.stopPropagation(); setSprintHeld(false); engine?.setMobileSprint(false); }}
+          onTouchCancel={() => { setSprintHeld(false); engine?.setMobileSprint(false); }}
+          onMouseDown={(e) => { if (customizing) return; e.stopPropagation(); setSprintHeld(true); engine?.setMobileSprint(true); }}
+          onMouseUp={() => { setSprintHeld(false); engine?.setMobileSprint(false); }}
+          onMouseLeave={() => { setSprintHeld(false); engine?.setMobileSprint(false); }}
+          className={`flex h-14 w-14 touch-none flex-col items-center justify-center rounded-full border-2 font-mono text-[8px] font-bold shadow-xl active:scale-95 ${sprintHeld || stickSprint ? 'border-[#b4d1c2] bg-[#365b4a] text-[#f2efe4]' : 'border-[#4c7c66]/80 bg-[#0a0e11]/90 text-[#b4d1c2]'}`}
+        >
+          <Zap className="h-5 w-5" />
+          <span>SPRINT</span>
+        </button>
+      )}
+
+      {renderSlot(
+        'interact',
+        <button
+          type="button"
+          aria-label="Interact, place, open door or use"
+          onTouchStart={(e) => handleTouchTap(e, () => engine?.mobileInteract())}
+          onClick={() => handleClickTap(() => engine?.mobileInteract())}
+          className={`flex h-14 w-14 flex-col items-center justify-center rounded-full border-2 font-mono text-[9px] font-bold shadow-xl active:scale-95 ${hud.deployPreview ? 'border-amber-400 bg-amber-950/95 text-amber-100' : 'border-[rgba(188,198,194,0.42)] bg-[#0a0e11]/90 text-[#e4e1d6]'}`}
+        >
+          <Hand className="h-5 w-5 text-amber-300" />
+          <span>{hud.deployPreview ? 'PLACE' : 'USE'}</span>
+        </button>
+      )}
+
       {/* 6. RELOAD BUTTON (with Radial Progress & Low-Ammo Alert) */}
       {renderSlot(
         'reload',
@@ -2151,7 +2211,7 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
         >
           <RadialRing progress={meleeProgress} color={meleeReady ? '#4c7c66' : '#9e2222'} strokeWidth={3} />
           <Hand className="h-4 w-4" />
-          <span className="mt-0.5 tabular-nums">{meleeReady ? 'SHOVE' : `${hud.meleeCd.toFixed(1)}s`}</span>
+          <span className="mt-0.5 tabular-nums">{meleeReady ? 'KATANA' : `${hud.meleeCd.toFixed(1)}s`}</span>
         </button>
       )}
 
@@ -2364,6 +2424,30 @@ const MobileHudLayer: React.FC<MobileHudProps> = ({
                 width: hud.healingTurretsPlaced > 0 || hud.healingTurretsOwned > 0 ? '100%' : '0%',
               }}
             />
+          </div>
+        </button>
+      )}
+
+      {renderSlot(
+        'barricade',
+        <button
+          type="button"
+          onTouchStart={(e) => handleTouchTap(e, () => engine?.mobileDeploy('barricade'))}
+          onClick={() => handleClickTap(() => engine?.mobileDeploy('barricade'))}
+          className={`relative flex h-12 w-[58px] flex-col items-center justify-between overflow-hidden border-2 px-1 py-1 font-mono shadow-xl active:scale-95 ${
+            hud.deployPreview === 'barricade'
+              ? 'border-amber-400 bg-[#1c150a]/95 text-[#e4e1d6]'
+              : hud.barricadesOwned > 0 || hud.barricadesPlaced > 0
+                ? 'border-amber-500/85 bg-[#0a0e11]/94 text-amber-200'
+                : 'border-[rgba(188,198,194,0.20)] bg-[#0a0e11]/88 text-[#e4e1d6]/50'
+          }`}
+        >
+          <span className="text-[8px] font-bold tracking-wide">WALL</span>
+          <span className="text-[10px] font-bold leading-none tabular-nums">
+            {hud.deployPreview === 'barricade' ? 'PLACE' : hud.barricadesOwned > 0 ? `${hud.barricadesOwned} RDY` : hud.barricadesPlaced > 0 ? `${hud.barricadesPlaced} LIVE` : '0'}
+          </span>
+          <div className="h-1 w-full overflow-hidden bg-[#182026]">
+            <div className="h-full bg-amber-500" style={{ width: hud.barricadesOwned > 0 || hud.barricadesPlaced > 0 ? '100%' : '0%' }} />
           </div>
         </button>
       )}
@@ -2899,7 +2983,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   const desktopAbilityReady = Boolean(abilityCfg) && hud.abilityActiveTimer <= 0 && hud.abilityCooldownTimer <= 0;
   const desktopGrenadePct = Math.max(0, Math.min(1, hud.grenades / Math.max(1, hud.maxGrenades)));
   const desktopMeleeReady = hud.meleeCd <= 0;
-  const desktopMeleePct = desktopMeleeReady ? 1 : Math.max(0, 1 - hud.meleeCd / 1.4);
+  const desktopMeleePct = desktopMeleeReady ? 1 : Math.max(0, 1 - hud.meleeCd / 0.65);
 
   const bannerToneCls =
     hud.banner?.tone === 'rose'
@@ -3413,6 +3497,11 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               <div className="text-center">
                 <div className="font-mono text-[9px] font-bold tracking-[0.18em] text-[#e4e1d6]/50">SCORE</div>
                 <div className="font-display text-lg leading-tight text-[#e4e1d6]/90">{hud.score.toLocaleString()}</div>
+              </div>
+              <div className="h-7 w-px bg-[rgba(165,176,172,0.18)]" />
+              <div className="text-center">
+                <div className="font-mono text-[9px] font-bold tracking-[0.18em] text-amber-300/70">TEAM</div>
+                <div className="font-display text-xl leading-tight text-amber-300">{hud.teamPoints.toLocaleString()}</div>
               </div>
             </div>
 
@@ -4673,6 +4762,37 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   className="h-full bg-[#4c7c66] transition-all duration-150"
                   style={{ width: hud.healingTurretsOwned > 0 || hud.healingTurretsPlaced > 0 ? '100%' : '0%' }}
                 />
+              </div>
+            </button>
+            {/* BARRICADE [O] */}
+            <button
+              type="button"
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={() => engine?.mobileDeploy('barricade')}
+              title="Place Barricade [O] • 900 HP • Buy with team points, zombies must break it"
+              className={`group flex min-w-[104px] cursor-pointer flex-col justify-between border px-2.5 py-1.5 text-left shadow-lg transition hover:-translate-y-0.5 active:scale-95 ${
+                hud.deployPreview === 'barricade'
+                  ? 'border-amber-400 bg-amber-500/25 text-[#e4e1d6]'
+                  : hud.barricadesOwned > 0 || hud.barricadesPlaced > 0
+                    ? 'border-amber-500/80 bg-[#0a0e11]/94 text-[#e4e1d6] hover:bg-[#11171b]'
+                    : 'border-[rgba(188,198,194,0.22)] bg-[#0a0e11]/90 text-[#e4e1d6]/50'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[10px] font-bold tracking-wider">BARRICADE</span>
+                <kbd className="border border-[rgba(165,176,172,0.26)] bg-[#11171b] px-1.5 py-0.5 font-mono text-[9px] font-bold leading-none text-[#e4e1d6]">O</kbd>
+              </div>
+              <div className="mt-1 flex items-baseline justify-between gap-1">
+                <span className="font-mono text-sm font-bold leading-none tabular-nums text-[#e4e1d6]">
+                  {hud.barricadesOwned}
+                  {hud.barricadesPlaced > 0 && <span className="ml-1 text-[10px] font-bold text-amber-300">({hud.barricadesPlaced} ON)</span>}
+                </span>
+                <span className="font-mono text-[9px] font-bold tracking-wide text-amber-300">
+                  {hud.deployPreview === 'barricade' ? 'PLACING' : hud.barricadesOwned > 0 ? 'READY' : hud.barricadesPlaced > 0 ? '900 HP' : 'SHOP'}
+                </span>
+              </div>
+              <div className="mt-1.5 h-1.5 w-full overflow-hidden bg-[#182026]">
+                <div className="h-full bg-amber-500 transition-all duration-150" style={{ width: hud.barricadesOwned > 0 || hud.barricadesPlaced > 0 ? '100%' : '0%' }} />
               </div>
             </button>
           </div>
