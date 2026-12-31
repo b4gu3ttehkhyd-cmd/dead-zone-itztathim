@@ -1,6 +1,6 @@
 // Two separate games, separate links (itztathim 2026-12-31):
 //   Dead Zone 3D (original, deadzone/)  -> dist/              -> /dead-zone-itztathim/
-//   Shibuya Fog (repo root)             -> dist/shibuya-fog/  -> /dead-zone-itztathim/shibuya-fog/
+//   Shibuya Fog (shibuya-fog-dist/)    -> dist/shibuya-fog/  -> /dead-zone-itztathim/shibuya-fog/
 // No selector page; the games are not merged.
 import fs from 'fs';
 import path from 'path';
@@ -30,7 +30,6 @@ function normalizeBase(raw) {
 const rootBase = normalizeBase(process.env.VITE_BASE_PATH);
 const shibuyaBase = `${rootBase}shibuya-fog/`;
 
-decodeB64(path.join(rootDir, 'public'));
 decodeB64(path.join(rootDir, 'deadzone', 'public'));
 
 fs.rmSync(path.join(rootDir, 'dist'), {recursive: true, force: true});
@@ -48,7 +47,13 @@ function build(label, cwd, outDir, base) {
 
 // Dead Zone first so its service worker does not precache Shibuya Fog files.
 build('Dead Zone 3D (original)', path.join(rootDir, 'deadzone'), '../dist', rootBase);
-build('Shibuya Fog', rootDir, 'dist/shibuya-fog', shibuyaBase);
+// Shibuya Fog v2: clean-room rebuild, prebuilt static dist in shibuya-fog-dist/
+// (binary assets stored base64, decoded into the copy here).
+const sfSrc = path.join(rootDir, 'shibuya-fog-dist');
+const sfOut = path.join(rootDir, 'dist', 'shibuya-fog');
+fs.cpSync(sfSrc, sfOut, {recursive: true});
+decodeB64(sfOut);
+console.log('Shibuya Fog (prebuilt) ->', sfOut);
 
 for (const f of ['dist/index.html', 'dist/shibuya-fog/index.html']) {
   const p = path.join(rootDir, f);
