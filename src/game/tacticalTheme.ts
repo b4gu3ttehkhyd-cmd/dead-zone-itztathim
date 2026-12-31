@@ -1260,13 +1260,13 @@ export const SECTOR_SIM_THEMES: Record<MapStage, SectorSimTheme> = {
   // 1: Forward Operating Base — Asymmetric Military Checkpoint, L-HQ, Skybridge, Watchtower & Drive-Thru Hangar
   1: {
     stage: 1,
-    simTitle: 'WARD 04 — ABANDONED CORRIDOR',
+    simTitle: 'SHIBUYA FOG — TOKYO BASE DEFENSE',
     floorBaseCss: '#0c0f11',
     gridMajorCss: 'rgba(130, 138, 138, 0.1)',
     gridMinorCss: 'rgba(72, 80, 82, 0.06)',
-    accentCss: '#9aa4a6',
-    accentHex: 0x9aa4a6,
-    secondaryHex: 0x8f1418,
+    accentCss: '#ff5da2',
+    accentHex: 0xff5da2,
+    secondaryHex: 0x22d3ee,
     wallBaseCss: '#23282a',
     wallPanelCss: '#171b1d',
     roofBaseCss: '#0e1113',
@@ -1275,10 +1275,10 @@ export const SECTOR_SIM_THEMES: Record<MapStage, SectorSimTheme> = {
     minimapFill: 'rgba(9, 12, 14, 0.88)',
     minimapGrid: 'rgba(148, 32, 36, 0.14)',
     bunkers: [
-      { name: 'Command HQ', cx: -25, cz: -26, w: 15, d: 10.5, h: 4.2, doorSide: 'S', archetype: 'fob_hq' },
-      { name: 'Overlook Tower', cx: 26, cz: -26, w: 10, d: 10, h: 4.2, doorSide: 'S', archetype: 'fob_watchtower' },
-      { name: 'Vehicle Hangar', cx: 24, cz: 22, w: 18, d: 14, h: 5.4, doorSide: 'W', archetype: 'fob_hangar' },
-      { name: 'Guardhouse Post', cx: -29, cz: 26, w: 10, d: 9, h: 3.8, doorSide: 'E', archetype: 'fob_guardhouse' },
+      { name: 'Convenience Store Base', cx: -25, cz: -26, w: 15, d: 10.5, h: 4.2, doorSide: 'S', archetype: 'fob_hq' },
+      { name: 'Ramen Shop', cx: 26, cz: -26, w: 10, d: 10, h: 4.2, doorSide: 'S', archetype: 'fob_watchtower' },
+      { name: 'Arcade Hall', cx: 24, cz: 22, w: 18, d: 14, h: 5.4, doorSide: 'W', archetype: 'fob_hangar' },
+      { name: 'Shrine House', cx: -29, cz: 26, w: 10, d: 9, h: 3.8, doorSide: 'E', archetype: 'fob_guardhouse' },
     ],
     mysteryBox: [0, -14],
     traps: [
@@ -1982,6 +1982,48 @@ export const WEAPON_THEME_PROFILES: Record<WeaponId, WeaponThemeProfile> = {
     muzzleCoreHex: 0xfef3c7,
     shellStyle: 'none',
     impactRingScale: 0.96,
+  },
+  revolver: {
+    id: 'revolver', wireHex: 0x555b5f, accentGlowHex: 0xc2b291,
+    tracerOuterHex: 0xdda14d, tracerCoreHex: 0xf7efd8, tracerRadius: 0.02,
+    tracerLife: 0.08, muzzleScale: 1.25, muzzlePrimaryHex: 0xffad3d,
+    muzzleCoreHex: 0xfff2d1, shellStyle: 'vector_prism', impactRingScale: 0.3,
+  },
+  mp5: {
+    id: 'mp5', wireHex: 0x555b5f, accentGlowHex: 0xc2b291,
+    tracerOuterHex: 0xdda14d, tracerCoreHex: 0xf7efd8, tracerRadius: 0.013,
+    tracerLife: 0.05, muzzleScale: 0.85, muzzlePrimaryHex: 0xffad3d,
+    muzzleCoreHex: 0xfff2d1, shellStyle: 'vector_prism', impactRingScale: 0.2,
+  },
+  p90: {
+    id: 'p90', wireHex: 0x555b5f, accentGlowHex: 0xc2b291,
+    tracerOuterHex: 0xdda14d, tracerCoreHex: 0xf7efd8, tracerRadius: 0.013,
+    tracerLife: 0.05, muzzleScale: 0.85, muzzlePrimaryHex: 0xffad3d,
+    muzzleCoreHex: 0xfff2d1, shellStyle: 'vector_prism', impactRingScale: 0.2,
+  },
+  scar: {
+    id: 'scar', wireHex: 0x555b5f, accentGlowHex: 0xc2b291,
+    tracerOuterHex: 0xdda14d, tracerCoreHex: 0xf7efd8, tracerRadius: 0.018,
+    tracerLife: 0.07, muzzleScale: 1.1, muzzlePrimaryHex: 0xffad3d,
+    muzzleCoreHex: 0xfff2d1, shellStyle: 'vector_prism', impactRingScale: 0.27,
+  },
+  pump870: {
+    id: 'pump870', wireHex: 0x555b5f, accentGlowHex: 0xc2b291,
+    tracerOuterHex: 0xdda14d, tracerCoreHex: 0xf7efd8, tracerRadius: 0.014,
+    tracerLife: 0.068, muzzleScale: 1.45, muzzlePrimaryHex: 0xffad3d,
+    muzzleCoreHex: 0xfff2d1, shellStyle: 'crimson_hull', impactRingScale: 0.26,
+  },
+  awm: {
+    id: 'awm', wireHex: 0x555b5f, accentGlowHex: 0xc2b291,
+    tracerOuterHex: 0xdda14d, tracerCoreHex: 0xf7efd8, tracerRadius: 0.028,
+    tracerLife: 0.15, muzzleScale: 1.5, muzzlePrimaryHex: 0xffad3d,
+    muzzleCoreHex: 0xfff2d1, shellStyle: 'vector_prism', impactRingScale: 0.46,
+  },
+  minigun: {
+    id: 'minigun', wireHex: 0x555b5f, accentGlowHex: 0xc2b291,
+    tracerOuterHex: 0xdda14d, tracerCoreHex: 0xf7efd8, tracerRadius: 0.016,
+    tracerLife: 0.06, muzzleScale: 1.2, muzzlePrimaryHex: 0xffad3d,
+    muzzleCoreHex: 0xfff2d1, shellStyle: 'vector_prism', impactRingScale: 0.24,
   },
 };
 

@@ -176,6 +176,9 @@ export class SoundEngine {
   private reloadToken = 0;
   private reloadTimers: number[] = [];
   private readonly shotAudioBudget: ShotAudioBudgetState = createShotAudioBudgetState();
+  // RETROFLESHED real gun audio (CC0): lazy OGG samples, synth fallback.
+  private readonly gunSamples = new Map<WeaponId, AudioBuffer>();
+  private readonly gunSampleLoading = new Set<WeaponId>();
   private readonly explosionAudioBudget: ExplosionAudioBudgetState = createExplosionAudioBudgetState();
   private lastHitAudioTime = -Infinity;
   private lastFootstepAudioTime = -Infinity;
@@ -1786,9 +1789,55 @@ export class SoundEngine {
     }
   }
 
+  private playGunSample(weaponId: WeaponId, boost: number): boolean {
+    const files: Partial<Record<WeaponId, string>> = {
+      p17: 'pistol-shot.ogg', carbine: 'carbine-shot.ogg',
+      shotgun: 'shotgun-shot.ogg', sniper: 'sniper-shot.ogg',
+      deagle: 'deagle-shot.ogg', smg: 'smg-shot.ogg', rifle: 'ak-shot.ogg',
+      autoshotgun: 'shotgun-shot.ogg', lmg: 'carbine-shot.ogg',
+      revolver: 'revolver-shot.ogg', mp5: 'smg-shot.ogg', p90: 'smg-shot.ogg',
+      scar: 'carbine-shot.ogg', pump870: 'shotgun-shot.ogg', awm: 'bolt-shot.ogg',
+      minigun: 'smg-shot.ogg',
+    };
+    const file = files[weaponId];
+    if (!file) return false;
+    this.init();
+    const ctx = this.ctx;
+    const out = this.getSfxOutput('weapons');
+    if (!ctx || !out) return false;
+    const buf = this.gunSamples.get(weaponId);
+    if (!buf) {
+      if (!this.gunSampleLoading.has(weaponId)) {
+        this.gunSampleLoading.add(weaponId);
+        void fetch(`${import.meta.env.BASE_URL || '/'}assets/guns/${file}`)
+          .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('404'))))
+          .then((ab) => ctx.decodeAudioData(ab))
+          .then((decoded) => { this.gunSamples.set(weaponId, decoded); })
+          .catch(() => { /* synth fallback */ });
+      }
+      return false;
+    }
+    const now = ctx.currentTime;
+    const plan = evaluateShotAudioPlan(this.shotAudioBudget, now, {
+      minIntervalSec: 0.038, windowSec: 0.24, maxConcurrent: 6,
+    });
+    if (!plan.shouldPlay || !this.canAddSfxVoice('critical')) return true;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = 0.97 + Math.random() * 0.06;
+    const gain = ctx.createGain();
+    gain.gain.value = 0.85 * boost * plan.gainScale;
+    src.connect(gain).connect(this.weaponsInputNode ?? out);
+    const t0 = computeLookaheadTime(now, SHOT_LOOKAHEAD_SEC);
+    this.attachVoiceCleanup(src, [gain], true, t0 + buf.duration);
+    src.start(t0);
+    return true;
+  }
+
   public playShoot(weaponId: WeaponId, boosted = false): void {
     if (!this.sfxEnabled) return;
     const boost = boosted ? 1.18 : 1.0;
+    if (this.playGunSample(weaponId, boost)) return;
     switch (weaponId) {
       case 'p17':
         // Loud realistic 9mm service pistol crack + crisp steel slide snap

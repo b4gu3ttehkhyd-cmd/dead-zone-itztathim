@@ -74,7 +74,14 @@ export type WeaponId =
   | 'poopgun'
   | 'chickengun'
   | 'vineboom'
-  | 'jupiter2011';
+  | 'jupiter2011'
+  | 'revolver'
+  | 'mp5'
+  | 'p90'
+  | 'scar'
+  | 'pump870'
+  | 'awm'
+  | 'minigun';
 
 export type ArmorId = 'tier0' | 'tier1' | 'tier2' | 'tier3' | 'tier4' | 'tier5' | 'tier6' | 'tier7';
 export type BioPerkId = 'agility' | 'stamina' | 'regen' | 'scavenger';
@@ -161,6 +168,13 @@ export const WEAPON_ORDER: WeaponId[] = [
   'railgun',
   'poopgun',
   'chickengun',
+  'revolver',
+  'mp5',
+  'p90',
+  'scar',
+  'pump870',
+  'awm',
+  'minigun',
   'vineboom',
   'jupiter2011',
 ];
@@ -169,8 +183,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   p17: {
     id: 'p17',
     keyNum: '1',
-    shortName: 'P17 9MM',
-    name: 'P17 Weathered 9mm Sidearm',
+    shortName: 'GLOCK 17',
+    name: 'Glock 17 9mm Sidearm',
     desc: 'Scuffed security-issue 9mm handgun with worn parkerized slide and reliable action.',
     cost: 0,
     damage: 25,
@@ -190,8 +204,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   deagle: {
     id: 'deagle',
     keyNum: '2',
-    shortName: '.50 DEAGLE',
-    name: '.50 AE Heavy Magnum',
+    shortName: 'DESERT EAGLE',
+    name: 'Desert Eagle .50 AE',
     desc: 'Pitted blued-steel hand cannon with 2.5x headshot stopping power and 2-target penetration.',
     cost: 320,
     damage: 88,
@@ -211,8 +225,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   carbine: {
     id: 'carbine',
     keyNum: '3',
-    shortName: 'CARBINE',
-    name: 'MK-I Scavenged Carbine',
+    shortName: 'M4A1',
+    name: 'M4A1 SOPMOD Carbine',
     desc: 'Taped-grip automatic service carbine recovered from a collapsed containment corridor.',
     cost: 520,
     damage: 31,
@@ -232,8 +246,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   smg: {
     id: 'smg',
     keyNum: '4',
-    shortName: 'VECTOR SMG',
-    name: 'Vector Suppressed Ward SMG',
+    shortName: 'KRISS VECTOR',
+    name: 'Kriss Vector SMG',
     desc: 'High-RPM close-quarters submachine gun with heat-scorched suppressor.',
     cost: 780,
     damage: 23,
@@ -253,8 +267,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   shotgun: {
     id: 'shotgun',
     keyNum: '5',
-    shortName: 'M870 PUMP',
-    name: 'M870 Trench Pump Shotgun',
+    shortName: 'SPAS-12',
+    name: 'Franchi SPAS-12 Shotgun',
     desc: 'Scarred wood-stock 12-gauge firing 9 heavy buckshot pellets that tear through 3 undead.',
     cost: 1200,
     damage: 36,
@@ -276,8 +290,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   rifle: {
     id: 'rifle',
     keyNum: '6',
-    shortName: 'VX-90 RIFLE',
-    name: 'VX-90 Heavy Battle Rifle',
+    shortName: 'AK-47',
+    name: 'AK-47 Assault Rifle',
     desc: 'Weathered steel-frame battle rifle firing armor-piercing rounds through 2 creatures.',
     cost: 1850,
     damage: 46,
@@ -320,8 +334,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   sniper: {
     id: 'sniper',
     keyNum: '8',
-    shortName: 'MARKS RIFLE',
-    name: 'M98 Anti-Materiel Rifle',
+    shortName: 'BARRETT .50',
+    name: 'Barrett M82A1 Anti-Materiel Rifle',
     desc: 'Long-barrel rusted-steel sniper piercing 4 horrors with 3.0x headshot lethality.',
     cost: 2900,
     damage: 215,
@@ -362,8 +376,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   rpg: {
     id: 'rpg',
     keyNum: '0',
-    shortName: 'M202 RPG',
-    name: 'M202 Demolition Launcher',
+    shortName: 'RPG-7',
+    name: 'RPG-7 Rocket Launcher',
     desc: 'Rusted olive-iron ordnance tube firing incendiary warheads into undead hordes.',
     cost: 5200,
     damage: 680,
@@ -495,6 +509,49 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     recoilYaw: 0.018,
     isJupiterGun: true,
     headshotMult: 2.1,
+  },
+
+  revolver: {
+    id: 'revolver', keyNum: 'F1', shortName: 'PYTHON .357', name: 'Colt Python .357 Magnum',
+    desc: 'Six-shot polished revolver, huge headshot damage, slow reload.',
+    cost: 650, damage: 105, fireRate: 0.42, magSize: 6, maxReserve: 72, reloadTime: 2.4,
+    pellets: 1, pierceCount: 2, spread: 0.0025, adsFov: 50, recoil: 0.06, recoilPitch: 0.04, recoilYaw: 0.012, headshotMult: 2.6,
+  },
+  mp5: {
+    id: 'mp5', keyNum: 'F2', shortName: 'MP5A3', name: 'HK MP5A3 Submachine Gun',
+    desc: 'Smooth controllable 9mm SMG, tight spread, fast reload.',
+    cost: 950, damage: 26, fireRate: 0.082, magSize: 32, maxReserve: 288, reloadTime: 1.55,
+    pellets: 1, pierceCount: 1, spread: 0.006, adsFov: 50, recoil: 0.014, recoilPitch: 0.008, recoilYaw: 0.006, headshotMult: 2.0,
+  },
+  p90: {
+    id: 'p90', keyNum: 'F3', shortName: 'FN P90', name: 'FN P90 PDW',
+    desc: '50-round bullpup hose, armour-piercing 5.7mm through 2 undead.',
+    cost: 1600, damage: 24, fireRate: 0.06, magSize: 50, maxReserve: 350, reloadTime: 2.0,
+    pellets: 1, pierceCount: 2, spread: 0.009, adsFov: 50, recoil: 0.013, recoilPitch: 0.007, recoilYaw: 0.007, headshotMult: 1.9,
+  },
+  scar: {
+    id: 'scar', keyNum: 'F4', shortName: 'SCAR-L', name: 'FN SCAR-L Assault Rifle',
+    desc: 'Modern 5.56 rifle, accurate and hard-hitting at range.',
+    cost: 2100, damage: 42, fireRate: 0.098, magSize: 30, maxReserve: 270, reloadTime: 1.9,
+    pellets: 1, pierceCount: 2, spread: 0.0035, adsFov: 46, recoil: 0.024, recoilPitch: 0.015, recoilYaw: 0.008, headshotMult: 2.1,
+  },
+  pump870: {
+    id: 'pump870', keyNum: 'F5', shortName: 'REM 870', name: 'Remington 870 Tactical Pump',
+    desc: 'Classic pump shotgun, 10 heavy pellets, brutal up close.',
+    cost: 1100, damage: 40, fireRate: 0.82, magSize: 7, maxReserve: 63, reloadTime: 2.5,
+    pellets: 10, pierceCount: 3, spread: 0.052, adsFov: 52, recoil: 0.095, recoilPitch: 0.05, recoilYaw: 0.018, isShotgun: true, range: 24, headshotMult: 1.7,
+  },
+  awm: {
+    id: 'awm', keyNum: 'F6', shortName: 'AWM .338', name: 'AI AWM Bolt-Action Sniper',
+    desc: 'Bolt-action .338 Lapua, one shot deletes heads through 5 undead.',
+    cost: 3400, damage: 320, fireRate: 1.35, magSize: 5, maxReserve: 45, reloadTime: 2.6,
+    pellets: 1, pierceCount: 5, spread: 0.0004, adsFov: 24, recoil: 0.11, recoilPitch: 0.06, recoilYaw: 0.02, headshotMult: 3.2,
+  },
+  minigun: {
+    id: 'minigun', keyNum: 'F7', shortName: 'M134 MINI', name: 'M134 Minigun',
+    desc: 'Spinning 200-round bullet hose. Shreds hordes, eats ammo.',
+    cost: 6500, damage: 30, fireRate: 0.045, magSize: 200, maxReserve: 600, reloadTime: 4.2,
+    pellets: 1, pierceCount: 2, spread: 0.014, adsFov: 52, recoil: 0.02, recoilPitch: 0.01, recoilYaw: 0.012, headshotMult: 1.8,
   },
 };
 
@@ -783,6 +840,7 @@ export function createDefaultWeaponCamos(): Record<WeaponId, CamoId> {
     chickengun: 'default',
     vineboom: 'default',
     jupiter2011: 'default',
+    revolver: 'default', mp5: 'default', p90: 'default', scar: 'default', pump870: 'default', awm: 'default', minigun: 'default',
   };
 }
 
@@ -992,7 +1050,7 @@ export interface ZombieDef {
 export const ZOMBIE_TYPES: Record<ZombieTypeKey, ZombieDef> = {
   shambler: {
     name: 'Corridor Shambler',
-    hp: 220,
+    hp: 150, // Glock 25dmg=6 shots, katana one-shots wave 1
     speed: 3.1,
     damage: 14,
     scale: 1.0,
@@ -1148,6 +1206,13 @@ export const MYSTERY_POOL: Array<{ id: WeaponId; weight: number }> = [
   { id: 'chickengun', weight: 7 },
   { id: 'vineboom', weight: 5 },
   { id: 'jupiter2011', weight: 3 },
+  { id: 'revolver', weight: 13 },
+  { id: 'mp5', weight: 13 },
+  { id: 'p90', weight: 10 },
+  { id: 'scar', weight: 10 },
+  { id: 'pump870', weight: 11 },
+  { id: 'awm', weight: 7 },
+  { id: 'minigun', weight: 4 },
 ];
 
 export type MapStage = 1 | 2 | 3 | 4 | 5 | 6 | 7;
@@ -1178,9 +1243,13 @@ export function getMapHalfExtent(stage: MapStage): number {
 }
 
 export const MAP_PREP_DURATION_SEC = 10;
+export const BARRICADE_COST_TEAM_POINTS = 400;
+export const BARRICADE_MAX_HP = 900;
+export const TEAM_POINTS_START = 600;
+export const LOOT_TEAM_POINTS = 120; // 6 crates/wave max, barricade=400 stays meaningful
 
 export const MAP_NAMES: Record<MapStage, string> = {
-  1: 'Ward 04 — Abandoned Corridor',
+  1: 'Shibuya Fog — Tokyo Base Defense',
   2: 'Blackout Containment Wing',
   3: 'St. Jude Quarantine Morgue',
   4: 'Ashfall Boiler Basement',
@@ -1352,6 +1421,7 @@ export function createDefaultWeaponKills(): Record<WeaponId, number> {
     chickengun: 0,
     vineboom: 0,
     jupiter2011: 0,
+    revolver: 0, mp5: 0, p90: 0, scar: 0, pump870: 0, awm: 0, minigun: 0,
   };
 }
 
@@ -1372,6 +1442,7 @@ export function createDefaultWeaponHeadshots(): Record<WeaponId, number> {
     chickengun: 0,
     vineboom: 0,
     jupiter2011: 0,
+    revolver: 0, mp5: 0, p90: 0, scar: 0, pump870: 0, awm: 0, minigun: 0,
   };
 }
 
@@ -1437,6 +1508,8 @@ export interface SavedCoopPlayerSnapshot {
   minesOwned: number;
   turretsOwned: number;
   healingTurretsOwned?: number;
+  barricadesOwned?: number;
+  teamPoints?: number;
   empCharge: number;
 }
 
@@ -1474,6 +1547,8 @@ export interface SavedRunSnapshot {
   minesOwned: number;
   turretsOwned: number;
   healingTurretsOwned?: number;
+  barricadesOwned?: number;
+  teamPoints?: number;
   empCharge: number;
   npc: SavedRunNpcSnapshot;
   savedAt: string;
@@ -1697,7 +1772,10 @@ export interface HudSnapshot {
   turretsPlaced: number;
   healingTurretsOwned: number;
   healingTurretsPlaced: number;
-  deployPreview: 'mine' | 'turret' | 'healingTurret' | null;
+  barricadesOwned: number;
+  barricadesPlaced: number;
+  teamPoints: number;
+  deployPreview: 'mine' | 'turret' | 'healingTurret' | 'barricade' | null;
   turretOverheat: number;
   turretCooling: boolean;
   meleeCd: number;
@@ -1718,6 +1796,11 @@ export interface HudSnapshot {
   autoRushHoldProgress: number;
   lightQuality: number;
   dynamicLights: boolean;
+  graphicsMode: GraphicsMode;
+  themeMode: ThemeMode;
+  playerGender: 'male' | 'female';
+  realisticActive: boolean;
+  pcMaxActive: boolean;
   dayCyclePhase: number;
   fps: number;
   boss: { name: string; hp: number; maxHp: number; enraged: boolean } | null;
@@ -1821,12 +1904,17 @@ export interface HudSnapshot {
 }
 
 export type ControlMode = 'auto' | 'pc' | 'mobile';
+export type GraphicsMode = 'auto' | 'chromebook' | 'pcmax';
+// Theme switch (itztathim 2026-12-31): cartoon low-poly vs realistic PC Max.
+export type ThemeMode = 'auto' | 'cartoon' | 'realistic';
 
 export type MobileControlId =
   | 'joystick'
   | 'fire'
   | 'ads'
   | 'jump'
+  | 'sprint'
+  | 'interact'
   | 'reload'
   | 'frag'
   | 'melee'
@@ -1835,6 +1923,7 @@ export type MobileControlId =
   | 'mine'
   | 'turret'
   | 'healingTurret'
+  | 'barricade'
   | 'rush'
   | 'squadOrder'
   | 'weaponBar'
@@ -1864,14 +1953,17 @@ export const MOBILE_CONTROL_META: Record<MobileControlId, { label: string; short
   fire: { label: 'Fire / Charge Trigger', short: 'FIRE' },
   ads: { label: 'Aim Down Sights (ADS)', short: 'ADS' },
   jump: { label: 'Jump', short: 'JUMP' },
+  sprint: { label: 'Hold to Sprint', short: 'SPRINT' },
+  interact: { label: 'Interact / Place / Use', short: 'USE' },
   reload: { label: 'Reload', short: 'RELOAD' },
   frag: { label: 'Frag Grenade', short: 'FRAG' },
-  melee: { label: 'Melee Shove', short: 'MELEE' },
+  melee: { label: 'Katana Slash', short: 'KATANA' },
   ability: { label: 'Special Ability', short: 'ABILITY' },
   emp: { label: 'Orbital EMP', short: 'EMP' },
   mine: { label: 'C4 Proximity Mine', short: 'C4 MINE' },
   turret: { label: 'Auto-Turret', short: 'TURRET' },
   healingTurret: { label: 'Healing Turret', short: 'HEAL BOT' },
+  barricade: { label: 'Barricade', short: 'BARRICADE' },
   rush: { label: 'Rush Wave', short: 'RUSH' },
   squadOrder: { label: 'Squad Follow / Hold', short: 'SQUAD' },
   weaponBar: { label: 'Weapon Switcher', short: 'WEAPONS' },
@@ -1886,6 +1978,8 @@ export const MOBILE_CONTROL_IDS: MobileControlId[] = [
   'fire',
   'ads',
   'jump',
+  'sprint',
+  'interact',
   'reload',
   'frag',
   'melee',
@@ -1894,6 +1988,7 @@ export const MOBILE_CONTROL_IDS: MobileControlId[] = [
   'mine',
   'turret',
   'healingTurret',
+  'barricade',
   'rush',
   'squadOrder',
   'weaponBar',
@@ -1915,6 +2010,8 @@ export const DEFAULT_MOBILE_LAYOUT: MobileHudLayout = {
     fire: { x: 88, y: 76, scale: 1.1 },
     ads: { x: 75, y: 63, scale: 1.0 },
     jump: { x: 90, y: 55, scale: 1.0 },
+    sprint: { x: 27, y: 77, scale: 0.95 },
+    interact: { x: 54, y: 58, scale: 1.0 },
     reload: { x: 72, y: 81, scale: 1.0 },
     frag: { x: 64, y: 69, scale: 0.96 },
     melee: { x: 61, y: 86, scale: 0.96 },
@@ -1923,6 +2020,7 @@ export const DEFAULT_MOBILE_LAYOUT: MobileHudLayout = {
     mine: { x: 92, y: 22, scale: 0.92 },
     turret: { x: 81, y: 22, scale: 0.92 },
     healingTurret: { x: 70, y: 22, scale: 0.92 },
+    barricade: { x: 59, y: 22, scale: 0.92 },
     squadOrder: { x: 8, y: 50, scale: 0.95 },
     rush: { x: 19, y: 50, scale: 0.92 },
     weaponBar: { x: 42, y: 90, scale: 1.0 },
@@ -1945,6 +2043,8 @@ export const PORTRAIT_MOBILE_LAYOUT: MobileHudLayout = {
     fire: { x: 84, y: 76, scale: 1.05 },
     ads: { x: 85, y: 63, scale: 0.92 },
     jump: { x: 64, y: 70, scale: 0.92 },
+    sprint: { x: 38, y: 54, scale: 0.9 },
+    interact: { x: 50, y: 46, scale: 0.94 },
     reload: { x: 63, y: 81, scale: 0.92 },
     frag: { x: 86, y: 52, scale: 0.88 },
     melee: { x: 45, y: 81, scale: 0.86 },
@@ -1953,6 +2053,7 @@ export const PORTRAIT_MOBILE_LAYOUT: MobileHudLayout = {
     mine: { x: 13, y: 55, scale: 0.86 },
     turret: { x: 13, y: 45, scale: 0.86 },
     healingTurret: { x: 13, y: 35, scale: 0.86 },
+    barricade: { x: 13, y: 16, scale: 0.86 },
     squadOrder: { x: 14, y: 64, scale: 0.86 },
     rush: { x: 34, y: 64, scale: 0.86 },
     weaponBar: { x: 50, y: 92, scale: 0.92 },
@@ -2121,6 +2222,50 @@ export function detectIsMobileDevice(): boolean {
   const hasTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
   const smallViewport = Math.min(window.innerWidth, window.innerHeight) <= 900;
   return mobileUa || isIpadOs || (coarsePointer && noHover) || (hasTouch && coarsePointer && smallViewport);
+}
+
+export function detectIsLowEndDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  if (/CrOS/.test(ua)) return true;
+  const cores = navigator.hardwareConcurrency || 8;
+  const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+  return cores <= 4 && dpr <= 1.25;
+}
+
+export interface GraphicsProfile {
+  pcMax: boolean;
+  realistic: boolean;
+  dprCap: number;
+  zombieCap: number;
+  zombieModelCap: number;
+  shadowMapSize: number;
+  shadows: boolean;
+}
+
+/** Phone-safe profile: realistic models may stay, PC-Max rendering never runs on mobile. */
+export function resolveGraphicsProfile(input: {
+  isMobile: boolean;
+  isLowEnd: boolean;
+  cores: number;
+  themeMode: ThemeMode;
+  graphicsMode: GraphicsMode;
+  isSoftwareGl?: boolean;
+}): GraphicsProfile {
+  const pcMax = !input.isSoftwareGl && !input.isMobile && input.themeMode !== 'cartoon' &&
+    input.graphicsMode !== 'chromebook' &&
+    (input.themeMode === 'realistic' || input.graphicsMode === 'pcmax' ||
+      (!input.isLowEnd && input.cores >= 6));
+  const realistic = input.themeMode === 'realistic' || (input.themeMode === 'auto' && pcMax);
+  return {
+    pcMax,
+    realistic,
+    dprCap: pcMax ? 2 : 1,
+    zombieCap: input.isMobile ? 40 : pcMax ? 84 : 56,
+    zombieModelCap: input.isMobile ? 8 : pcMax ? 28 : 12,
+    shadowMapSize: pcMax ? 2048 : 1024,
+    shadows: !input.isSoftwareGl && !input.isMobile,
+  };
 }
 
 export const ADMIN_DEV_USERNAME_KEY = 'itztathim';

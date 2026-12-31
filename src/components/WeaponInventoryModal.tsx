@@ -50,6 +50,7 @@ const WEAPON_ROLE_LABEL: Record<WeaponId, string> = {
   chickengun: 'Special',
   vineboom: 'Special',
   jupiter2011: 'Experimental',
+  revolver: 'Revolver', mp5: 'SMG', p90: 'PDW', scar: 'Assault Rifle', pump870: 'Pump Shotgun', awm: 'Bolt Sniper', minigun: 'Minigun',
 };
 
 function formatActiveKeysSummary(count: number): string {

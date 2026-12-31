@@ -77,6 +77,13 @@ const VALID_WEAPONS = new Set([
   'chickengun',
   'vineboom',
   'jupiter2011',
+  'revolver',
+  'mp5',
+  'p90',
+  'scar',
+  'pump870',
+  'awm',
+  'minigun',
 ]);
 const VALID_ARMORS = new Set(['tier0', 'tier1', 'tier2', 'tier3', 'tier4', 'tier5', 'tier6', 'tier7']);
 const VALID_CAMOS = new Set([
@@ -91,7 +98,7 @@ const VALID_CAMOS = new Set([
   'void_nebula',
   'prismatic_gold',
 ]);
-const VALID_PICKUPS = new Set(['medkit', 'rapid', 'instakill', 'double', 'nuke', 'ammo']);
+const VALID_PICKUPS = new Set(['medkit', 'rapid', 'instakill', 'double', 'nuke', 'ammo', 'loot']);
 
 interface ClientConn {
   id: string;
@@ -1174,6 +1181,8 @@ async function startServer(): Promise<void> {
               downed,
               walking: Boolean(s.walking),
               reloading: Boolean(s.reloading),
+              melee: Boolean(s.melee),
+              gender: s.gender === 'female' ? 'female' : 'male',
               kills,
               headshots,
               credits,
@@ -1578,6 +1587,7 @@ async function startServer(): Promise<void> {
             kind: sanitizeDeployableKind(msg.kind),
             x: clampNum(msg.x, -120, 120, 0),
             z: clampNum(msg.z, -120, 120, 0),
+            ry: clampNum(msg.ry, -Math.PI * 2, Math.PI * 2, 0),
             mapStage: stage,
           },
           conn.id
@@ -1599,6 +1609,13 @@ async function startServer(): Promise<void> {
           },
           conn.id
         );
+        return;
+      }
+
+      if (msg.type === 'deploy:repair') {
+        const cleanId = typeof msg.id === 'string' ? msg.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48) : '';
+        if (!cleanId) return;
+        broadcastToRoom(room, { type: 'deploy:repair', fromId: conn.id, id: cleanId, kind: 'barricade' }, conn.id);
         return;
       }
 

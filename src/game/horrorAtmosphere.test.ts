@@ -73,11 +73,11 @@ test('flashlight sputter burst drops dramatically during failure windows and rec
   assert.ok(maxVal > 0.5, `expected filament recovery flare, got max=${maxVal}`);
 });
 
-test('meme weapon filter isolates strictly the 4 silly weapons while keeping 11 firearms gritty horror', () => {
+test('meme weapon filter isolates strictly the 4 silly weapons while keeping 18 firearms gritty horror', () => {
   const memeWeapons = WEAPON_ORDER.filter((id) => isMemeWeaponId(id));
   const horrorFirearms = WEAPON_ORDER.filter((id) => !isMemeWeaponId(id));
   assert.deepEqual(memeWeapons.sort(), ['chickengun', 'jupiter2011', 'poopgun', 'vineboom']);
-  assert.equal(horrorFirearms.length, 11);
+  assert.equal(horrorFirearms.length, 18);
   assert.equal(HORROR_CORRIDOR_IMAGE_URL, '/assets/aistudio/image_ea64e031.png');
   assert.equal(HORROR_PALETTE.bgVoid, '#07090b');
 });

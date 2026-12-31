@@ -4,7 +4,7 @@ import { WEAPON_ORDER, WEAPONS } from './config';
 import { addRecoilImpulse, compensateRecoil, createRecoilState, resetRecoilState, stepRecoil } from './recoil';
 
 test('every weapon defines positive vertical and horizontal recoil', () => {
-  assert.equal(WEAPON_ORDER.length, 15);
+  assert.equal(WEAPON_ORDER.length, 22);
   for (const id of WEAPON_ORDER) {
     const w = WEAPONS[id];
     assert.ok(w.recoil > 0, `${id} should have positive recoil`);
