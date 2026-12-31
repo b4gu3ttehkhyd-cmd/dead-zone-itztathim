@@ -87,13 +87,62 @@
   #btnKatana{right:128px;bottom:172px}#btnReload{right:210px;bottom:96px}#btnWall{right:210px;bottom:182px}
   #btnTurret{right:36px;bottom:292px}#btnUse{right:128px;bottom:262px}#btnShop{right:16px;top:86px;width:56px;height:56px}
   @media (max-width:700px){h1{font-size:34px}.panel{padding:18px}#stats{min-width:150px;bottom:238px}#ammoCard{bottom:238px}#minimap{display:none}#roomTag{top:12px}}
+
+  /* ---------- tactical HUD/menu layer (adapted DOM/CSS pattern from
+     mshumer/Claude-of-Duty, MIT — see src/hud.js + vendor licence) ---------- */
+  .panel{border-radius:4px;clip-path:polygon(0 0,calc(100% - 22px) 0,100% 22px,100% 100%,22px 100%,0 calc(100% - 22px))}
+  button{border-radius:3px;clip-path:polygon(0 0,calc(100% - 12px) 0,100% 12px,100% 100%,12px 100%,0 calc(100% - 12px));
+    text-transform:uppercase;letter-spacing:1.2px}
+  .seg button{text-transform:none;letter-spacing:.4px}
+  input,select{border-radius:3px}
+  .card{border-radius:3px;background:linear-gradient(135deg,rgba(8,12,28,.78),rgba(8,12,28,.5));
+    clip-path:polygon(0 0,calc(100% - 12px) 0,100% 12px,100% 100%,0 100%)}
+  #waveCard{letter-spacing:2px;text-transform:uppercase}
+  #ammoBig{font-variant-numeric:tabular-nums;text-shadow:0 0 14px rgba(0,229,255,.6)}
+  #gunName{text-transform:uppercase;letter-spacing:1.5px;font-size:13px;color:#8fd8ff}
+  #ptsCard,#stats{font-variant-numeric:tabular-nums}
+  #ammoCard.low #ammoBig{color:#ff4757;animation:hudPulse .7s infinite alternate}
+  #stats.low{border-color:#ff4757;animation:hudPulse .7s infinite alternate}
+  @keyframes hudPulse{from{filter:brightness(.75)}to{filter:brightness(1.35)}}
+  /* gapped 4-tick crosshair */
+  #cross:before,#cross:after{display:none}
+  #cross i{position:absolute;background:rgba(255,255,255,.95);box-shadow:0 0 4px #00e5ff,0 0 2px #000}
+  #cross i:nth-child(1){left:50%;top:0;width:2px;height:6px;transform:translateX(-50%)}
+  #cross i:nth-child(2){left:50%;bottom:0;width:2px;height:6px;transform:translateX(-50%)}
+  #cross i:nth-child(3){top:50%;left:0;height:2px;width:6px;transform:translateY(-50%)}
+  #cross i:nth-child(4){top:50%;right:0;height:2px;width:6px;transform:translateY(-50%)}
+  /* compass tape */
+  #compass{position:absolute;left:50%;top:74px;transform:translateX(-50%);width:min(430px,46vw);height:26px;
+    overflow:hidden;background:linear-gradient(90deg,transparent,rgba(8,12,28,.66) 18%,rgba(8,12,28,.66) 82%,transparent);
+    border-top:1px solid rgba(0,229,255,.4);border-bottom:1px solid rgba(0,229,255,.18);
+    -webkit-mask-image:linear-gradient(90deg,transparent,#000 15%,#000 85%,transparent);
+            mask-image:linear-gradient(90deg,transparent,#000 15%,#000 85%,transparent)}
+  #compassTape{position:absolute;left:0;top:0;height:100%;will-change:transform}
+  .ctick{position:absolute;top:5px;transform:translateX(-50%);font-size:11px;color:#7d8fc9;font-weight:400}
+  .ctick.card{color:#eef2ff;font-size:13px;font-weight:800;top:3px;text-shadow:0 0 8px rgba(0,229,255,.8)}
+  #compassNeedle{position:absolute;left:50%;top:0;transform:translateX(-50%);width:0;height:0;
+    border-left:5px solid transparent;border-right:5px solid transparent;border-top:7px solid #ff2d78}
+  #compassDeg{position:absolute;left:50%;top:102px;transform:translateX(-50%);font-size:11px;letter-spacing:2px;color:#8fd8ff}
+  /* killfeed */
+  #killfeed{position:absolute;right:14px;top:118px;display:flex;flex-direction:column;gap:5px;align-items:flex-end}
+  .krow{background:linear-gradient(90deg,transparent,rgba(8,12,28,.78));border-right:3px solid #00e5ff;
+    padding:5px 10px 5px 22px;font-size:13px;letter-spacing:.6px;white-space:nowrap;
+    animation:kIn .18s ease-out;transition:opacity .6s}
+  .krow.kill{border-right-color:#ff2d78}.krow.warn{border-right-color:#ffd166;color:#ffd166}
+  .krow.sys{border-right-color:#2ee66b;color:#c9ffe0}
+  .krow.fade{opacity:0}
+  @keyframes kIn{from{transform:translateX(18px);opacity:0}to{transform:none;opacity:1}}
+  @media (max-width:700px){#compass{width:62vw;top:66px}#compassDeg{top:94px}
+    #killfeed{top:150px}.krow{font-size:11px;max-width:62vw;overflow:hidden;text-overflow:ellipsis}}
 </style>
 </head>
 <body>
 <div id="game"></div>
 
 <div id="hud" class="hidden">
-  <div id="vignette"></div><div id="cross"></div><div id="hitmark"></div>
+  <div id="vignette"></div><div id="cross"><i></i><i></i><i></i><i></i></div><div id="hitmark"></div>
+  <div id="compass"><div id="compassTape"></div><div id="compassNeedle"></div></div><div id="compassDeg">000°</div>
+  <div id="killfeed" aria-live="polite"></div>
   <div class="card" id="minimap"><canvas id="mapCanvas" width="118" height="118"></canvas></div>
   <div class="card hidden" id="roomTag"></div>
   <div class="card" id="waveCard"><div id="waveText">Wave 1</div><div class="wx" id="wxText"></div></div>
@@ -151,8 +200,8 @@
     <p class="small">Defend the scramble crossing. Earn points per hit/kill, loot the shops between waves,
       spend team points on barricade &amp; turret kits (B = shop). Z = katana, O = barricade, T = turret, F = repair/pack up.
       Chromebook mode culls fog-hidden zombies; PC Max adds bloom, shadows and reflective puddles.</p>
-    <p class="small">Built from open repos/packs: Three.js, Polyfork Tokyo (CC BY 4.0), Kenney &amp; KayKit &amp; Quaternius (CC0),
-      Mint black tactical soldiers (CC0), RETROFLESHED Arsenal guns, AllWeatherJS (MIT), Claude-of-Duty (MIT) FPS reference. Co-op is clean-room code following the same room-code pattern as Dead Zone 3D — zero Dead Zone code copied.</p>
+    <p class="small">Built from open repos/packs: Three.js, Polyfork Tokyo (CC BY 4.0), Kenney &amp; KayKit (CC0), Polyy.AI realistic zombies (CC0), Drillimpact FPS arms (CC0),
+      Mint black tactical soldiers (CC0), RETROFLESHED Arsenal guns, AllWeatherJS (MIT), tactical compass/killfeed HUD adapted from the DOM/CSS ui pattern of mshumer/Claude-of-Duty (MIT, © 2026 mshumer). Co-op is clean-room code following the same room-code pattern as Dead Zone 3D — zero Dead Zone code copied.</p>
   </div>
 </div>
 
