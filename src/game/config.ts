@@ -1218,12 +1218,9 @@ export const MYSTERY_POOL: Array<{ id: WeaponId; weight: number }> = [
 export type MapStage = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 export function getMapStageForWave(wave: number): MapStage {
-  if (wave >= 61) return 7;
-  if (wave >= 51) return 6;
-  if (wave >= 41) return 5;
-  if (wave >= 31) return 4;
-  if (wave >= 21) return 3;
-  if (wave >= 11) return 2;
+  // Shibuya Fog is a standalone game: every wave stays in the Tokyo district.
+  // Stages 2-7 remain defined only for legacy saves / admin stage selection.
+  void wave;
   return 1;
 }
 
@@ -1239,6 +1236,8 @@ export function clampMapStage(raw: unknown, fallbackWave?: number): MapStage {
 }
 
 export function getMapHalfExtent(stage: MapStage): number {
+  // Stage 1 Shibuya Fog district: 175m x 175m Tokyo street grid.
+  if (stage === 1) return 87.5;
   return stage === 7 ? 112.5 : 52.5;
 }
 
@@ -2614,7 +2613,7 @@ export const PLAYER_TITLES: Record<PlayerTitleId, PlayerTitleDef> = {
   },
   deadzone_legend: {
     id: 'deadzone_legend',
-    name: 'Dead Zone Legend',
+    name: 'Shibuya Fog Legend',
     rarity: 'mythic',
     unlockLabel: 'Eliminate 5,000 specters total',
     accentHex: '#e879f9',

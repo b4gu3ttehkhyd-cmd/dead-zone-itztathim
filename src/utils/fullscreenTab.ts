@@ -59,31 +59,19 @@ function getDocsPngFavicon(): string {
   const ctx = c.getContext('2d');
   if (!ctx) return '';
 
-  // Google Docs blue document body with folded top-right corner
-  ctx.fillStyle = '#2684fc';
+  // Shibuya Fog sign: dark-blue tile, pink neon 渋, cyan fog lines
+  ctx.fillStyle = '#05070f';
   ctx.beginPath();
-  ctx.moveTo(6, 2);
-  ctx.lineTo(20, 2);
-  ctx.lineTo(28, 10);
-  ctx.lineTo(28, 30);
-  ctx.lineTo(6, 30);
-  ctx.closePath();
+  ctx.roundRect(0, 0, 32, 32, 7);
   ctx.fill();
-
-  // Darker blue folded corner triangle
-  ctx.fillStyle = '#0066da';
-  ctx.beginPath();
-  ctx.moveTo(20, 2);
-  ctx.lineTo(28, 10);
-  ctx.lineTo(20, 10);
-  ctx.closePath();
-  ctx.fill();
-
-  // White document text lines
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(9, 14, 14, 2.2);
-  ctx.fillRect(9, 18.5, 14, 2.2);
-  ctx.fillRect(9, 23, 10, 2.2);
+  ctx.fillStyle = '#ff2e88';
+  ctx.font = '900 15px "Noto Sans JP", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('渋', 16, 17);
+  ctx.fillStyle = '#22d3ee';
+  ctx.fillRect(6, 21, 20, 2.4);
+  ctx.fillStyle = 'rgba(238,242,255,0.75)';
+  ctx.fillRect(9, 26, 14, 2.2);
 
   return c.toDataURL('image/png');
 }
@@ -113,7 +101,7 @@ function buildStandaloneSingleFileHtml(popoutMode = true): string | null {
   const headParts: string[] = [
     '<meta charset="UTF-8" />',
     '<meta name="viewport" content="width=device-width, initial-scale=1.0" />',
-    '<title>Untitled document - Google Docs</title>',
+    '<title>Shibuya Fog 渋谷霧 — Tokyo Zombie Base Defense</title>',
   ];
   if (docsFavicon) {
     headParts.push(`<link rel="icon" type="image/png" href="${docsFavicon}" />`);
@@ -152,12 +140,12 @@ function buildStandaloneSingleFileHtml(popoutMode = true): string | null {
     '<!doctype html>',
     ...(popoutMode
       ? []
-      : ['<!-- Dead Zone 3D Standalone HTML Bundle — Paste Directly Into Google Sites -->']),
+      : ['<!-- Shibuya Fog Standalone HTML Bundle -->']),
     '<html lang="en">',
     '  <head>',
     `    ${headParts.join('\n    ')}`,
     '  </head>',
-    '  <body class="bg-[#07090b] text-[#e4e1d6] overflow-hidden select-none antialiased">',
+    '  <body class="bg-[#05070f] text-[#eef2ff] overflow-hidden select-none antialiased">',
     '    <div id="root"></div>',
     `    ${bootScript}`,
     '  </body>',
@@ -171,7 +159,7 @@ function preparePopoutHtmlFromRawBundle(rawHtml: string): string {
 
   let html = rawHtml.replace(
     /<title>[\s\S]*?<\/title>/i,
-    `<title>Untitled document - Google Docs</title>${faviconTag ? `\n    ${faviconTag}` : ''}`
+    `<title>Shibuya Fog 渋谷霧 — Tokyo Zombie Base Defense</title>${faviconTag ? `\n    ${faviconTag}` : ''}`
   );
 
   const apiBase = resolveCurrentApiBase();
@@ -253,12 +241,12 @@ function writeIntoBlankWindow(newWin: Window, html: string): boolean {
     newWin.document.open();
     newWin.document.write(html);
     newWin.document.close();
-    newWin.document.title = 'Untitled document - Google Docs';
+    newWin.document.title = 'Shibuya Fog 渋谷霧 — Tokyo Zombie Base Defense';
     applyDocsFavicon(newWin.document);
     window.setTimeout(() => {
       try {
         if (!newWin.closed && newWin.document) {
-          newWin.document.title = 'Untitled document - Google Docs';
+          newWin.document.title = 'Shibuya Fog 渋谷霧 — Tokyo Zombie Base Defense';
           applyDocsFavicon(newWin.document);
         }
       } catch {
@@ -284,11 +272,11 @@ function buildLoadingPlaceholderHtml(): string {
     '<html lang="en">',
     '  <head>',
     '    <meta charset="UTF-8" />',
-    '    <title>Untitled document - Google Docs</title>',
+    '    <title>Shibuya Fog 渋谷霧 — Tokyo Zombie Base Defense</title>',
     `    ${faviconTag}`,
-    '    <style>html,body{margin:0;height:100%;background:#07090b;color:#dfd9c3;display:flex;align-items:center;justify-content:center;font-family:monospace;letter-spacing:.16em;font-weight:700;}</style>',
+    '    <style>html,body{margin:0;height:100%;background:#05070f;color:#a5f3fc;display:flex;align-items:center;justify-content:center;font-family:monospace;letter-spacing:.16em;font-weight:700;}</style>',
     '  </head>',
-    '  <body>LOADING DEAD ZONE 3D...</body>',
+    '  <body>LOADING SHIBUYA FOG 渋谷霧…</body>',
     '</html>',
   ].join('\n');
 }

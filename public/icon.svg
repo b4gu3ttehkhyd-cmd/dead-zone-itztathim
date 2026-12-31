@@ -1,11 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <!-- Google Docs Blue Document Body with Folded Top-Right Corner (Centered) -->
-  <path d="M112 32h224l96 96v320a32 32 0 0 1-32 32H112a32 32 0 0 1-32-32V64a32 32 0 0 1 32-32z" fill="#2684fc" />
-  <!-- Darker Blue Folded Corner -->
-  <path d="M336 32l96 96h-72a24 24 0 0 1-24-24V32z" fill="#0066da" />
-  <!-- Crisp White Document Text Lines -->
-  <rect x="144" y="216" width="224" height="28" rx="6" fill="#ffffff" />
-  <rect x="144" y="276" width="224" height="28" rx="6" fill="#ffffff" />
-  <rect x="144" y="336" width="224" height="28" rx="6" fill="#ffffff" />
-  <rect x="144" y="396" width="152" height="28" rx="6" fill="#ffffff" />
+  <!-- Shibuya Fog: neon sign over fog banks on a Tokyo night -->
+  <rect width="512" height="512" rx="112" fill="#05070f"/>
+  <circle cx="352" cy="160" r="72" fill="#ff2e88"/>
+  <circle cx="352" cy="160" r="72" fill="none" stroke="#ff5da2" stroke-width="10" opacity="0.55"/>
+  <rect x="80" y="272" width="352" height="40" rx="20" fill="#22d3ee"/>
+  <rect x="128" y="352" width="272" height="40" rx="20" fill="#eef2ff" opacity="0.75"/>
+  <rect x="176" y="432" width="192" height="32" rx="16" fill="#ff5da2" opacity="0.85"/>
 </svg>

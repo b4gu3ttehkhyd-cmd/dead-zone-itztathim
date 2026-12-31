@@ -446,6 +446,11 @@ export class FlowFieldNav {
       this.cellSize = 1.5;
       this.halfSpan = 117;
       this.gridW = 156;
+    } else if (mapStage === 1) {
+      // Shibuya Fog 175m district: 1.25m cells keep door carving crisp (144x144 < MAX_CELLS)
+      this.cellSize = 1.25;
+      this.halfSpan = 90;
+      this.gridW = 144;
     } else {
       this.cellSize = 1.0;
       this.halfSpan = 56;
@@ -454,7 +459,7 @@ export class FlowFieldNav {
     this.stageHouses = houseZones.filter((h) => h.mapStage === mapStage);
     this.blocked.fill(0);
 
-    const basePad = mapStage === 7 ? 0.25 : 0.34;
+    const basePad = mapStage === 7 ? 0.25 : mapStage === 1 ? 0.3 : 0.34;
     const minSpan = this.cellSize + 0.16;
     for (let oi = 0; oi < obstacles.length; oi++) {
       const ob = obstacles[oi];
@@ -2027,9 +2032,9 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     const g = mapGroups[stage];
 
     // Extended dark outer fog floor
-    const outerSpan = stage === 7 ? 440 : 300;
+    const outerSpan = stage === 7 ? 440 : stage === 1 ? 400 : 300;
     const outerFloorTex = prepTex(
-      createSimGridFloorTexture(theme.floorBaseCss, 'rgba(36, 44, 46, 0.2)', 'rgba(24, 30, 32, 0.1)', theme.accentCss, stage === 7 ? 42 : 28)
+      createSimGridFloorTexture(theme.floorBaseCss, 'rgba(36, 44, 46, 0.2)', 'rgba(24, 30, 32, 0.1)', theme.accentCss, stage === 7 ? 42 : stage === 1 ? 40 : 28)
     );
     const outerFloor = new THREE.Mesh(
       new THREE.PlaneGeometry(outerSpan, outerSpan),
@@ -2065,7 +2070,7 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       metalness: 0.18,
     });
     const laneMat = new THREE.MeshStandardMaterial({
-      map: prepTex(createSimLaneTexture(theme.floorBaseCss, '#2b3235', theme.accentCss, stage === 7 ? 24 : 12)),
+      map: prepTex(createSimLaneTexture(theme.floorBaseCss, '#2b3235', theme.accentCss, stage === 7 ? 24 : stage === 1 ? 20 : 12)),
       roughness: 0.9,
       metalness: 0.08,
     });
@@ -2100,7 +2105,7 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     });
 
     // Weathered concrete perimeter posts + periodic eerie tungsten sconces
-    const pylonStep = stage === 7 ? 28 : 18;
+    const pylonStep = stage === 7 ? 28 : stage === 1 ? 25 : 18;
     let postIdx = 0;
     for (let p = -bound; p <= bound + 0.1; p += pylonStep) {
       const isCorner = Math.abs(Math.abs(p) - bound) < 1;
@@ -2125,8 +2130,10 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     }
 
     // Distant fog-shrouded silhouette structures beyond containment perimeter
-    const towerCount = stage === 7 ? 20 : 14;
-    const outerDist = halfExtent + (stage === 7 ? 38 : 26);
+    // (stage 1: taller Tokyo towers with a few lit neon sign faces, emissive only)
+    const towerCount = stage === 7 ? 20 : stage === 1 ? 24 : 14;
+    const outerDist = halfExtent + (stage === 7 ? 38 : stage === 1 ? 34 : 26);
+    const towerSignMat = new THREE.MeshBasicMaterial({ color: 0xffd9a0, fog: true });
     for (let i = 0; i < towerCount; i++) {
       const ang = (i / towerCount) * Math.PI * 2 + stage * 0.27;
       const c = Math.cos(ang);
@@ -2135,99 +2142,375 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       const dOut = (outerDist + (i % 3) * 14) / maxAbs;
       const tx = c * dOut;
       const tz = s * dOut;
-      const tw = 3.8 + (i % 4) * 1.4;
-      const th = 14 + ((i * 7 + stage * 5) % 24);
+      const tw = stage === 1 ? 7 + (i % 4) * 2.4 : 3.8 + (i % 4) * 1.4;
+      const th = stage === 1 ? 26 + ((i * 11) % 34) : 14 + ((i * 7 + stage * 5) % 24);
       addSimBlock(stage, tx, th / 2, tz, tw, th, tw, obsidianTrimMat, false, undefined, 0, false);
+      if (stage === 1 && i % 3 === 0) {
+        const sign = new THREE.Mesh(new THREE.PlaneGeometry(tw * 0.55, th * 0.34), towerSignMat);
+        const inv = 1 / Math.max(0.001, Math.hypot(tx, tz));
+        sign.position.set(tx - tx * inv * (tw / 2 + 0.15), th * 0.62, tz - tz * inv * (tw / 2 + 0.15));
+        sign.lookAt(0, th * 0.62, 0);
+        g.add(sign);
+      }
     }
 
     return { wallMat, roofMat, laneMat, floorMat };
   };
 
   // =========================================================================
-  // MAP 1: WARD 04 — ABANDONED CORRIDOR & QUARANTINE YARD
+  // MAP 1: SHIBUYA FOG — TOKYO STREET DISTRICT (175m x 175m)
+  // Street grid: central avenue x=-4 (14m wide), scramble avenue z=0 (12m),
+  // ring streets x/z=+/-46 (10m). 16 enterable Tokyo shops/houses in the
+  // blocks between streets, doors facing streets/alleys (barricade-friendly),
+  // base-defense plaza at the scramble crossing (0,0), spawn (0,12).
   // =========================================================================
   {
     const stage: MapStage = 1;
     const g1 = mapGroups[1];
     const theme = SECTOR_SIM_THEMES[1];
-    const { roofMat, floorMat } = buildSimArenaFoundation(stage, 52.5, 22);
-    const [hqSpec, towerSpec, hangarSpec, guardSpec] = theme.bunkers;
+    const { roofMat, floorMat } = buildSimArenaFoundation(stage, 87.5, 36);
+    const [konbiniSpec, ramenSpec, arcadeSpec, shrineSpec] = theme.bunkers;
 
-    // Damp cracked corridor asphalt lane running N-S at x = -4 + courtyard slab
-    const convoyRoad = new THREE.Mesh(new THREE.PlaneGeometry(9.2, 102), asphaltMat);
-    convoyRoad.rotation.x = -Math.PI / 2;
-    convoyRoad.position.set(-4, 0.025, 0);
-    convoyRoad.receiveShadow = true;
-    const roadEdgeL = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 102), new THREE.MeshStandardMaterial({ color: 0x3b4244, roughness: 0.9 }));
-    roadEdgeL.rotation.x = -Math.PI / 2;
-    roadEdgeL.position.set(-8.5, 0.036, 0);
-    const roadEdgeR = roadEdgeL.clone();
-    roadEdgeR.position.set(0.5, 0.036, 0);
-    const hangarApron = new THREE.Mesh(new THREE.PlaneGeometry(34, 24), darkConcreteMat);
-    hangarApron.rotation.x = -Math.PI / 2;
-    hangarApron.position.set(22, 0.022, 22);
-    hangarApron.receiveShadow = true;
-    g1.add(convoyRoad, roadEdgeL, roadEdgeR, hangarApron);
-    // Faint faded paint centerline dashes
-    const dashMat = new THREE.MeshStandardMaterial({ color: 0x727874, roughness: 0.92, transparent: true, opacity: 0.35 });
-    for (let z = -46; z <= 46; z += 6) {
-      const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 2.6), dashMat);
-      dash.rotation.x = -Math.PI / 2;
-      dash.position.set(-4, 0.035, z);
-      g1.add(dash);
-    }
+    // --- Shared Tokyo materials (one material per surface type, reused everywhere) ---
+    const tokyoWallMats = [
+      new THREE.MeshStandardMaterial({ color: 0x8a8d90, roughness: 0.85, metalness: 0.05 }), // pale concrete
+      new THREE.MeshStandardMaterial({ color: 0x6e4a3a, roughness: 0.9, metalness: 0.04 }), // brick
+      new THREE.MeshStandardMaterial({ color: 0x2e3438, roughness: 0.7, metalness: 0.18 }), // dark tile
+      new THREE.MeshStandardMaterial({ color: 0x9a8a72, roughness: 0.92, metalness: 0.03 }), // warm stucco
+      new THREE.MeshStandardMaterial({ color: 0x5a4230, roughness: 0.9, metalness: 0.03 }), // wood
+      new THREE.MeshStandardMaterial({ color: 0x33555a, roughness: 0.65, metalness: 0.15 }), // teal tile
+    ];
+    const tokyoRoofMat = new THREE.MeshStandardMaterial({ color: 0x1c2126, roughness: 0.88, metalness: 0.12 });
+    const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0x3d4348, roughness: 0.95, metalness: 0.04 });
+    const planterMat = new THREE.MeshStandardMaterial({ color: 0x4a5054, roughness: 0.92, metalness: 0.06 });
+    const hedgeMat = new THREE.MeshStandardMaterial({ color: 0x1e3a24, roughness: 0.98, metalness: 0.0 });
+    const vermilionMat = new THREE.MeshStandardMaterial({ color: 0x8f2a1e, roughness: 0.72, metalness: 0.08 });
+    const truckWhiteMat = new THREE.MeshStandardMaterial({ color: 0xb8bcbe, roughness: 0.55, metalness: 0.2 });
+    const truckGreenMat = new THREE.MeshStandardMaterial({ color: 0x1d6b46, roughness: 0.6, metalness: 0.15 });
+    const neonPalette = [0xff5da2, 0x22d3ee, 0xfacc15, 0x4ade80, 0xa78bfa, 0xfb7185, 0x38bdf8, 0xf97316];
+    const neonMats = neonPalette.map(
+      (hex) => new THREE.MeshBasicMaterial({ color: hex, fog: true })
+    );
+    const windowGlowMat = new THREE.MeshBasicMaterial({ color: 0xffd9a0, fog: true });
 
-    // Tokyo GLB props from free packs (Polyfork CC BY 4.0, KayKit CC0; credits in public/assets/tokyo/CREDITS.md)
-    // Glue only: async load, place, no shadows. Collision stays with existing enterable shells.
+    // Neon fog-boundary strips over the perimeter fence (emissive only)
     {
-      const loader = new GLTFLoader();
-      const base = `${import.meta.env.BASE_URL || '/'}assets/tokyo/`;
-      const props: Array<[string, number, number, number, number]> = [
-        ['kabukicho-ichibangai-neon-gate-0d3289.glb', -4, 0, -44, 0],
-        ['illuminated-sign-column-e01dcf.glb', 10, 0, -30, 0.4],
-        ['illuminated-sign-column-e01dcf.glb', -18, 0, 8, -0.3],
-        ['japanese-suburban-house-0d0479.glb', -40, 0, 38, 0.5],
-        ['narrow-three-storey-tokyo-a03d11.glb', 40, 0, -38, -0.4],
-        ['avenue-street-light-b7000e.glb', 2, 0, -18, 0],
-        ['avenue-street-light-b7000e.glb', -10, 0, 20, Math.PI],
-        ['subway-entrance-46d10e.glb', 16, 0, 40, 0.2],
-        ['vehicle-traffic-signal-7c30fc.glb', 4, 0, 2, 0],
-        ['couch.glb', -25, 0, -24, 0.3],
-        ['table_medium.glb', -22, 0, -27, 0],
-        ['shelf_B_large.glb', 24, 0, 20, 1.2],
+      const bound = 88.5;
+      const strips: Array<[number, number, number, number, number]> = [
+        [0, -bound, bound * 2, 0.14, 0],
+        [0, bound, bound * 2, 0.14, 1],
+        [-bound, 0, 0.14, bound * 2, 1],
+        [bound, 0, 0.14, bound * 2, 0],
       ];
-      for (const [file, px, py, pz, ry] of props) {
-        loader.load(base + file, (gltf) => {
-          const obj = gltf.scene;
-          obj.position.set(px, py, pz);
-          obj.rotation.y = ry;
-          obj.traverse((o) => { o.castShadow = false; o.receiveShadow = false; });
-          g1.add(obj);
-        }, undefined, () => { /* optional prop: game runs without it */ });
+      for (const [sx, sz, sw, sd, ci] of strips) {
+        const strip = new THREE.Mesh(getBoxGeo(sw, 0.14, sd), neonMats[ci]);
+        strip.position.set(sx, 2.62, sz);
+        g1.add(strip);
       }
     }
 
-    // Tokyo neon signs (emissive planes only, no extra lights: Chromebook-safe)
-    const neonColors = [0xff5da2, 0x22d3ee, 0xfacc15, 0x4ade80, 0xa78bfa, 0xfb7185];
-    const neonSpots: Array<[number, number, number, number]> = [
-      [-16, 5.2, -20, 0], [18, 5.6, -20, 0], [-16, 4.6, 18, 0], [14, 5.0, 30, 0],
-      [-34, 5.4, -8, Math.PI / 2], [34, 5.2, 8, -Math.PI / 2], [-8, 6.0, -40, 0], [8, 5.8, 42, Math.PI],
+    // --- Streets: sidewalk slab + asphalt per street (12 planes total) ---
+    // [cx, cz, width(X), depth(Z)]
+    const streets: Array<[number, number, number, number]> = [
+      [-4, 0, 14, 175], // central avenue N-S
+      [0, 0, 175, 12], // scramble avenue E-W
+      [-46, 0, 10, 175], // west ring street
+      [46, 0, 10, 175], // east ring street
+      [0, -46, 175, 10], // north ring street
+      [0, 46, 175, 10], // south ring street
     ];
-    neonSpots.forEach(([nx, ny, nz, ry], i) => {
-      const sign = new THREE.Mesh(
-        new THREE.PlaneGeometry(4.6, 1.1),
-        new THREE.MeshBasicMaterial({ color: neonColors[i % neonColors.length], fog: true })
-      );
-      sign.position.set(nx, ny, nz);
-      sign.rotation.y = ry;
-      g1.add(sign);
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, ny, 6), darkConcreteMat);
-      pole.position.set(nx, ny / 2, nz);
-      g1.add(pole);
-    });
+    for (const [sx, sz, sw, sd] of streets) {
+      const walk = new THREE.Mesh(new THREE.PlaneGeometry(sw + 3.2, sd + 3.2), sidewalkMat);
+      walk.rotation.x = -Math.PI / 2;
+      walk.position.set(sx, 0.018, sz);
+      walk.receiveShadow = true;
+      const road = new THREE.Mesh(new THREE.PlaneGeometry(sw, sd), asphaltMat);
+      road.rotation.x = -Math.PI / 2;
+      road.position.set(sx, 0.026, sz);
+      road.receiveShadow = true;
+      g1.add(walk, road);
+    }
 
-    // 1) COMMAND HQ (NW) — L-Shaped Reinforced Concrete HQ + Western Barracks Annex + Comms Dish + Ramp
-    addEnterableRoomShell(stage, hqSpec, concreteMat, darkConcreteMat, floorMat, 0xe62e2e, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
+    // --- Instanced road paint: centre dashes + scramble/ring crosswalks (1 draw call) ---
+    {
+      const paint: Array<[number, number, number, number]> = []; // x,z,rotY,scaleX
+      for (const [sx, sz, sw, sd] of streets) {
+        const alongZ = sd > sw;
+        for (let t = -84; t <= 84; t += 6) {
+          if (Math.abs(t) < 9) continue; // keep intersections clear
+          paint.push(alongZ ? [sx, t, 0, 1] : [t, sz, Math.PI / 2, 1]);
+        }
+      }
+      // Crosswalk zebra stripes at the 7 main intersections
+      const crossings: Array<[number, number]> = [
+        [-4, 0], [-46, -46], [46, -46], [-46, 46], [46, 46], [-4, -46], [-4, 46],
+      ];
+      for (const [ix, iz] of crossings) {
+        for (let k = -2; k <= 2; k++) {
+          paint.push([ix + k * 2.2, iz - 8.2, 0, 2.6]); // north arm
+          paint.push([ix + k * 2.2, iz + 8.2, 0, 2.6]); // south arm
+          paint.push([ix - 8.2, iz + k * 2.2, Math.PI / 2, 2.6]); // west arm
+          paint.push([ix + 8.2, iz + k * 2.2, Math.PI / 2, 2.6]); // east arm
+        }
+      }
+      const paintMesh = new THREE.InstancedMesh(
+        new THREE.BoxGeometry(0.24, 0.02, 2.6),
+        new THREE.MeshStandardMaterial({ color: 0x9aa0a2, roughness: 0.92, transparent: true, opacity: 0.5 }),
+        paint.length
+      );
+      const dummy = new THREE.Object3D();
+      paint.forEach(([px, pz, ry, sxScale], i) => {
+        dummy.position.set(px, 0.04, pz);
+        dummy.rotation.set(0, ry, 0);
+        dummy.scale.set(sxScale, 1, 1);
+        dummy.updateMatrix();
+        paintMesh.setMatrixAt(i, dummy.matrix);
+      });
+      paintMesh.instanceMatrix.needsUpdate = true;
+      g1.add(paintMesh);
+    }
+
+    // --- Rain puddles on the streets (instanced glossy discs, no reflector cost) ---
+    {
+      const puddleMesh = new THREE.InstancedMesh(
+        new THREE.CircleGeometry(1, 18),
+        new THREE.MeshStandardMaterial({
+          color: 0x2c3a46,
+          roughness: 0.05,
+          metalness: 0.65,
+          transparent: true,
+          opacity: 0.55,
+          envMapIntensity: 1.3,
+        }),
+        40
+      );
+      const dummy = new THREE.Object3D();
+      for (let i = 0; i < 40; i++) {
+        const [sx, sz, sw, sd] = streets[i % streets.length];
+        const alongZ = sd > sw;
+        const t = -78 + ((i * 37) % 156);
+        const off = (((i * 53) % 100) / 100 - 0.5) * (Math.min(sw, sd) - 3);
+        dummy.position.set(alongZ ? sx + off : t, 0.045, alongZ ? t : sz + off);
+        dummy.rotation.set(-Math.PI / 2, 0, (i * 0.7) % Math.PI);
+        dummy.scale.set(1.4 + (i % 4) * 0.7, 0.9 + (i % 3) * 0.5, 1);
+        dummy.updateMatrix();
+        puddleMesh.setMatrixAt(i, dummy.matrix);
+      }
+      puddleMesh.instanceMatrix.needsUpdate = true;
+      g1.add(puddleMesh);
+    }
+
+    // --- Tokyo GLB props: each file loaded ONCE, instances are clones sharing
+    // geometry/materials (Chromebook-safe). No shadows, no collision: collision
+    // stays with the enterable shells, planters and street furniture blocks.
+    // Credits in public/assets/tokyo/CREDITS.md (Polyfork CC BY 4.0, KayKit CC0).
+    {
+      const loader = new GLTFLoader();
+      const base = `${import.meta.env.BASE_URL || '/'}assets/tokyo/`;
+      // file -> [x, z, rotY] placements
+      const placements: Record<string, Array<[number, number, number]>> = {
+        'kabukicho-ichibangai-neon-gate-0d3289.glb': [
+          [-4, -80, 0],
+          [-4, 80, Math.PI],
+        ],
+        'illuminated-sign-column-e01dcf.glb': [
+          [4.5, -62, 0.3], [-12.5, -18, -0.3], [4.5, 18, 0.4], [-12.5, 62, -0.2],
+          [52.5, -22, 0.2], [-52.5, 22, -0.4], [52.5, 62, 0.1], [-52.5, -62, -0.1],
+        ],
+        'japanese-suburban-house-0d0479.glb': [
+          [-68, -35, 0.5], [-68, 35, -0.4], [68, 35, 0.4], [-29, 36, 0.2],
+        ],
+        'narrow-three-storey-tokyo-a03d11.glb': [
+          [-25, -36, -0.3], [26, -36, 0.3], [24, 36, -0.2], [68, -35, 0.5],
+        ],
+        'avenue-street-light-b7000e.glb': [
+          [-12, -70, 0], [4, -46, Math.PI], [-12, -22, 0], [4, 22, Math.PI],
+          [-12, 46, 0], [4, 70, Math.PI], [-70, -7, Math.PI / 2], [-46, 7, -Math.PI / 2],
+          [46, -7, Math.PI / 2], [70, 7, -Math.PI / 2],
+        ],
+        'vehicle-traffic-signal-7c30fc.glb': [
+          [-12, -7, 0], [4, 7, Math.PI], [-40, 52, Math.PI / 2], [52, -40, -Math.PI / 2],
+        ],
+        'subway-entrance-46d10e.glb': [
+          [18, 10, 0.2], [-54, 54, 0.6], [54, -54, -0.4],
+        ],
+        // Furniture inside enterable houses (loot rooms feel lived-in)
+        'couch.glb': [
+          [-28, -28, 0.3], [-20, -66, 0.2], [72, 66, -0.3], [-62, 66, 0.4],
+        ],
+        'table_medium.glb': [
+          [24, -28, 0], [28, 66, 0.3], [72, -66, -0.2],
+        ],
+        'shelf_B_large.glb': [
+          [20, 20, 1.2], [-20, 72, 0.1], [28, -72, -0.2],
+          [-70, -17, 0.9], [70, -17, -0.9], [70, 27, 0.7],
+        ],
+      };
+      for (const [file, spots] of Object.entries(placements)) {
+        try {
+          loader.load(
+          base + file,
+          (gltf) => {
+            for (const [px, pz, ry] of spots) {
+              const obj = gltf.scene.clone(true);
+              obj.position.set(px, 0, pz);
+              obj.rotation.y = ry;
+              obj.traverse((o) => {
+                o.castShadow = false;
+                o.receiveShadow = false;
+              });
+              g1.add(obj);
+            }
+          },
+          undefined,
+            () => {
+              /* optional prop: game runs without it */
+            }
+          );
+        } catch {
+          /* optional prop: game runs without it */
+        }
+      }
+    }
+
+    // --- Storefront dressing for any enterable building: neon sign band over the
+    // door facade, awning, glowing shop windows flanking the door. Emissive only.
+    const addStorefront = (spec: SectorBunkerSpec, accentIdx: number) => {
+      const { cx, cz, w, d, h, doorSide } = spec;
+      const isNS = doorSide === 'N' || doorSide === 'S';
+      const outX = doorSide === 'E' ? 1 : doorSide === 'W' ? -1 : 0;
+      const outZ = doorSide === 'S' ? 1 : doorSide === 'N' ? -1 : 0;
+      const fx = cx + outX * (w / 2);
+      const fz = cz + outZ * (d / 2);
+      const span = isNS ? w : d;
+      const signMat = neonMats[accentIdx % neonMats.length];
+      // Sign band
+      const band = new THREE.Mesh(
+        getBoxGeo(isNS ? span * 0.88 : 0.22, 0.9, isNS ? 0.22 : span * 0.88),
+        signMat
+      );
+      band.position.set(fx + outX * 0.4, h - 0.55, fz + outZ * 0.4);
+      g1.add(band);
+      // Awning over the doorway
+      const awning = new THREE.Mesh(
+        getBoxGeo(isNS ? 5.2 : 1.7, 0.14, isNS ? 1.7 : 5.2),
+        tokyoWallMats[(accentIdx + 2) % tokyoWallMats.length]
+      );
+      awning.position.set(fx + outX * 0.95, 3.45, fz + outZ * 0.95);
+      awning.rotation[isNS ? 'x' : 'z'] = (isNS ? outZ : -outX) * 0.28;
+      g1.add(awning);
+      // Glowing shop windows flanking the door
+      for (const sideSign of [-1, 1]) {
+        const off = sideSign * Math.min(span * 0.32, 4.6);
+        const win = new THREE.Mesh(
+          new THREE.PlaneGeometry(Math.min(3.4, span * 0.3), 1.7),
+          windowGlowMat
+        );
+        win.position.set(
+          isNS ? cx + off : fx + outX * 0.3,
+          1.55,
+          isNS ? fz + outZ * 0.3 : cz + off
+        );
+        win.rotation.y = isNS ? (outZ > 0 ? 0 : Math.PI) : outX > 0 ? Math.PI / 2 : -Math.PI / 2;
+        g1.add(win);
+      }
+    };
+
+    // --- Simplified enterable Tokyo shop/house shell for the outer district:
+    // solid walls, one breachable barricade door, walkable roof, loot interior.
+    // ~14 meshes per building (vs ~40 for the core shells) for Chromebook perf.
+    const addTokyoShop = (spec: SectorBunkerSpec, idx: number) => {
+      const { name, cx, cz, w, d, h, doorSide } = spec;
+      const wallMat = tokyoWallMats[idx % tokyoWallMats.length];
+      const t = 0.5;
+      const doorW = 2.9;
+      const doorH = 3.15;
+      houseZones.push({
+        minX: cx - w / 2,
+        maxX: cx + w / 2,
+        minZ: cz - d / 2,
+        maxZ: cz + d / 2,
+        mapStage: stage,
+        name,
+      });
+      houseSpots.push({ x: cx, z: cz, mapStage: stage, name });
+      addSimBlock(stage, cx, 0.05, cz, w - 0.16, 0.1, d - 0.16, floorMat, false, undefined, 0, false);
+      const sides: Array<'N' | 'S' | 'E' | 'W'> = ['N', 'S', 'E', 'W'];
+      for (const side of sides) {
+        const isNS = side === 'N' || side === 'S';
+        const span = isNS ? w : d;
+        const wx = side === 'W' ? cx - w / 2 : side === 'E' ? cx + w / 2 : cx;
+        const wz = side === 'N' ? cz - d / 2 : side === 'S' ? cz + d / 2 : cz;
+        if (side === doorSide) {
+          const seg = Math.max(0.8, (span - doorW) / 2);
+          if (isNS) {
+            addSimBlock(stage, cx - doorW / 2 - seg / 2, h / 2, wz, seg, h, t, wallMat, true);
+            addSimBlock(stage, cx + doorW / 2 + seg / 2, h / 2, wz, seg, h, t, wallMat, true);
+            addSimBlock(stage, cx, doorH + (h - doorH) / 2, wz, doorW, h - doorH, t, wallMat, false);
+          } else {
+            addSimBlock(stage, wx, h / 2, cz - doorW / 2 - seg / 2, t, h, seg, wallMat, true);
+            addSimBlock(stage, wx, h / 2, cz + doorW / 2 + seg / 2, t, h, seg, wallMat, true);
+            addSimBlock(stage, wx, doorH + (h - doorH) / 2, cz, t, h - doorH, doorW, wallMat, false);
+          }
+          addDoor(stage, wx, wz, doorW, doorH, isNS, name, neonPalette[idx % neonPalette.length], theme.doorDefaultHex);
+        } else {
+          addSimBlock(stage, wx, h / 2, wz, isNS ? span : t, h, isNS ? t : span, wallMat, true);
+          // Lit upper windows on solid facades (fake glow, no extra lights)
+          const win = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(6, span * 0.55), 1.1), windowGlowMat);
+          win.position.set(
+            side === 'W' ? wx - 0.28 : side === 'E' ? wx + 0.28 : cx,
+            h - 1.3,
+            side === 'N' ? wz - 0.28 : side === 'S' ? wz + 0.28 : cz
+          );
+          win.rotation.y = side === 'S' ? 0 : side === 'N' ? Math.PI : side === 'E' ? Math.PI / 2 : -Math.PI / 2;
+          g1.add(win);
+        }
+      }
+      // Walkable roof + rooftop AC unit + interior shelf (clear of the door aisle)
+      addWalkableDeck(stage, cx, h + 0.24, cz, w + 0.6, d + 0.6, 0.28, tokyoRoofMat, theme.accentHex, {
+        label: `${name} Roof`,
+      });
+      addSimBlock(stage, cx + w * 0.24, h + 0.75, cz - d * 0.2, 1.8, 1.0, 1.4, planterMat, false, undefined, 0, false);
+      const shelfOffX = doorSide === 'E' ? -w * 0.3 : doorSide === 'W' ? w * 0.3 : -w * 0.26;
+      const shelfOffZ = doorSide === 'S' ? -d * 0.3 : doorSide === 'N' ? d * 0.3 : -d * 0.26;
+      addSimBlock(stage, cx + shelfOffX, 0.8, cz + shelfOffZ, 3.0, 1.6, 0.9, simCrateMat, true, undefined, 0, false);
+      const ceilBar = new THREE.Mesh(getBoxGeo(Math.min(w * 0.45, 5.5), 0.08, 0.22), windowGlowMat);
+      ceilBar.position.set(cx, h - 0.14, cz);
+      g1.add(ceilBar);
+      addStorefront(spec, idx);
+    };
+
+    // Vertical neon blade signs on every enterable building (1 instanced draw call)
+    {
+      const signMesh = new THREE.InstancedMesh(
+        new THREE.PlaneGeometry(0.95, 3.4),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, fog: true, side: THREE.DoubleSide }),
+        theme.bunkers.length
+      );
+      const dummy = new THREE.Object3D();
+      const color = new THREE.Color();
+      theme.bunkers.forEach((spec, i) => {
+        const isNS = spec.doorSide === 'N' || spec.doorSide === 'S';
+        const outX = spec.doorSide === 'E' ? 1 : spec.doorSide === 'W' ? -1 : 0;
+        const outZ = spec.doorSide === 'S' ? 1 : spec.doorSide === 'N' ? -1 : 0;
+        dummy.position.set(
+          spec.cx + outX * (spec.w / 2 + 0.75) + (isNS ? spec.w / 2 - 0.6 : 0),
+          Math.min(spec.h - 0.4, 4.6),
+          spec.cz + outZ * (spec.d / 2 + 0.75) + (isNS ? 0 : spec.d / 2 - 0.6)
+        );
+        dummy.rotation.set(0, isNS ? Math.PI / 2 : 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        signMesh.setMatrixAt(i, dummy.matrix);
+        signMesh.setColorAt(i, color.setHex(neonPalette[i % neonPalette.length]));
+      });
+      signMesh.instanceMatrix.needsUpdate = true;
+      if (signMesh.instanceColor) signMesh.instanceColor.needsUpdate = true;
+      g1.add(signMesh);
+    }
+
+    // 1) CONVENIENCE STORE BASE (NW inner) — enterable, roof deck + ramp, rooftop sign
+    addEnterableRoomShell(stage, konbiniSpec, tokyoWallMats[0], tokyoRoofMat, floorMat, 0x4ade80, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
       roofRailings: [
         { side: 'N', height: 1.05 },
         { side: 'W', gapCenter: -24.5, gapWidth: 7.4, height: 1.05 },
@@ -2235,29 +2518,29 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
         { side: 'E', gapCenter: -26, gapWidth: 4.4, height: 1.05 },
       ],
     });
-    // Western L-wing annex solid block + connected walkable roof deck at matching y = 4.44
-    addSimBlock(stage, -35.5, 2.1, -19.5, 6.0, 4.2, 13.0, concreteMat, true, 0xe62e2e, 0.42);
-    addWalkableDeck(stage, -35.5, 4.44, -19.5, 6.4, 13.4, 0.28, darkConcreteMat, 0xe62e2e, {
-      label: 'HQ West Wing Deck',
+    addStorefront(konbiniSpec, 3);
+    // West annex (storage wing) + connected walkable roof deck at y = 4.44
+    addSimBlock(stage, -35.5, 2.1, -19.5, 6.0, 4.2, 13.0, tokyoWallMats[0], true);
+    addWalkableDeck(stage, -35.5, 4.44, -19.5, 6.4, 13.4, 0.28, tokyoRoofMat, 0x4ade80, {
+      label: 'Konbini Annex Deck',
       railings: [
         { side: 'N', height: 1.05 },
         { side: 'W', height: 1.05 },
         { side: 'S', height: 1.05 },
       ],
-      railMat: concreteMat,
+      railMat: tokyoWallMats[0],
     });
-    // Rooftop tactical radar dish on HQ NW corner
-    addSimBlock(stage, -30.5, 5.2, -29.2, 1.4, 1.5, 1.4, darkConcreteMat, true, 0xe62e2e, 0.65);
-    const hqDish = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 0.35, 0.7, 10, 1, true), corrugatedSteelMat);
-    hqDish.position.set(-30.5, 6.4, -29.2);
-    hqDish.rotation.x = 0.65;
-    hqDish.rotation.z = -0.35;
-    g1.add(hqDish);
-    // HQ South Ramp climbing North onto HQ roof (y = 0 -> 4.44)
-    addWalkableRamp(stage, -32.0, -28.4, -21.2, -11.4, 0, 4.44, 'N', concreteMat, 0xe62e2e, 0xfdeaea, 'HQ Ramp');
+    // Rooftop sign tower + AC units instead of the old radar dish
+    addSimBlock(stage, -30.5, 5.2, -29.2, 1.4, 1.5, 1.4, planterMat, true);
+    addSimBlock(stage, -30.5, 7.0, -29.2, 0.22, 2.4, 0.22, planterMat, false, undefined, 0, false);
+    const konbiniSign = new THREE.Mesh(getBoxGeo(3.6, 1.1, 0.24), neonMats[3]);
+    konbiniSign.position.set(-30.5, 8.3, -29.2);
+    g1.add(konbiniSign);
+    // South ramp climbing north onto the konbini roof (y = 0 -> 4.44)
+    addWalkableRamp(stage, -32.0, -28.4, -21.2, -11.4, 0, 4.44, 'N', tokyoWallMats[0], 0x4ade80, 0xfdeaea, 'Konbini Ramp');
 
-    // 2) OVERLOOK WATCHTOWER (NE) — Concrete Bunker + Elevated Firing Deck + Open Steel Crow's Nest + Ramp
-    addEnterableRoomShell(stage, towerSpec, concreteMat, darkConcreteMat, floorMat, 0xe62e2e, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
+    // 2) RAMEN SHOP (NE inner) — enterable, rooftop terrace + ramp
+    addEnterableRoomShell(stage, ramenSpec, tokyoWallMats[4], tokyoRoofMat, floorMat, 0xfb7185, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
       roofRailings: [
         { side: 'N', height: 1.05 },
         { side: 'E', height: 1.05 },
@@ -2265,48 +2548,48 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
         { side: 'W', gapCenter: -26, gapWidth: 4.2, height: 1.05 },
       ],
     });
-    // Open steel watchtower canopy posts on NE corner of Overlook Deck (y = 4.44 -> 8.6)
+    addStorefront(ramenSpec, 5);
+    // Rooftop terrace canopy (wood posts + vermilion roof) on the NE corner
     [
       [26.8, -29.6],
       [30.2, -29.6],
       [26.8, -26.2],
       [30.2, -26.2],
     ].forEach(([px, pz]) => {
-      addSimBlock(stage, px, 6.5, pz, 0.34, 4.1, 0.34, darkConcreteMat, true, 0xe62e2e, 0.6);
+      addSimBlock(stage, px, 6.5, pz, 0.34, 4.1, 0.34, tokyoWallMats[4], true);
     });
-    addSimBlock(stage, 28.5, 8.75, -27.9, 4.4, 0.32, 4.4, corrugatedSteelMat, false, 0xe62e2e, 0.7);
-    registerFlickerLight(1, 28.5, 9.2, -27.9, 0xe62e2e, 20, 1.5, 'red', 3.0, { isBeacon: true });
-    // Overlook Tower South Ramp
-    addWalkableRamp(stage, 26.6, 30.2, -21.4, -11.8, 0, 4.44, 'N', gratingDeckMat, 0xe62e2e, 0xfdeaea, 'Tower Ramp');
+    addSimBlock(stage, 28.5, 8.75, -27.9, 4.4, 0.32, 4.4, vermilionMat, false);
+    registerFlickerLight(1, 28.5, 9.2, -27.9, 0xff8a5c, 20, 1.5, 'amber', 3.0, { isBeacon: true });
+    addWalkableRamp(stage, 26.6, 30.2, -21.4, -11.8, 0, 4.44, 'N', tokyoWallMats[1], 0xfb7185, 0xfdeaea, 'Ramen Ramp');
 
-    // ELEVATED STEEL SKYBRIDGE linking Command HQ (-17.5) <-> Overlook Tower (21.0) at y = 4.44
-    addWalkableDeck(stage, 1.75, 4.44, -26, 39.2, 3.8, 0.34, gratingDeckMat, 0xe62e2e, {
-      label: 'FOB Skybridge',
+    // PEDESTRIAN OVERPASS linking konbini roof <-> ramen roof at y = 4.44,
+    // with neon edge strips (Shibuya station walkway look)
+    addWalkableDeck(stage, 1.75, 4.44, -26, 39.2, 3.8, 0.34, sidewalkMat, 0x22d3ee, {
+      label: 'Station Overpass',
       railings: [
         { side: 'N', height: 1.02 },
         { side: 'S', height: 1.02 },
       ],
-      railMat: darkConcreteMat,
+      railMat: planterMat,
       pillars: [
         [-11.5, -26],
         [9.5, -26],
       ],
-      pillarMat: darkConcreteMat,
+      pillarMat: planterMat,
     });
-    // Overhead truss arches above skybridge for unmistakable real-world military bridge silhouette
-    [-9, 2, 13].forEach((bx) => {
-      addSimBlock(stage, bx, 6.1, -27.8, 0.24, 3.2, 0.24, darkConcreteMat, false, 0xe62e2e, 0.55);
-      addSimBlock(stage, bx, 6.1, -24.2, 0.24, 3.2, 0.24, darkConcreteMat, false, 0xe62e2e, 0.55);
-      addSimBlock(stage, bx, 7.7, -26.0, 0.26, 0.24, 3.9, darkConcreteMat, false, 0xfdeaea, 0.55);
+    [-27.95, -24.05].forEach((nz, i) => {
+      const strip = new THREE.Mesh(getBoxGeo(38.6, 0.1, 0.1), neonMats[i === 0 ? 0 : 1]);
+      strip.position.set(1.75, 5.52, nz);
+      g1.add(strip);
     });
 
-    // 3) VEHICLE HANGAR (SE) — Drive-Thru Corrugated Quonset Hangar + Side Walkable Catwalk + Armored APC Inside
-    addEnterableRoomShell(stage, hangarSpec, corrugatedSteelMat, roofMat, asphaltMat, 0xe62e2e, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
+    // 3) ARCADE HALL (SE inner) — open east bay, arched roof, delivery truck inside
+    addEnterableRoomShell(stage, arcadeSpec, tokyoWallMats[2], roofMat, asphaltMat, 0xa78bfa, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
       openSides: ['E'],
       solidSides: ['N', 'S'],
       skipRoof: true,
     });
-    // Multi-segment curved barrel-vault Quonset hangar roof arching above y = 5.4
+    addStorefront(arcadeSpec, 4);
     const archSteps = 7;
     for (let i = 0; i < archSteps; i++) {
       const a0 = -Math.PI * 0.44 + (i / archSteps) * Math.PI * 0.88;
@@ -2314,18 +2597,17 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       const midA = (a0 + a1) * 0.5;
       const rad = 7.4;
       const segLen = 2 * rad * Math.sin((a1 - a0) * 0.5) + 0.14;
-      const panel = new THREE.Mesh(getBoxGeo(18.6, 0.28, segLen), corrugatedSteelMat);
-      panel.position.set(hangarSpec.cx, 4.95 + Math.cos(midA) * 3.1, hangarSpec.cz + Math.sin(midA) * rad);
+      const panel = new THREE.Mesh(getBoxGeo(18.6, 0.28, segLen), tokyoWallMats[2]);
+      panel.position.set(arcadeSpec.cx, 4.95 + Math.cos(midA) * 3.1, arcadeSpec.cz + Math.sin(midA) * rad);
       panel.rotation.x = midA * 0.44;
       panel.castShadow = true;
-      const pEdge = new THREE.LineSegments(getBoxEdges(18.6, 0.28, segLen), getEdgeLineMat(0xe62e2e, 0.38));
-      panel.add(pEdge);
       g1.add(panel);
     }
-    // Parked Tactical Armored APC Chassis inside the Hangar (south bay, leaving north lane clear!)
-    addSimBlock(stage, 25.5, 1.05, 25.2, 6.2, 1.5, 2.8, corrugatedSteelMat, true, 0xe62e2e, 0.55);
-    addSimBlock(stage, 24.8, 2.0, 25.2, 3.6, 0.85, 2.2, darkConcreteMat, true, 0xfdeaea, 0.45);
-    [-1.9, 0, 1.9].forEach((wx) => {
+    // Parked konbini delivery truck inside the arcade south bay (north lane clear)
+    addSimBlock(stage, 25.5, 1.35, 25.2, 6.2, 2.1, 2.8, truckWhiteMat, true);
+    addSimBlock(stage, 25.5, 1.9, 25.2, 6.24, 0.5, 2.84, truckGreenMat, false, undefined, 0, false);
+    addSimBlock(stage, 21.6, 0.95, 25.2, 1.6, 1.3, 2.4, tokyoWallMats[2], true);
+    [-1.9, 1.9].forEach((wx) => {
       const wL = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.36, 10), asphaltMat);
       wL.rotation.x = Math.PI / 2;
       wL.position.set(25.5 + wx, 0.55, 26.65);
@@ -2333,9 +2615,9 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       wR.position.z = 23.75;
       g1.add(wL, wR);
     });
-    // Elevated Walkable Hangar Side Catwalk & Firing Balcony along West Hangar wall + North Access Ramp
-    addWalkableDeck(stage, 12.8, 4.0, 22, 3.8, 14.8, 0.3, gratingDeckMat, 0xe62e2e, {
-      label: 'Hangar Overlook Catwalk',
+    // Arcade west catwalk balcony + north access ramp
+    addWalkableDeck(stage, 12.8, 4.0, 22, 3.8, 14.8, 0.3, sidewalkMat, 0xa78bfa, {
+      label: 'Arcade Balcony',
       railings: [
         { side: 'W', height: 1.0 },
         { side: 'S', height: 1.0 },
@@ -2347,10 +2629,10 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
         [11.4, 28.5],
       ],
     });
-    addWalkableRamp(stage, 11.0, 14.6, 6.4, 15.0, 0, 4.0, 'S', gratingDeckMat, 0xe62e2e, 0xfdeaea, 'Hangar Catwalk Ramp');
+    addWalkableRamp(stage, 11.0, 14.6, 6.4, 15.0, 0, 4.0, 'S', sidewalkMat, 0xa78bfa, 0xfdeaea, 'Arcade Balcony Ramp');
 
-    // 4) GUARDHOUSE CHECKPOINT (SW) — Concrete Post + Boom Gate Barrier + Walkable Roof + North Ramp
-    addEnterableRoomShell(stage, guardSpec, concreteMat, darkConcreteMat, floorMat, 0xe62e2e, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
+    // 4) SHRINE HOUSE (SW inner) — enterable, roof + ramp, vermilion torii at the door
+    addEnterableRoomShell(stage, shrineSpec, tokyoWallMats[4], tokyoRoofMat, floorMat, 0xf97316, theme.accentHex, theme.haloKey, theme.doorDefaultHex, {
       roofRailings: [
         { side: 'W', height: 1.0 },
         { side: 'S', height: 1.0 },
@@ -2358,72 +2640,117 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
         { side: 'N', gapCenter: -30.4, gapWidth: 4.4, height: 1.0 },
       ],
     });
-    addWalkableRamp(stage, -32.2, -28.6, 13.0, 21.8, 0, 4.04, 'S', concreteMat, 0xe62e2e, 0xfdeaea, 'Guardhouse Ramp');
-    // Striped Checkpoint Boom Gate projecting partially toward convoy lane (high enough to walk under)
-    addSimBlock(stage, -22.2, 0.7, 25.5, 0.7, 1.4, 0.7, darkConcreteMat, true, 0x3b4246, 0.45);
-    const boomArm = new THREE.Mesh(
-      getBoxGeo(7.5, 0.16, 0.16),
-      new THREE.MeshStandardMaterial({ color: 0x5c2424, roughness: 0.8, metalness: 0.35 })
-    );
-    boomArm.position.set(-18.8, 2.8, 25.5);
-    boomArm.rotation.z = 0.42;
-    g1.add(boomArm);
+    addStorefront(shrineSpec, 7);
+    addWalkableRamp(stage, -32.2, -28.6, 13.0, 21.8, 0, 4.04, 'S', tokyoWallMats[3], 0xf97316, 0xfdeaea, 'Shrine Ramp');
+    // Torii gate in front of the east door (posts collide: barricade-friendly choke)
+    addSimBlock(stage, -21.5, 2.1, 23.8, 0.42, 4.2, 0.42, vermilionMat, true);
+    addSimBlock(stage, -21.5, 2.1, 28.2, 0.42, 4.2, 0.42, vermilionMat, true);
+    addSimBlock(stage, -21.5, 4.45, 26, 0.5, 0.42, 6.4, vermilionMat, false);
+    addSimBlock(stage, -21.5, 3.65, 26, 0.36, 0.3, 5.2, vermilionMat, false);
 
-    // Central Derelict Quarantine Floodlight & Rotary Siren Mast (at 0,0 — zero sci-fi crystals!)
-    const ringFloor = new THREE.Mesh(
-      new THREE.RingGeometry(4.0, 5.8, 12),
-      new THREE.MeshStandardMaterial({ color: 0x1a1f22, roughness: 0.94, metalness: 0.14, side: THREE.DoubleSide })
+    // 5-16) OUTER DISTRICT enterable shops/houses (north/south rows + mid blocks)
+    theme.bunkers.slice(4).forEach((spec, i) => addTokyoShop(spec, i + 4));
+
+    // --- Base-defense plaza at the scramble crossing: signal tower centrepiece ---
+    const plazaRing = new THREE.Mesh(
+      new THREE.RingGeometry(5.6, 8.2, 24),
+      new THREE.MeshStandardMaterial({ color: 0x2a3138, roughness: 0.9, metalness: 0.14, side: THREE.DoubleSide })
     );
-    ringFloor.rotation.x = -Math.PI / 2;
-    ringFloor.position.y = 0.04;
-    g1.add(ringFloor);
-    addSimBlock(1, 0, 0.45, 0, 3.4, 0.9, 3.4, concreteMat, true);
-    addSimBlock(1, 0, 3.7, 0, 1.15, 5.8, 1.15, darkConcreteMat, true);
-    // Rusted iron floodlight cross-arm, dual hooded lamps & rotary red quarantine siren
-    const sirenCrossArm = new THREE.Mesh(getBoxGeo(2.8, 0.18, 0.22), rustGirderMat);
-    sirenCrossArm.position.set(0, 6.55, 0);
-    const sirenCap = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.56, 0.34, 10), gunmetalMat);
-    sirenCap.position.set(0, 6.82, 0);
-    const sirenBulb = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.22, 0.24, 0.42, 10),
-      new THREE.MeshStandardMaterial({ color: 0x8f1d1d, emissive: 0x6b1414, emissiveIntensity: 0.9, roughness: 0.38 })
-    );
-    sirenBulb.position.set(0, 7.18, 0);
-    const sirenLid = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.28, 0.1, 10), sconceBracketMat);
-    sirenLid.position.set(0, 7.42, 0);
-    [-1.15, 1.15].forEach((fx) => {
-      const hood = new THREE.Mesh(getBoxGeo(0.52, 0.34, 0.38), gunmetalMat);
-      hood.position.set(fx, 6.45, 0);
-      hood.rotation.x = 0.35;
-      const lens = new THREE.Mesh(getBoxGeo(0.4, 0.22, 0.06), sconceBulbMat);
-      lens.position.set(0, 0, 0.18);
-      hood.add(lens);
-      g1.add(hood);
+    plazaRing.rotation.x = -Math.PI / 2;
+    plazaRing.position.y = 0.04;
+    g1.add(plazaRing);
+    addSimBlock(1, 0, 0.45, 0, 3.4, 0.9, 3.4, planterMat, true);
+    addSimBlock(1, 0, 3.7, 0, 1.15, 5.8, 1.15, tokyoWallMats[2], true);
+    const signalArm = new THREE.Mesh(getBoxGeo(4.6, 0.2, 0.24), planterMat);
+    signalArm.position.set(0, 6.55, 0);
+    g1.add(signalArm);
+    // Traffic-light heads + neon ring on the tower (emissive only, no new lights)
+    const signalColors = [0xef4444, 0xfacc15, 0x4ade80];
+    [-1.8, 1.8].forEach((hx) => {
+      const head = new THREE.Mesh(getBoxGeo(0.42, 1.15, 0.3), tokyoWallMats[2]);
+      head.position.set(hx, 5.85, 0);
+      g1.add(head);
+      signalColors.forEach((hex, ci) => {
+        const lamp = new THREE.Mesh(
+          new THREE.CircleGeometry(0.11, 10),
+          new THREE.MeshBasicMaterial({ color: hex, fog: true })
+        );
+        lamp.position.set(hx, 6.18 - ci * 0.34, 0.17);
+        g1.add(lamp);
+      });
     });
-    g1.add(sirenCrossArm, sirenCap, sirenBulb, sirenLid);
-    registerFlickerLight(1, 0, 7.2, 0, 0xb8382c, 26, 2.2, 'red', 3.0, { isBeacon: true });
+    // Vertical neon sign panels on the tower (spawn faces this, not a blank pillar)
+    [0.62, -0.62].forEach((sz, si) => {
+      const panel = new THREE.Mesh(getBoxGeo(0.86, 3.6, 0.08), neonMats[si % neonMats.length]);
+      panel.position.set(0, 3.9, sz);
+      g1.add(panel);
+      const panelInner = new THREE.Mesh(
+        getBoxGeo(0.58, 3.25, 0.09),
+        new THREE.MeshBasicMaterial({ color: si === 0 ? 0x67e8f9 : 0xff5da2, fog: true })
+      );
+      panelInner.position.set(0, 3.9, sz * 1.02);
+      g1.add(panelInner);
+    });
+    const neonRing = new THREE.Mesh(
+      new THREE.TorusGeometry(1.7, 0.07, 8, 28),
+      neonMats[0]
+    );
+    neonRing.rotation.x = Math.PI / 2;
+    neonRing.position.set(0, 4.9, 0);
+    g1.add(neonRing);
+    registerFlickerLight(1, 0, 7.2, 0, 0xff5da2, 26, 2.2, 'red', 3.0, { isBeacon: true });
     trapExclCircles.push({ stage: 1, x: 0, z: 0, r: 6.2 });
 
-    // Sandbag Fighting Positions & Concrete Jersey Barriers (asymmetric military checkpoints)
+    // --- Planter cover blocks (barricade-friendly street cover, plaza + ring streets) ---
     [
-      [-14.5, -8.5, 4.4, 1.15, 1.0],
-      [11.5, -10.5, 4.4, 1.15, 1.0],
-      [-15.5, 16.0, 4.2, 1.15, 1.0],
-      [6.5, 22.0, 1.0, 1.15, 4.4],
-      [-13.5, 32.0, 4.6, 1.15, 1.0],
-      [34.0, -8.0, 4.4, 1.15, 1.0],
-    ].forEach(([sx, sz, sw, sh, sd]) => {
-      addSimBlock(stage, sx, sh / 2, sz, sw, sh, sd, sandbagMat, true, 0xe62e2e, 0.35, true);
+      [-14.5, -8.5, 4.4, 1.0],
+      [11.5, -10.5, 4.4, 1.0],
+      [-15.5, 16.0, 4.2, 1.0],
+      [6.5, 22.0, 1.0, 4.4],
+      [-13.5, 32.0, 4.6, 1.0],
+      [34.0, -8.0, 4.4, 1.0],
+      [-38, -38, 4.4, 1.0],
+      [38, 38, 4.4, 1.0],
+      [-38, 38, 4.4, 1.0],
+      [38, -38, 4.4, 1.0],
+      [-46, -20, 1.0, 4.4],
+      [46, 20, 1.0, 4.4],
+      [-20, 46, 4.4, 1.0],
+      [20, -46, 4.4, 1.0],
+    ].forEach(([sx, sz, sw, sd]) => {
+      addSimBlock(stage, sx, 0.55, sz, sw, 1.1, sd, planterMat, true);
+      addSimBlock(stage, sx, 1.22, sz, sw > sd ? sw * 0.92 : sw + 0.1, 0.26, sd > sw ? sd * 0.92 : sd + 0.1, hedgeMat, false, undefined, 0, false);
     });
-    // Olive tactical supply crate stacks
+
+    // --- Vending machines at street corners (glowing fronts, emissive only) ---
     [
-      [-39, -3],
-      [39, -2],
-      [-14, -40],
-      [6, 42],
-    ].forEach(([cx, cz]) => {
-      addSimBlock(1, cx, 0.8, cz, 2.2, 1.6, 2.2, corrugatedSteelMat, true, 0xe62e2e, 0.55);
-      addSimBlock(1, cx + 1.8, 0.55, cz + 0.5, 1.3, 1.1, 1.3, simCrateMat, true, 0xfdeaea, 0.55);
+      [-12.8, -32, Math.PI / 2],
+      [5.2, -32, -Math.PI / 2],
+      [-12.8, 32, Math.PI / 2],
+      [36, 12, Math.PI],
+      [-36, -12, 0],
+      [52.8, -46, -Math.PI / 2],
+      [-52.8, 46, Math.PI / 2],
+      [12, 52.8, Math.PI],
+    ].forEach(([vx, vz, ry], i) => {
+      const machine = new THREE.Group();
+      machine.position.set(vx, 0, vz);
+      machine.rotation.y = ry;
+      const body = new THREE.Mesh(getBoxGeo(1.25, 2.0, 0.85), tokyoWallMats[2]);
+      body.position.y = 1.0;
+      const front = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 1.55), neonMats[i % neonMats.length]);
+      front.position.set(0, 1.05, 0.44);
+      machine.add(body, front);
+      g1.add(machine);
+      obstacles.push({
+        minX: vx - 0.65,
+        maxX: vx + 0.65,
+        minZ: vz - 0.65,
+        maxZ: vz + 0.65,
+        minY: 0,
+        maxY: 2.0,
+        mapStage: stage,
+      });
     });
   }
 
@@ -4393,28 +4720,29 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
   // Pitch-dark survival-horror atmospheres across all 7 maps: oppressive blackness & creeping fog where the flashlight is essential
   const MAP_LIGHTING_PALETTES: Record<MapStage, MapDayNightPalette> = {
     1: {
-      dayBg: 0x030406,
-      duskBg: 0x020304,
-      nightBg: 0x010102,
-      dayFog: 0.048,
-      duskFog: 0.052,
-      nightFog: 0.056,
-      dayDir: 0x4b585e,
-      duskDir: 0x384247,
-      nightDir: 0x262f33,
-      dayAmb: 0x252c2f,
-      duskAmb: 0x1a2023,
-      nightAmb: 0x121618,
-      dayHemiSky: 0x313b3f,
-      duskHemiSky: 0x222a2e,
-      nightHemiSky: 0x151b1e,
-      dayHemiGround: 0x040507,
-      nightHemiGround: 0x020304,
-      daySpore: 0x6c7578,
-      nightSpore: 0x4f575a,
-      sunColor: 0x6b1418,
-      moonColor: 0x7c8a90,
-      skyTint: 0x262d32,
+      // Shibuya Fog: neon Tokyo night — indigo sky, pink/cyan city glow, readable streets
+      dayBg: 0x0a1020,
+      duskBg: 0x0d0a1e,
+      nightBg: 0x05070f,
+      dayFog: 0.03,
+      duskFog: 0.033,
+      nightFog: 0.037,
+      dayDir: 0x9fd8ff,
+      duskDir: 0xff9ec7,
+      nightDir: 0x7fb4e8,
+      dayAmb: 0x46598a,
+      duskAmb: 0x5a4470,
+      nightAmb: 0x33406e,
+      dayHemiSky: 0x5f7fb8,
+      duskHemiSky: 0x7a5a8f,
+      nightHemiSky: 0x3d548c,
+      dayHemiGround: 0x141126,
+      nightHemiGround: 0x0a0d1e,
+      daySpore: 0xa8c4e8,
+      nightSpore: 0x8fb0d8,
+      sunColor: 0xff5da2,
+      moonColor: 0xcfe6ff,
+      skyTint: 0x2a3a6e,
     },
     2: {
       dayBg: 0x030305,
@@ -4666,10 +4994,13 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     hemiLight.color.copy(scratchHemiSky);
     hemiLight.groundColor.copy(scratchHemiGround);
 
-    dirLight.intensity = (0.045 + q * 0.055) * dayBoost;
-    ambientLight.intensity = (0.018 + q * 0.018) * ambBoost;
-    hemiLight.intensity = (0.026 + q * 0.026) * hemiBoost;
-    renderer.toneMappingExposure = 0.86 + nDay * 0.03;
+    // Shibuya Fog (stage 1) is a neon-lit city night, not pitch-dark horror:
+    // city glow keeps streets/buildings readable while fog hides the district edge.
+    const neonBoost = activeStage === 1 ? 1 : 0;
+    dirLight.intensity = (0.045 + q * 0.055) * dayBoost * (1 + neonBoost * 1.6);
+    ambientLight.intensity = (0.018 + q * 0.018) * ambBoost * (1 + neonBoost * 2.6);
+    hemiLight.intensity = (0.026 + q * 0.026) * hemiBoost * (1 + neonBoost * 2.6);
+    renderer.toneMappingExposure = 0.86 + nDay * 0.03 + neonBoost * 0.16;
 
     // Skip expensive full-scene shadow map passes during pitch-dark horror lighting where directional shadows are virtually invisible
     const wantsShadows = q > 0.72 && dirLight.intensity >= 0.14;
@@ -4951,7 +5282,7 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
   const scatterHorrorBloodAndProps = (stage: MapStage) => {
     const grp = mapGroups[stage];
     const theme = SECTOR_SIM_THEMES[stage];
-    const halfExt = stage === 7 ? 102 : 46;
+    const halfExt = stage === 7 ? 102 : stage === 1 ? 80 : 46;
 
     // Deterministic per-stage PRNG so blood patterns are curated & consistent across sessions
     let seed = stage * 7919 + 1337;
@@ -4995,7 +5326,7 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     };
 
     // 1) Heavy blood pools, arterial bursts & dragged-body trails across arena lanes and open courtyards
-    const groundCount = stage === 7 ? 118 : 66;
+    const groundCount = stage === 7 ? 118 : stage === 1 ? 26 : 66; // Shibuya: wet streets, not a blood arena
     for (let i = 0; i < groundCount; i++) {
       const x = (rand() * 2 - 1) * halfExt;
       const z = (rand() * 2 - 1) * halfExt;
@@ -5008,7 +5339,7 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     }
 
     // 2) Concentrated massacre blood smears around the central arena landmark & spawn approach
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < (stage === 1 ? 3 : 10); i++) {
       const a = (i / 10) * Math.PI * 2 + rand() * 0.35;
       const r = 4.2 + rand() * 4.8;
       addFloorBlood(
@@ -5022,9 +5353,11 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       );
     }
     // Bloody drag trail right near player spawn (0, 12) for immediate horror atmosphere!
-    addFloorBlood(-1.8, 0, 8.6, 1.9, 3.8, 0.24, bloodDragDecalMat);
-    addFloorBlood(2.4, 0, 10.2, 2.5, 2.3, 1.1, bloodPoolDecalMat);
-    addFloorBlood(-0.6, 0, 15.1, 2.2, 2.0, -0.6, bloodSplatterDecalMat);
+    if (stage !== 1) {
+      addFloorBlood(-1.8, 0, 8.6, 1.9, 3.8, 0.24, bloodDragDecalMat);
+      addFloorBlood(2.4, 0, 10.2, 2.5, 2.3, 1.1, bloodPoolDecalMat);
+      addFloorBlood(-0.6, 0, 15.1, 2.2, 2.0, -0.6, bloodSplatterDecalMat);
+    }
 
     // 3) Every bunker: bloody threshold drag marks, interior floor pools, exterior & interior wall handprints/splatters, rooftop blood, hanging doorway chains & eerie red bulkhead strobes
     for (let bIdx = 0; bIdx < theme.bunkers.length; bIdx++) {
@@ -5286,7 +5619,7 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
   };
 
   const stageObstacleGrids: Record<MapStage, SpatialBoxGrid<ObstacleBox>> = {
-    1: new SpatialBoxGrid(stageObstacles[1], 64, 8),
+    1: new SpatialBoxGrid(stageObstacles[1], 96, 8),
     2: new SpatialBoxGrid(stageObstacles[2], 64, 8),
     3: new SpatialBoxGrid(stageObstacles[3], 64, 8),
     4: new SpatialBoxGrid(stageObstacles[4], 64, 8),
@@ -5296,7 +5629,7 @@ export function buildWorldMaps(scene: THREE.Scene, renderer: THREE.WebGLRenderer
   };
 
   const stageWindowGrids: Record<MapStage, SpatialBoxGrid<AABB3D>> = {
-    1: new SpatialBoxGrid(stageWindowOccluders[1], 64, 8),
+    1: new SpatialBoxGrid(stageWindowOccluders[1], 96, 8),
     2: new SpatialBoxGrid(stageWindowOccluders[2], 64, 8),
     3: new SpatialBoxGrid(stageWindowOccluders[3], 64, 8),
     4: new SpatialBoxGrid(stageWindowOccluders[4], 64, 8),

@@ -164,36 +164,36 @@ export const WeaponInventoryModal: React.FC<WeaponInventoryModalProps> = ({
 
   return (
     <div
-      className="dz-horror-corridor safe-pad fixed inset-0 z-30 flex items-center justify-center bg-[#070a0c]/92 sm:p-4"
+      className="dz-horror-corridor safe-pad fixed inset-0 z-30 flex items-center justify-center bg-[#05070f]/92 sm:p-4"
       onMouseDown={(e) => e.stopPropagation()}
     >
       <div
         style={menuCardStyle}
-        className="flex max-h-[94dvh] w-full max-w-5xl select-none flex-col border border-[rgba(188,198,194,0.28)] bg-[#0a0e11]/98 p-3.5 shadow-2xl sm:p-5"
+        className="flex max-h-[94dvh] w-full max-w-5xl select-none flex-col border border-[rgba(103,232,249,0.28)] bg-[#0a0f1e]/98 p-3.5 shadow-2xl sm:p-5"
       >
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[rgba(188,198,194,0.18)] pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[rgba(103,232,249,0.18)] pb-3">
           <div className="flex items-center gap-3">
-            <div className="hidden h-10 w-10 items-center justify-center border border-[#9e2222]/60 bg-[#11171b] text-[#c95656] sm:flex">
+            <div className="hidden h-10 w-10 items-center justify-center border border-[#ff2e88]/60 bg-[#101a30] text-[#ff5da2] sm:flex">
               <Backpack className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="dz-hero-shadow-sm font-display text-xl tracking-wider text-[#e4e1d6] sm:text-2xl">
+              <h2 className="dz-hero-shadow-sm font-display text-xl tracking-wider text-[#eef2ff] sm:text-2xl">
                 WEAPON INVENTORY
               </h2>
-              <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-[11px] tabular-nums text-[#e4e1d6]/65">
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-[11px] tabular-nums text-[#eef2ff]/65">
                 <span>
                   Equipped{' '}
-                  <strong className="text-[#e4e1d6]">
+                  <strong className="text-[#eef2ff]">
                     {equipped.length}/{MAX_EQUIPPED_WEAPONS}
                   </strong>
                 </span>
-                <span className="text-[#e4e1d6]/30">·</span>
+                <span className="text-[#eef2ff]/30">·</span>
                 <span>
-                  Owned <strong className="text-[#e4e1d6]">{ownedCount}</strong>
+                  Owned <strong className="text-[#eef2ff]">{ownedCount}</strong>
                 </span>
-                <span className="text-[#e4e1d6]/30">·</span>
-                <span className={isCoop ? 'font-bold text-[#b4d1c2]' : 'font-bold text-[#c95656]'}>
+                <span className="text-[#eef2ff]/30">·</span>
+                <span className={isCoop ? 'font-bold text-[#cffafe]' : 'font-bold text-[#ff5da2]'}>
                   {isCoop ? 'Co-op Live — Match Active' : 'Game Paused'}
                 </span>
               </div>
@@ -202,16 +202,16 @@ export const WeaponInventoryModal: React.FC<WeaponInventoryModalProps> = ({
 
           <div className="flex flex-wrap items-center gap-2">
             {hud.toast && (
-              <div className="border border-[#9e2222]/60 bg-[#9e2222]/15 px-2.5 py-1.5 font-mono text-[11px] font-bold text-[#e4e1d6]">
+              <div className="border border-[#ff2e88]/60 bg-[#ff2e88]/15 px-2.5 py-1.5 font-mono text-[11px] font-bold text-[#eef2ff]">
                 {hud.toast}
               </div>
             )}
             <button
               type="button"
               onClick={() => engine.openShop()}
-              className="flex min-h-[40px] cursor-pointer items-center gap-1.5 whitespace-nowrap border border-[rgba(188,198,194,0.28)] bg-[#11171b] px-3 py-1.5 font-mono text-[11px] font-bold tracking-[0.08em] text-[#e4e1d6] uppercase transition hover:border-[#9e2222] hover:text-[#f2efe4]"
+              className="flex min-h-[40px] cursor-pointer items-center gap-1.5 whitespace-nowrap border border-[rgba(103,232,249,0.28)] bg-[#101a30] px-3 py-1.5 font-mono text-[11px] font-bold tracking-[0.08em] text-[#eef2ff] uppercase transition hover:border-[#ff2e88] hover:text-[#ffffff]"
             >
-              <Wrench className="h-3.5 w-3.5 text-[#c95656]" />
+              <Wrench className="h-3.5 w-3.5 text-[#ff5da2]" />
               <span>Armory [B]</span>
             </button>
             <button
@@ -222,7 +222,7 @@ export const WeaponInventoryModal: React.FC<WeaponInventoryModalProps> = ({
               }}
               disabled={ownedCount <= 1}
               title="Reset hotbar to default weapon order"
-              className="flex min-h-[40px] cursor-pointer items-center gap-1.5 whitespace-nowrap border border-[rgba(188,198,194,0.24)] bg-[#11171b] px-3 py-1.5 font-mono text-[11px] font-bold tracking-[0.08em] text-[#e4e1d6]/80 uppercase transition hover:border-[rgba(188,198,194,0.45)] hover:text-[#e4e1d6] disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex min-h-[40px] cursor-pointer items-center gap-1.5 whitespace-nowrap border border-[rgba(103,232,249,0.24)] bg-[#101a30] px-3 py-1.5 font-mono text-[11px] font-bold tracking-[0.08em] text-[#eef2ff]/80 uppercase transition hover:border-[rgba(103,232,249,0.45)] hover:text-[#eef2ff] disabled:cursor-not-allowed disabled:opacity-40"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span>Reset</span>
@@ -230,7 +230,7 @@ export const WeaponInventoryModal: React.FC<WeaponInventoryModalProps> = ({
             <button
               type="button"
               onClick={() => engine.resumeGame()}
-              className="min-h-[40px] cursor-pointer whitespace-nowrap border border-[#4c7c66] bg-[#365b4a] px-4 py-1.5 font-mono text-xs font-bold tracking-[0.1em] text-[#f2efe4] uppercase transition hover:bg-[#43705b]"
+              className="min-h-[40px] cursor-pointer whitespace-nowrap border border-[#0e7490] bg-[#155e75] px-4 py-1.5 font-mono text-xs font-bold tracking-[0.1em] text-[#ffffff] uppercase transition hover:bg-[#0e7490]"
             >
               Resume {hud.isMobile ? '' : '[`]'}
             </button>
@@ -243,14 +243,14 @@ export const WeaponInventoryModal: React.FC<WeaponInventoryModalProps> = ({
           <section>
             <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
               <div className="flex items-baseline gap-2.5">
-                <h3 className="font-mono text-xs font-bold tracking-[0.14em] text-[#e4e1d6] uppercase">
+                <h3 className="font-mono text-xs font-bold tracking-[0.14em] text-[#eef2ff] uppercase">
                   Equipped Hotbar Layout
                 </h3>
-                <span className="font-mono text-[11px] tabular-nums text-[#b4d1c2]">
+                <span className="font-mono text-[11px] tabular-nums text-[#cffafe]">
                   {formatActiveKeysSummary(equipped.length)} shown on HUD
                 </span>
               </div>
-              <span className="font-mono text-[11px] text-[#e4e1d6]/55">
+              <span className="font-mono text-[11px] text-[#eef2ff]/55">
                 {selected
                   ? `Selected ${WEAPONS[selected.weaponId].shortName} — click any number slot to place or swap`
                   : 'Drag any weapon onto a number slot to set its hotkey'}
@@ -306,12 +306,12 @@ export const WeaponInventoryModal: React.FC<WeaponInventoryModalProps> = ({
                       onClick={() => handleSlotClick(slotIdx, weaponId)}
                       className={`group relative flex min-h-[104px] cursor-grab flex-col justify-between border p-2.5 transition active:cursor-grabbing ${
                         isDropHover
-                          ? 'border-[#c95656] bg-[#9e2222]/25'
+                          ? 'border-[#ff5da2] bg-[#ff2e88]/25'
                           : isSelectedSlot
-                            ? 'border-[#c95656] bg-[#9e2222]/18'
+                            ? 'border-[#ff5da2] bg-[#ff2e88]/18'
                             : isActiveInHand
-                              ? 'border-[#4c7c66] bg-[#11171b]'
-                              : 'border-[rgba(188,198,194,0.24)] bg-[#11171b] hover:border-[rgba(188,198,194,0.46)]'
+                              ? 'border-[#0e7490] bg-[#101a30]'
+                              : 'border-[rgba(103,232,249,0.24)] bg-[#101a30] hover:border-[rgba(103,232,249,0.46)]'
                       } ${isBeingDragged ? 'opacity-45' : ''}`}
                     >
                       {/* Top row: Hotkey number + Unequip */}
@@ -320,17 +320,17 @@ export const WeaponInventoryModal: React.FC<WeaponInventoryModalProps> = ({
                           <span
                             className={`inline-flex h-6 min-w-[24px] items-center justify-center border px-1 font-mono text-xs font-black tabular-nums ${
                               isDropHover || isSelectedSlot
-                                ? 'border-[#c95656] bg-[#9e2222] text-[#f2efe4]'
+                                ? 'border-[#ff5da2] bg-[#ff2e88] text-[#ffffff]'
                                 : isActiveInHand
-                                  ? 'border-[#4c7c66] bg-[#365b4a]/40 text-[#b4d1c2]'
-                                  : 'border-[rgba(188,198,194,0.26)] bg-[#070a0c] text-[#c95656]'
+                                  ? 'border-[#0e7490] bg-[#155e75]/40 text-[#cffafe]'
+                                  : 'border-[rgba(103,232,249,0.26)] bg-[#05070f] text-[#ff5da2]'
                             }`}
                           >
                             {keyLabel}
                           </span>
-                          <GripVertical className="h-3.5 w-3.5 text-[#e4e1d6]/30 transition group-hover:text-[#e4e1d6]/65" />
+                          <GripVertical className="h-3.5 w-3.5 text-[#eef2ff]/30 transition group-hover:text-[#eef2ff]/65" />
                           {isActiveInHand && (
-                            <span className="font-mono text-[9px] font-bold tracking-[0.08em] text-[#b4d1c2] uppercase">
+                            <span className="font-mono text-[9px] font-bold tracking-[0.08em] text-[#cffafe] uppercase">
                               Active
                             </span>
                           )}
@@ -345,7 +345,7 @@ export const WeaponInventoryModal: React.FC<WeaponInventoryModalProps> = ({
                             engine.unequipFromHotbar(weaponId);
                             if (selected?.weaponId === weaponId) setSelected(null);
                           }}
-                          className="flex h-6 w-6 cursor-pointer items-center justify-center border border-transparent text-[#e4e1d6]/45 transition hover:border-[#9e2222]/70 hover:bg-[#9e2222]/20 hover:text-[#f2efe4] disabled:cursor-not-allowed disabled:opacity-25"
+                          className="flex h-6 w-6 cursor-pointer items-center justify-center border border-transparent text-[#eef2ff]/45 transition hover:border-[#ff2e88]/70 hover:bg-[#ff2e88]/20 hover:text-[#ffffff] disabled:cursor-not-allowed disabled:opacity-25"
                           aria-label={`Unequip ${w.name}`}
                         >
                           <X className="h-3.5 w-3.5" />
@@ -354,26 +354,26 @@ export const WeaponInventoryModal: React.FC<WeaponInventoryModalProps> = ({
 
                       {/* Middle: Weapon name & class */}
                       <div className="mt-1.5">
-                        <div className="truncate font-display text-sm tracking-wide text-[#e4e1d6]">
+                        <div className="truncate font-display text-sm tracking-wide text-[#eef2ff]">
                           {w.shortName}
                         </div>
-                        <div className="truncate font-mono text-[10px] text-[#e4e1d6]/50">
+                        <div className="truncate font-mono text-[10px] text-[#eef2ff]/50">
                           {WEAPON_ROLE_LABEL[weaponId]}
                         </div>
                       </div>
 
                       {/* Bottom: Ammo & Mastery */}
-                      <div className="mt-1.5 flex items-center justify-between border-t border-[rgba(188,198,194,0.10)] pt-1 font-mono text-[10px] tabular-nums">
-                        <span className="text-[#e4e1d6]/70">
+                      <div className="mt-1.5 flex items-center justify-between border-t border-[rgba(103,232,249,0.10)] pt-1 font-mono text-[10px] tabular-nums">
+                        <span className="text-[#eef2ff]/70">
                           {mag}
-                          <span className="text-[#e4e1d6]/35">/{reserve}</span>
+                          <span className="text-[#eef2ff]/35">/{reserve}</span>
                         </span>
                         {mRank.rank > 0 ? (
                           <span className="text-[9px] font-bold" style={{ color: mRank.color }}>
                             ★{mRank.roman}
                           </span>
                         ) : (
-                          <span className="text-[9px] text-[#e4e1d6]/30">
+                          <span className="text-[9px] text-[#eef2ff]/30">
                             {slotIdx === 9 ? 'Slot 10' : `Slot ${slotIdx + 1}`}
                           </span>
                         )}
@@ -403,27 +403,27 @@ export const WeaponInventoryModal: React.FC<WeaponInventoryModalProps> = ({
                     onClick={() => handleSlotClick(slotIdx, undefined)}
                     className={`flex min-h-[104px] flex-col justify-between border border-dashed p-2.5 transition ${
                       isDropHover
-                        ? 'border-[#c95656] bg-[#9e2222]/20 text-[#f2efe4]'
+                        ? 'border-[#ff5da2] bg-[#ff2e88]/20 text-[#ffffff]'
                         : selected
-                          ? 'cursor-pointer border-[rgba(188,198,194,0.34)] bg-[#0d1317] hover:border-[#c95656] hover:bg-[#9e2222]/15'
-                          : 'border-[rgba(188,198,194,0.16)] bg-[#070a0c]/75'
+                          ? 'cursor-pointer border-[rgba(103,232,249,0.34)] bg-[#0d1317] hover:border-[#ff5da2] hover:bg-[#ff2e88]/15'
+                          : 'border-[rgba(103,232,249,0.16)] bg-[#05070f]/75'
                     }`}
                   >
                     <div className="flex items-center justify-between">
                       <span
                         className={`inline-flex h-6 min-w-[24px] items-center justify-center border px-1 font-mono text-xs font-bold tabular-nums ${
                           isDropHover
-                            ? 'border-[#c95656] bg-[#9e2222] text-[#f2efe4]'
-                            : 'border-[rgba(188,198,194,0.16)] bg-[#0a0e11] text-[#e4e1d6]/35'
+                            ? 'border-[#ff5da2] bg-[#ff2e88] text-[#ffffff]'
+                            : 'border-[rgba(103,232,249,0.16)] bg-[#0a0f1e] text-[#eef2ff]/35'
                         }`}
                       >
                         {keyLabel}
                       </span>
-                      <span className="font-mono text-[9px] text-[#e4e1d6]/30">
+                      <span className="font-mono text-[9px] text-[#eef2ff]/30">
                         {slotIdx === 9 ? 'Slot 10' : `Slot ${slotIdx + 1}`}
                       </span>
                     </div>
-                    <div className="my-auto py-2 text-center font-mono text-[10px] text-[#e4e1d6]/35">
+                    <div className="my-auto py-2 text-center font-mono text-[10px] text-[#eef2ff]/35">
                       {isDropHover
                         ? `Assign to Key ${getHotbarKeyLabel(Math.min(slotIdx, equipped.length))}`
                         : isNextOpenSlot
@@ -457,24 +457,24 @@ export const WeaponInventoryModal: React.FC<WeaponInventoryModalProps> = ({
             }}
             className={`border p-3 transition ${
               hoverStash && isDraggingFromHotbar
-                ? 'border-[#c95656] bg-[#9e2222]/20'
+                ? 'border-[#ff5da2] bg-[#ff2e88]/20'
                 : isDraggingFromHotbar
-                  ? 'border-dashed border-[rgba(201,86,86,0.55)] bg-[#0d1216]'
-                  : 'border-[rgba(188,198,194,0.18)] bg-[#070a0c]/85'
+                  ? 'border-dashed border-[rgba(201,86,86,0.55)] bg-[#0c1326]'
+                  : 'border-[rgba(103,232,249,0.18)] bg-[#05070f]/85'
             }`}
           >
             <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <ArrowDownToLine
                   className={`h-4 w-4 ${
-                    hoverStash && isDraggingFromHotbar ? 'text-[#f2efe4]' : 'text-[#c95656]'
+                    hoverStash && isDraggingFromHotbar ? 'text-[#ffffff]' : 'text-[#ff5da2]'
                   }`}
                 />
-                <h3 className="font-mono text-xs font-bold tracking-[0.14em] text-[#e4e1d6] uppercase">
+                <h3 className="font-mono text-xs font-bold tracking-[0.14em] text-[#eef2ff] uppercase">
                   Unequipped Weapons ({unequippedOwned.length})
                 </h3>
               </div>
-              <span className="font-mono text-[11px] text-[#e4e1d6]/55">
+              <span className="font-mono text-[11px] text-[#eef2ff]/55">
                 {hoverStash && isDraggingFromHotbar
                   ? 'Release to unequip weapon from hotbar'
                   : isDraggingFromHotbar
@@ -486,7 +486,7 @@ export const WeaponInventoryModal: React.FC<WeaponInventoryModalProps> = ({
             </div>
 
             {unequippedOwned.length === 0 ? (
-              <div className="flex min-h-[76px] items-center justify-center border border-dashed border-[rgba(188,198,194,0.14)] bg-[#0a0e11]/60 px-4 py-4 text-center font-mono text-xs text-[#e4e1d6]/45">
+              <div className="flex min-h-[76px] items-center justify-center border border-dashed border-[rgba(103,232,249,0.14)] bg-[#0a0f1e]/60 px-4 py-4 text-center font-mono text-xs text-[#eef2ff]/45">
                 {hoverStash && isDraggingFromHotbar
                   ? `Drop ${dragItem ? WEAPONS[dragItem.weaponId].name : 'weapon'} here to unequip`
                   : 'All owned weapons are currently equipped. Drag any hotbar slot here or click × to unequip.'}
@@ -514,15 +514,15 @@ export const WeaponInventoryModal: React.FC<WeaponInventoryModalProps> = ({
                       onClick={() => handleStashWeaponClick(id)}
                       className={`group flex cursor-grab items-center justify-between gap-2 border p-2.5 transition active:cursor-grabbing ${
                         isSelectedStash
-                          ? 'border-[#c95656] bg-[#9e2222]/18'
-                          : 'border-[rgba(188,198,194,0.20)] bg-[#11171b] hover:border-[rgba(188,198,194,0.42)]'
+                          ? 'border-[#ff5da2] bg-[#ff2e88]/18'
+                          : 'border-[rgba(103,232,249,0.20)] bg-[#101a30] hover:border-[rgba(103,232,249,0.42)]'
                       } ${isDragged ? 'opacity-45' : ''}`}
                     >
                       <div className="flex min-w-0 items-center gap-2">
-                        <GripVertical className="h-4 w-4 shrink-0 text-[#e4e1d6]/30 transition group-hover:text-[#e4e1d6]/65" />
+                        <GripVertical className="h-4 w-4 shrink-0 text-[#eef2ff]/30 transition group-hover:text-[#eef2ff]/65" />
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
-                            <span className="truncate font-display text-sm tracking-wide text-[#e4e1d6]">
+                            <span className="truncate font-display text-sm tracking-wide text-[#eef2ff]">
                               {w.shortName}
                             </span>
                             {mRank.rank > 0 && (
@@ -534,7 +534,7 @@ export const WeaponInventoryModal: React.FC<WeaponInventoryModalProps> = ({
                               </span>
                             )}
                           </div>
-                          <div className="font-mono text-[10px] tabular-nums text-[#e4e1d6]/50">
+                          <div className="font-mono text-[10px] tabular-nums text-[#eef2ff]/50">
                             {WEAPON_ROLE_LABEL[id]} · {mag}/{reserve}
                           </div>
                         </div>
@@ -553,8 +553,8 @@ export const WeaponInventoryModal: React.FC<WeaponInventoryModalProps> = ({
                         }}
                         className={`flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap border px-2.5 py-1 font-mono text-[10px] font-bold tracking-[0.06em] uppercase transition ${
                           isFull
-                            ? 'border-[rgba(188,198,194,0.24)] bg-[#0a0e11] text-[#e4e1d6]/70 hover:border-[#c95656] hover:text-[#e4e1d6]'
-                            : 'border-[#4c7c66]/70 bg-[#365b4a]/35 text-[#b4d1c2] hover:bg-[#365b4a] hover:text-[#f2efe4]'
+                            ? 'border-[rgba(103,232,249,0.24)] bg-[#0a0f1e] text-[#eef2ff]/70 hover:border-[#ff5da2] hover:text-[#eef2ff]'
+                            : 'border-[#0e7490]/70 bg-[#155e75]/35 text-[#cffafe] hover:bg-[#155e75] hover:text-[#ffffff]'
                         }`}
                       >
                         <Plus className="h-3 w-3" />
@@ -569,7 +569,7 @@ export const WeaponInventoryModal: React.FC<WeaponInventoryModalProps> = ({
         </div>
 
         {/* Footer Hint */}
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[rgba(188,198,194,0.14)] pt-2.5 font-mono text-[10px] text-[#e4e1d6]/50">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[rgba(103,232,249,0.14)] pt-2.5 font-mono text-[10px] text-[#eef2ff]/50">
           <span>
             Hotbar automatically compacts to 1–N based on equipped weapons · Max 10 equipped
           </span>

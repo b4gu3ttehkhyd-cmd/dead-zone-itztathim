@@ -24,6 +24,8 @@ import {
 import {
   ABILITIES,
   AMMO_MODS,
+  getMapHalfExtent,
+  getMapStageForWave,
   MAP_NAMES,
   WEAPON_ORDER,
   WEAPONS,
@@ -126,6 +128,13 @@ test('Maps 1 through 7 have completely distinct asymmetric architectural layouts
     }
   }
   assert.equal(signatures.size, 7);
+  // Shibuya Fog district: 175m x 175m, 16 enterable Tokyo buildings, all waves stay in Tokyo
+  assert.equal(getMapHalfExtent(1), 87.5);
+  assert.equal(SECTOR_SIM_THEMES[1].bunkers.length, 16);
+  assert.ok(SECTOR_SIM_THEMES[1].bunkers.every((b) => b.archetype?.startsWith('tokyo_')));
+  for (const wave of [1, 10, 11, 30, 61, 100]) {
+    assert.equal(getMapStageForWave(wave), 1, `Wave ${wave} should stay in Shibuya Fog`);
+  }
   assert.ok(SECTOR_SIM_THEMES[7].bunkers.length >= 8, 'Map 7 should feature 8 bespoke multi-level frontier structures');
   assert.ok(SECTOR_SIM_THEMES[7].traps.length >= 6, 'Map 7 should feature at least 6 traps');
   assert.ok(SECTOR_SIM_THEMES[7].zipLines.length >= 6, 'Map 7 should feature at least 6 zip-lines');

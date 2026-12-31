@@ -2,11 +2,11 @@ import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 
-const DOCS_FAVICON_DATA_URI =
-  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cpath fill='%232684fc' d='M22 2H8C6.9 2 6 2.9 6 4v28c0 1.1.9 2 2 2h20c1.1 0 2-.9 2-2V10l-8-8z'/%3E%3Cpath fill='%230066da' d='M22 2v8h8l-8-8z'/%3E%3Cpath fill='%23ffffff' d='M11 16h14v2H11zm0 4h14v2H11zm0 4h10v2H11z'/%3E%3C/svg%3E";
+const SHIBUYA_FAVICON_DATA_URI =
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2305070f'/%3E%3Ccircle cx='44' cy='20' r='9' fill='%23ff2e88'/%3E%3Crect x='10' y='34' width='44' height='5' rx='2.5' fill='%2322d3ee'/%3E%3Crect x='16' y='44' width='34' height='5' rx='2.5' fill='%23eef2ff' opacity='0.75'/%3E%3Crect x='22' y='54' width='24' height='4' rx='2' fill='%23ff5da2' opacity='0.8'/%3E%3C/svg%3E";
 
 if (typeof window !== 'undefined') {
-  document.title = 'Untitled document - Google Docs';
+  document.title = 'Shibuya Fog 渋谷霧 — Tokyo Zombie Base Defense';
   try {
     const existingIcons = document.querySelectorAll('link[rel="icon"], link[rel="shortcut icon"]');
     existingIcons.forEach((el) => {
@@ -19,7 +19,7 @@ if (typeof window !== 'undefined') {
       const link = document.createElement('link');
       link.rel = 'icon';
       link.type = 'image/svg+xml';
-      link.href = DOCS_FAVICON_DATA_URI;
+      link.href = SHIBUYA_FAVICON_DATA_URI;
       document.head.appendChild(link);
     }
   } catch {
@@ -31,14 +31,6 @@ if (typeof window !== 'undefined') {
       const rawBase = (import.meta.env.BASE_URL || '/').trim();
       const basePrefix = rawBase === '/' || rawBase === './' ? '' : `/${rawBase.replace(/^\/+|\/+$/g, '')}`;
       let changed = false;
-      if (
-        url.pathname === (basePrefix || '/') ||
-        url.pathname === `${basePrefix}/` ||
-        url.pathname === `${basePrefix}/index.html`
-      ) {
-        url.pathname = `${basePrefix}/document/d/1q8X9vK2mN7pL4rT6wZ0yB3cF5hJ8kM1nP/edit`;
-        changed = true;
-      }
       if (url.searchParams.has('_dzv')) {
         url.searchParams.delete('_dzv');
         changed = true;

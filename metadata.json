@@ -1,6 +1,6 @@
 {
-  "name": "Dead Zone 3D",
-  "description": "3D first-person tactical zombie survival shooter with 11 upgradeable weapons, 3 distinct maps, bosses, AI squad mate, deployable turrets & C4, elemental ammo mods, and special abilities.",
+  "name": "Shibuya Fog",
+  "description": "Shibuya Fog: co-op zombie base defense on the foggy neon streets of Shibuya, Tokyo. Hold the crossing, build defenses, and survive the night solo or with friends.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

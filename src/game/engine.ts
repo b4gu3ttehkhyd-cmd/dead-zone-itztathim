@@ -5422,11 +5422,11 @@ export class DeadZoneEngine {
       }
       new THREE.TextureLoader().load(base + 'asphalt-diff-512.jpg', (tex) => {
         tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-        tex.repeat.set(3, 34);
+        tex.repeat.set(4, 44);
         tex.colorSpace = THREE.SRGBColorSpace;
         tex.anisotropy = 8;
         const road = new THREE.Mesh(
-          new THREE.PlaneGeometry(9, 102),
+          new THREE.PlaneGeometry(13.5, 172),
           new THREE.MeshStandardMaterial({ map: tex, roughness: 0.42, metalness: 0.05, transparent: true, opacity: 0.88 })
         );
         road.rotation.x = -Math.PI / 2;
@@ -5473,7 +5473,7 @@ export class DeadZoneEngine {
     if (pc && !this.wetStreet) {
       try {
         // Wet street: dim planar reflection over stage-1 central road only.
-        this.wetStreet = new Reflector(new THREE.PlaneGeometry(8.6, 100), {
+        this.wetStreet = new Reflector(new THREE.PlaneGeometry(13, 172), {
           clipBias: 0.003,
           textureWidth: 1024,
           textureHeight: 1024,
@@ -5492,14 +5492,14 @@ export class DeadZoneEngine {
       const loader = new GLTFLoader();
       const base = `${import.meta.env.BASE_URL || '/'}assets/tokyo/`;
       const extra: Array<[string, number, number, number]> = [
-        ['illuminated-sign-column-e01dcf.glb', -12, -38, 0.2],
-        ['illuminated-sign-column-e01dcf.glb', 14, 18, -0.4],
-        ['avenue-street-light-b7000e.glb', -11, -4, Math.PI],
-        ['avenue-street-light-b7000e.glb', 3, 34, 0],
-        ['vehicle-traffic-signal-7c30fc.glb', -9, -24, Math.PI / 2],
-        ['vehicle-traffic-signal-7c30fc.glb', 1, 26, -Math.PI / 2],
-        ['subway-entrance-46d10e.glb', -20, 42, 0.6],
-        ['kabukicho-ichibangai-neon-gate-0d3289.glb', -4, 46, Math.PI],
+        ['illuminated-sign-column-e01dcf.glb', -52.5, -22, 0.2],
+        ['illuminated-sign-column-e01dcf.glb', 52.5, 22, -0.4],
+        ['avenue-street-light-b7000e.glb', -52, -70, Math.PI],
+        ['avenue-street-light-b7000e.glb', 52, 70, 0],
+        ['vehicle-traffic-signal-7c30fc.glb', -40, -52, Math.PI / 2],
+        ['vehicle-traffic-signal-7c30fc.glb', 40, 52, -Math.PI / 2],
+        ['subway-entrance-46d10e.glb', -18, -54, 0.6],
+        ['illuminated-sign-column-e01dcf.glb', 12, 54, 0.3],
       ];
       for (const [file, px, pz, ry] of extra) {
         loader.load(base + file, (gltf) => {
@@ -9526,7 +9526,7 @@ export class DeadZoneEngine {
     if (this.npc.unlocked) this.placeNpcNearPlayer();
     if (this.renderer.shadowMap.enabled) this.renderer.shadowMap.needsUpdate = true;
     this.showBanner(
-      `SECTOR ${stage}: ${MAP_NAMES[stage].toUpperCase()}`,
+      `渋谷 ${MAP_NAMES[stage].toUpperCase()}`,
       opts?.triggerPrep || this.mapPrepTimer > 0
         ? `${MAP_PREP_DURATION_SEC}s Preparation — Deploy Defenses & Armory [B]`
         : 'Deployables returned to inventory',
@@ -9561,7 +9561,7 @@ export class DeadZoneEngine {
     });
     {
       const spots = this.world.houseSpots.filter((s) => s.mapStage === this.mapStage);
-      const streetSpots = this.mapStage === 1 ? [{x:-38,z:-38},{x:38,z:-38},{x:-38,z:38},{x:38,z:38},{x:0,z:-44},{x:0,z:44}] : [];
+      const streetSpots = this.mapStage === 1 ? [{x:-46,z:-46},{x:46,z:-46},{x:-46,z:46},{x:46,z:46},{x:-4,z:-72},{x:-4,z:72},{x:-72,z:0},{x:72,z:0}] : [];
       const allSpots = [...spots, ...streetSpots];
       const shuffled = [...allSpots].sort(() => Math.random() - 0.5).slice(0, Math.min(6, allSpots.length));
       for (const spot of shuffled) {
@@ -9638,8 +9638,8 @@ export class DeadZoneEngine {
       }
       this.showBanner(
         isResumed
-          ? `RESUMED WAVE ${waveNum} — SECTOR ${this.mapStage}`
-          : `SECTOR ${this.mapStage}: ${MAP_NAMES[this.mapStage].toUpperCase()}`,
+          ? `RESUMED WAVE ${waveNum} — 渋谷 SHIBUYA FOG`
+          : `渋谷 ${MAP_NAMES[this.mapStage].toUpperCase()}`,
         `${MAP_PREP_DURATION_SEC}s Preparation — Deploy Defenses & Armory [B]`,
         isResumed ? 'cyan' : 'amber'
       );
@@ -9943,8 +9943,10 @@ export class DeadZoneEngine {
       let cx: number;
       let cz: number;
       if (attempt < 44) {
-        if (this.mapStage === 7) {
-          const dist = 30 + Math.random() * 34;
+        if (this.mapStage === 7 || this.mapStage === 1) {
+          // Big districts: spawn in the fog around the player (34-56m on stage 1,
+          // inside the ~62m Chromebook fog-cull distance so they walk in visibly)
+          const dist = this.mapStage === 1 ? 34 + Math.random() * 22 : 30 + Math.random() * 34;
           cx = THREE.MathUtils.clamp(pPos.x + Math.cos(angle) * dist, -spawnLimit, spawnLimit);
           cz = THREE.MathUtils.clamp(pPos.z + Math.sin(angle) * dist, -spawnLimit, spawnLimit);
         } else {
@@ -9967,7 +9969,13 @@ export class DeadZoneEngine {
     if (!found) {
       // Verified open-road fallback spots (strictly filtered outside every house footprint)
       const fallbacks: Array<[number, number]> =
-        this.mapStage === 7
+        this.mapStage === 1
+          ? [
+              [-4, -72], [-4, 72], [-72, 0], [72, 0],
+              [-46, -46], [46, -46], [-46, 46], [46, 46],
+              [-4, -34], [-4, 34], [-34, 0], [34, 0],
+            ]
+          : this.mapStage === 7
           ? [
               [-2, -55],
               [-2, 55],
@@ -15628,7 +15636,9 @@ export class DeadZoneEngine {
         ? (Math.min(w, h) - pad * 2) / (halfExtent * 2)
         : this.mapStage === 7
           ? w / 145
-          : w / 76;
+          : this.mapStage === 1
+            ? w / 110
+            : w / 76;
 
     const pPos = this.playerPivot.position;
     const cosY = Math.cos(this.yaw);
@@ -15715,7 +15725,7 @@ export class DeadZoneEngine {
     ctx.fillRect(-halfExtent * scale, -halfExtent * scale, arenaSpan, arenaSpan);
 
     // Tactical Simulation Coordinate Grid
-    const gridStep = this.mapStage === 7 ? 25 : 15;
+    const gridStep = this.mapStage === 7 ? 25 : this.mapStage === 1 ? 22 : 15;
     ctx.strokeStyle = simTheme.minimapGrid;
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -15759,9 +15769,14 @@ export class DeadZoneEngine {
     } else {
       // Unique map-specific ground landmarks on minimap (no more generic identical cross-roads!)
       if (this.mapStage === 1) {
-        // Map 1: Offset asphalt convoy road
+        // Shibuya Fog street grid: central avenue, scramble avenue, ring streets
         ctx.fillStyle = 'rgba(120, 128, 138, 0.16)';
-        ctx.fillRect(-8.6 * scale, -halfExtent * scale, 9.2 * scale, arenaSpan);
+        ctx.fillRect(-11 * scale, -halfExtent * scale, 14 * scale, arenaSpan);
+        ctx.fillRect(-halfExtent * scale, -6 * scale, arenaSpan, 12 * scale);
+        ctx.fillRect(-51 * scale, -halfExtent * scale, 10 * scale, arenaSpan);
+        ctx.fillRect(41 * scale, -halfExtent * scale, 10 * scale, arenaSpan);
+        ctx.fillRect(-halfExtent * scale, -51 * scale, arenaSpan, 10 * scale);
+        ctx.fillRect(-halfExtent * scale, 41 * scale, arenaSpan, 10 * scale);
       } else if (this.mapStage === 4) {
         // Map 4: Blood-ember abyssal trench
         ctx.fillStyle = 'rgba(153, 27, 27, 0.36)';
@@ -15774,7 +15789,7 @@ export class DeadZoneEngine {
       ctx.strokeStyle = simTheme.accentCss;
       ctx.lineWidth = 1;
       ctx.beginPath();
-      const ringR = this.mapStage === 2 ? 14.0 : this.mapStage === 3 ? 10.6 : this.mapStage === 6 ? 18.0 : 5.6;
+      const ringR = this.mapStage === 2 ? 14.0 : this.mapStage === 3 ? 10.6 : this.mapStage === 6 ? 18.0 : this.mapStage === 1 ? 8.2 : 5.6;
       ctx.arc(0, 0, ringR * scale, 0, Math.PI * 2);
       ctx.stroke();
     }

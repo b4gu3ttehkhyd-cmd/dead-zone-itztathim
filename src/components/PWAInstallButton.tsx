@@ -22,10 +22,10 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
 
   const baseClass =
     variant === 'full'
-      ? 'flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-2 border border-[#4c7c66]/70 bg-[#4c7c66]/14 px-4 py-2.5 font-mono text-xs font-semibold tracking-[0.12em] text-[#b4d1c2] uppercase transition hover:bg-[#365b4a] hover:text-[#f2efe4]'
+      ? 'flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-2 border border-[#0e7490]/70 bg-[#0e7490]/14 px-4 py-2.5 font-mono text-xs font-semibold tracking-[0.12em] text-[#cffafe] uppercase transition hover:bg-[#155e75] hover:text-[#ffffff]'
       : variant === 'compact'
-        ? 'inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 border border-[#4c7c66]/65 bg-[#4c7c66]/14 px-3 py-1.5 font-mono text-[10px] font-semibold tracking-[0.08em] text-[#b4d1c2] uppercase transition hover:bg-[#365b4a] hover:text-[#f2efe4] sm:min-h-0'
-        : 'inline-flex min-h-[40px] shrink-0 cursor-pointer items-center gap-1.5 border border-[#4c7c66]/65 bg-[#4c7c66]/14 px-3 py-1.5 font-mono text-[11px] font-semibold text-[#b4d1c2] uppercase whitespace-nowrap transition hover:bg-[#365b4a] hover:text-[#f2efe4] sm:min-h-0';
+        ? 'inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 border border-[#0e7490]/65 bg-[#0e7490]/14 px-3 py-1.5 font-mono text-[10px] font-semibold tracking-[0.08em] text-[#cffafe] uppercase transition hover:bg-[#155e75] hover:text-[#ffffff] sm:min-h-0'
+        : 'inline-flex min-h-[40px] shrink-0 cursor-pointer items-center gap-1.5 border border-[#0e7490]/65 bg-[#0e7490]/14 px-3 py-1.5 font-mono text-[11px] font-semibold text-[#cffafe] uppercase whitespace-nowrap transition hover:bg-[#155e75] hover:text-[#ffffff] sm:min-h-0';
 
   if (isInstallable) {
     return (
@@ -54,7 +54,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
 
         {showIOSGuide && (
           <div
-            className="safe-pad fixed inset-0 z-[90] flex items-center justify-center bg-[#07090b]/92 sm:p-4"
+            className="safe-pad fixed inset-0 z-[90] flex items-center justify-center bg-[#05070f]/92 sm:p-4"
             onClick={() => setShowIOSGuide(false)}
             role="dialog"
             aria-modal="true"
@@ -62,16 +62,16 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="horror-panel custom-scroll max-h-[90dvh] w-full max-w-sm overflow-y-auto border-[#4c7c66]/55 p-5 text-left"
+              className="horror-panel custom-scroll max-h-[90dvh] w-full max-w-sm overflow-y-auto border-[#0e7490]/55 p-5 text-left"
             >
-              <div className="flex items-start justify-between gap-3 border-b border-[rgba(188,198,194,0.18)] pb-3">
+              <div className="flex items-start justify-between gap-3 border-b border-[rgba(103,232,249,0.18)] pb-3">
                 <div>
-                  <div className="font-mono text-[10px] font-semibold tracking-[0.16em] text-[#89bba3] uppercase">
-                    [ IOS HOME SCREEN APP ]
+                  <div className="font-mono text-[10px] font-semibold tracking-[0.16em] text-[#67e8f9] uppercase">
+                    [ 渋谷 IOS HOME SCREEN APP ]
                   </div>
                   <h3
                     id="ios-install-title"
-                    className="mt-1 font-display text-xl tracking-[0.08em] text-[#e4e1d6]"
+                    className="mt-1 font-display text-xl tracking-[0.08em] text-[#eef2ff]"
                   >
                     INSTALL ON IPHONE / IPAD
                   </h3>
@@ -86,23 +86,23 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                 </button>
               </div>
 
-              <ol className="mt-4 space-y-2.5 text-xs leading-relaxed text-[#e4e1d6]/78">
-                <li className="flex items-start gap-2.5 border border-[rgba(188,198,194,0.16)] bg-[#0e1316] p-2.5">
-                  <span className="font-mono text-xs font-semibold text-[#89bba3]">1.</span>
+              <ol className="mt-4 space-y-2.5 text-xs leading-relaxed text-[#eef2ff]/78">
+                <li className="flex items-start gap-2.5 border border-[rgba(103,232,249,0.16)] bg-[#0b1224] p-2.5">
+                  <span className="font-mono text-xs font-semibold text-[#67e8f9]">1.</span>
                   <span>
-                    Tap the <strong className="inline-flex items-center gap-1 text-[#e4e1d6]"><Share className="inline h-3.5 w-3.5 text-[#89bba3]" /> Share</strong> button in Safari&apos;s toolbar.
+                    Tap the <strong className="inline-flex items-center gap-1 text-[#eef2ff]"><Share className="inline h-3.5 w-3.5 text-[#67e8f9]" /> Share</strong> button in Safari&apos;s toolbar.
                   </span>
                 </li>
-                <li className="flex items-start gap-2.5 border border-[rgba(188,198,194,0.16)] bg-[#0e1316] p-2.5">
-                  <span className="font-mono text-xs font-semibold text-[#89bba3]">2.</span>
+                <li className="flex items-start gap-2.5 border border-[rgba(103,232,249,0.16)] bg-[#0b1224] p-2.5">
+                  <span className="font-mono text-xs font-semibold text-[#67e8f9]">2.</span>
                   <span>
-                    Scroll down and tap <strong className="text-[#e4e1d6]">Add to Home Screen</strong>.
+                    Scroll down and tap <strong className="text-[#eef2ff]">Add to Home Screen</strong>.
                   </span>
                 </li>
-                <li className="flex items-start gap-2.5 border border-[rgba(188,198,194,0.16)] bg-[#0e1316] p-2.5">
-                  <span className="font-mono text-xs font-semibold text-[#89bba3]">3.</span>
+                <li className="flex items-start gap-2.5 border border-[rgba(103,232,249,0.16)] bg-[#0b1224] p-2.5">
+                  <span className="font-mono text-xs font-semibold text-[#67e8f9]">3.</span>
                   <span>
-                    Launch <strong className="text-[#e4e1d6]">Dead Zone</strong> from your home screen for full-screen app mode.
+                    Launch <strong className="text-[#eef2ff]">Shibuya Fog 渋谷霧</strong> from your home screen for full-screen app mode.
                   </span>
                 </li>
               </ol>
@@ -110,7 +110,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
-                className="mt-4 min-h-[44px] w-full cursor-pointer border border-[#5f967c] bg-[#365b4a] py-2 font-mono text-xs font-semibold tracking-[0.12em] text-[#f2efe4] uppercase transition hover:bg-[#43705b]"
+                className="mt-4 min-h-[44px] w-full cursor-pointer border border-[#22d3ee] bg-[#155e75] py-2 font-mono text-xs font-semibold tracking-[0.12em] text-[#ffffff] uppercase transition hover:bg-[#0e7490]"
               >
                 GOT IT
               </button>

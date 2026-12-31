@@ -1,4 +1,4 @@
-import type { MapStage, WeaponId, ZombieTypeKey } from './config';
+import { getMapHalfExtent, type MapStage, type WeaponId, type ZombieTypeKey } from './config';
 
 export interface SpecterVisualSpec {
   codename: string;
@@ -1199,6 +1199,22 @@ export interface SectorBunkerSpec {
   doorSide: 'N' | 'S' | 'E' | 'W';
   /** Architectural building archetype for real-world variety across Maps 1-6 */
   archetype?:
+    | 'tokyo_konbini'
+    | 'tokyo_ramen'
+    | 'tokyo_arcade'
+    | 'tokyo_shrine'
+    | 'tokyo_karaoke'
+    | 'tokyo_capsule_hotel'
+    | 'tokyo_pachinko'
+    | 'tokyo_izakaya'
+    | 'tokyo_pharmacy'
+    | 'tokyo_electronics'
+    | 'tokyo_clinic'
+    | 'tokyo_game_shop'
+    | 'tokyo_family_restaurant'
+    | 'tokyo_manga_bookstore'
+    | 'tokyo_sushi'
+    | 'tokyo_sento'
     | 'fob_hq'
     | 'fob_watchtower'
     | 'fob_hangar'
@@ -1257,45 +1273,70 @@ export interface SectorSimTheme {
 }
 
 export const SECTOR_SIM_THEMES: Record<MapStage, SectorSimTheme> = {
-  // 1: Forward Operating Base — Asymmetric Military Checkpoint, L-HQ, Skybridge, Watchtower & Drive-Thru Hangar
+  // 1: Shibuya Fog — 175m x 175m Tokyo street district. Street grid: central avenue
+  // x=-4, scramble-crossing avenue z=0, ring streets x/z=+/-46. Enterable shops and
+  // houses sit in the blocks between streets; doors face streets/alleys for barricades.
   1: {
     stage: 1,
     simTitle: 'SHIBUYA FOG — TOKYO BASE DEFENSE',
-    floorBaseCss: '#0c0f11',
-    gridMajorCss: 'rgba(130, 138, 138, 0.1)',
-    gridMinorCss: 'rgba(72, 80, 82, 0.06)',
+    floorBaseCss: '#11161b',
+    gridMajorCss: 'rgba(150, 162, 170, 0.09)',
+    gridMinorCss: 'rgba(90, 102, 110, 0.05)',
     accentCss: '#ff5da2',
     accentHex: 0xff5da2,
     secondaryHex: 0x22d3ee,
-    wallBaseCss: '#23282a',
-    wallPanelCss: '#171b1d',
-    roofBaseCss: '#0e1113',
-    doorDefaultHex: 0x191c1e,
+    wallBaseCss: '#39414a',
+    wallPanelCss: '#232a31',
+    roofBaseCss: '#171d24',
+    doorDefaultHex: 0x20262c,
     haloKey: 'red',
-    minimapFill: 'rgba(9, 12, 14, 0.88)',
-    minimapGrid: 'rgba(148, 32, 36, 0.14)',
+    minimapFill: 'rgba(10, 14, 18, 0.88)',
+    minimapGrid: 'rgba(255, 93, 162, 0.13)',
     bunkers: [
-      { name: 'Convenience Store Base', cx: -25, cz: -26, w: 15, d: 10.5, h: 4.2, doorSide: 'S', archetype: 'fob_hq' },
-      { name: 'Ramen Shop', cx: 26, cz: -26, w: 10, d: 10, h: 4.2, doorSide: 'S', archetype: 'fob_watchtower' },
-      { name: 'Arcade Hall', cx: 24, cz: 22, w: 18, d: 14, h: 5.4, doorSide: 'W', archetype: 'fob_hangar' },
-      { name: 'Shrine House', cx: -29, cz: 26, w: 10, d: 9, h: 3.8, doorSide: 'E', archetype: 'fob_guardhouse' },
+      // Inner blocks (base-defense plaza core)
+      { name: 'Convenience Store Base', cx: -25, cz: -26, w: 15, d: 10.5, h: 4.2, doorSide: 'S', archetype: 'tokyo_konbini' },
+      { name: 'Ramen Shop', cx: 26, cz: -26, w: 10, d: 10, h: 4.2, doorSide: 'S', archetype: 'tokyo_ramen' },
+      { name: 'Arcade Hall', cx: 24, cz: 22, w: 18, d: 14, h: 5.4, doorSide: 'W', archetype: 'tokyo_arcade' },
+      { name: 'Shrine House', cx: -29, cz: 26, w: 10, d: 9, h: 3.8, doorSide: 'E', archetype: 'tokyo_shrine' },
+      // North row (doors south onto the north ring street / alleys)
+      { name: 'Karaoke Tower', cx: -68, cz: -68, w: 20, d: 16, h: 8.0, doorSide: 'S', archetype: 'tokyo_karaoke' },
+      { name: 'Capsule Hotel', cx: -25, cz: -68, w: 18, d: 14, h: 7.5, doorSide: 'S', archetype: 'tokyo_capsule_hotel' },
+      { name: 'Pachinko Hall', cx: 24, cz: -68, w: 18, d: 14, h: 7.0, doorSide: 'S', archetype: 'tokyo_pachinko' },
+      { name: 'Izakaya House', cx: 68, cz: -68, w: 20, d: 16, h: 4.5, doorSide: 'S', archetype: 'tokyo_izakaya' },
+      // West / east mid blocks (doors onto the ring streets)
+      { name: 'Pharmacy', cx: -68, cz: -22, w: 16, d: 14, h: 4.2, doorSide: 'E', archetype: 'tokyo_pharmacy' },
+      { name: 'Electronics Store', cx: 68, cz: -22, w: 16, d: 14, h: 6.5, doorSide: 'W', archetype: 'tokyo_electronics' },
+      { name: 'Clinic', cx: -68, cz: 22, w: 16, d: 14, h: 4.2, doorSide: 'E', archetype: 'tokyo_clinic' },
+      { name: 'Retro Game Shop', cx: 68, cz: 22, w: 16, d: 14, h: 4.5, doorSide: 'W', archetype: 'tokyo_game_shop' },
+      // South row (doors north onto the south ring street / alleys)
+      { name: 'Family Restaurant', cx: -68, cz: 68, w: 20, d: 16, h: 4.5, doorSide: 'N', archetype: 'tokyo_family_restaurant' },
+      { name: 'Manga Bookstore', cx: -25, cz: 68, w: 18, d: 14, h: 4.5, doorSide: 'N', archetype: 'tokyo_manga_bookstore' },
+      { name: 'Sushi-ya', cx: 24, cz: 68, w: 18, d: 14, h: 4.2, doorSide: 'N', archetype: 'tokyo_sushi' },
+      { name: 'Sento Bathhouse', cx: 68, cz: 68, w: 20, d: 16, h: 6.0, doorSide: 'N', archetype: 'tokyo_sento' },
     ],
     mysteryBox: [0, -14],
     traps: [
-      { id: 's1_trap_south_ave', name: 'Convoy Vector Coil', kind: 'tesla', x: -4, z: 36 },
-      { id: 's1_trap_east_courtyard', name: 'Hangar Apron Burner', kind: 'flame', x: 26, z: -4 },
-      { id: 's1_trap_west_lane', name: 'West Checkpoint Pylon', kind: 'tesla', x: -28, z: 4 },
+      { id: 's1_trap_south_ave', name: 'South Avenue Coil', kind: 'tesla', x: -4, z: 36 },
+      { id: 's1_trap_east_courtyard', name: 'Arcade Street Burner', kind: 'flame', x: 26, z: -4 },
+      { id: 's1_trap_west_lane', name: 'West Crossing Pylon', kind: 'tesla', x: -28, z: 4 },
+      { id: 's1_trap_north_gate', name: 'North Gate Coil', kind: 'tesla', x: -4, z: -62 },
+      { id: 's1_trap_se_crossing', name: 'South-East Crossing Burner', kind: 'flame', x: 46, z: 46 },
     ],
     jumpPads: [
       { id: 's1_pad_nw', x: -12, z: -38, vx: 11, vy: 11.8, vz: 6 },
       { id: 's1_pad_se', x: 10, z: 36, vx: 8, vy: 12.2, vz: -9 },
+      { id: 's1_pad_north', x: -46, z: -58, vx: 10, vy: 12.4, vz: 8 },
+      { id: 's1_pad_south', x: 46, z: 58, vx: -10, vy: 12.4, vz: -8 },
     ],
     zipLines: [
-      { id: 's1_zip_n', label: 'HQ-to-Hangar Tactical Line', sx: -22, sz: -35, ex: 36, ez: 10, y: 8.2, speed: 25 },
-      { id: 's1_zip_s', label: 'Guardhouse-to-Tower Span', sx: -36, sz: 24, ex: 36, ez: -35, y: 8.6, speed: 25 },
+      { id: 's1_zip_n', label: 'Konbini-to-Ramen Overpass Line', sx: -22, sz: -35, ex: 36, ez: 10, y: 8.2, speed: 25 },
+      { id: 's1_zip_s', label: 'Shrine-to-Arcade Span', sx: -36, sz: 24, ex: 36, ez: -35, y: 8.6, speed: 25 },
+      { id: 's1_zip_west', label: 'West Street Zip', sx: -46, sz: -72, ex: -46, ez: 72, y: 9.2, speed: 30 },
+      { id: 's1_zip_east', label: 'East Street Zip', sx: 46, sz: 72, ex: 46, ez: -72, y: 9.2, speed: 30 },
     ],
     barrels: [
-      [-12, -10], [12, -10], [-14, 14], [12, 18], [-2, 26], [-36, -6], [38, -2], [2, -34],
+      [-12, -10], [12, -10], [-14, 14], [12, 18], [-2, 26], [-38, -6], [38, -2], [2, -34],
+      [-46, -34], [46, 34], [-58, 46], [58, -46], [-4, -72], [-4, 72], [-72, 0], [72, 0],
     ],
   },
   // 2: Industrial Cooling Refinery — Twin Cylindrical Silos, Pipe Catwalk, Sawtooth Turbine Hall & Loading Dock
@@ -1570,7 +1611,7 @@ export interface LayoutValidationResult {
 export function validateSectorSimLayout(stage: MapStage): LayoutValidationResult {
   const theme = SECTOR_SIM_THEMES[stage];
   const errors: string[] = [];
-  const halfExtent = stage === 7 ? 112.5 : 52.5;
+  const halfExtent = getMapHalfExtent(stage);
   const spawnX = 0;
   const spawnZ = 12;
 

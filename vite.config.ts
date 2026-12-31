@@ -38,6 +38,7 @@ export default defineConfig(({command}) => {
   const isBuild = command === 'build';
   const isGitHubPages = process.env.GITHUB_PAGES === 'true';
   const basePath = normalizeBasePath(process.env.VITE_BASE_PATH);
+  const gameOutDir = process.env.GAME_OUT_DIR ? path.resolve(rootDir, process.env.GAME_OUT_DIR) : path.resolve(rootDir, 'dist');
   let devStandaloneBuildPromise: Promise<void> | null = null;
 
   return {
@@ -233,7 +234,7 @@ export default defineConfig(({command}) => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(rootDir, 'dist');
+          const distDir = gameOutDir;
           const srcAssets = path.resolve(rootDir, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
@@ -281,21 +282,21 @@ export default defineConfig(({command}) => {
                 )
                 .replace(
                   '<!doctype html>',
-                  '<!doctype html>\n<!-- Dead Zone 3D PWA & Standalone Bundle -->'
+                  '<!doctype html>\n<!-- Shibuya Fog PWA & Standalone Bundle -->'
                 )
                 .replace('</body>', `${bootBlock}\n  </body>`);
               const finalSingleFileHtml = stripPwaExternalLinksForSingleFile(finalHostedHtml).replace(
-                '<!-- Dead Zone 3D PWA & Standalone Bundle -->',
-                '<!-- Dead Zone 3D Standalone HTML Bundle — Paste Directly Into Google Sites -->'
+                '<!-- Shibuya Fog PWA & Standalone Bundle -->',
+                '<!-- Shibuya Fog Standalone HTML Bundle -->'
               );
               fs.writeFileSync(builtHtml, finalHostedHtml, 'utf8');
               fs.writeFileSync(path.resolve(distDir, '404.html'), finalHostedHtml, 'utf8');
               fs.writeFileSync(path.resolve(distDir, '.nojekyll'), '', 'utf8');
-              fs.writeFileSync(exportHtml, finalSingleFileHtml, 'utf8');
+              if (!process.env.GAME_OUT_DIR) fs.writeFileSync(exportHtml, finalSingleFileHtml, 'utf8');
             } else {
               fs.writeFileSync(path.resolve(distDir, '404.html'), rawHtml, 'utf8');
               fs.writeFileSync(path.resolve(distDir, '.nojekyll'), '', 'utf8');
-              fs.writeFileSync(exportHtml, stripPwaExternalLinksForSingleFile(rawHtml), 'utf8');
+              if (!process.env.GAME_OUT_DIR) fs.writeFileSync(exportHtml, stripPwaExternalLinksForSingleFile(rawHtml), 'utf8');
             }
           }
           if (isGitHubPages) {
@@ -320,6 +321,8 @@ export default defineConfig(({command}) => {
       },
     ],
     build: {
+      outDir: gameOutDir,
+      emptyOutDir: false,
       minify: true,
       cssMinify: true,
     },
